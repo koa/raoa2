@@ -15,6 +15,15 @@ spec:
         xpack.ml.enabled: false
       podTemplate:
         spec:
+          # Required instead of ECK's preferred default: a pod of a rebooting node waits for that
+          # node instead of doubling up elsewhere and staying there afterwards.
+          affinity:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      elasticsearch.k8s.elastic.co/cluster-name: {{ include "raoa.fullname" . }}
+                  topologyKey: kubernetes.io/hostname
           {{ if .Values.data.elasticsearch.setSysctl}}
           initContainers:
             - name: sysctl
