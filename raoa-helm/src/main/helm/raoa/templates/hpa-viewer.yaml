@@ -7,6 +7,9 @@ metadata:
   {{- include "raoa.labels" . | nindent 4 }}
 spec:
   maxReplicas: {{ default 3 .Values.hpa.maxReplicas }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 1200
   metrics:
     {{- toYaml .Values.hpa.metrics | nindent 4}}
   minReplicas: {{ default 1 .Values.hpa.minReplicas }}

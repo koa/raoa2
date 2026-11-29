@@ -1,3 +1,7 @@
 spring:
   config:
     import: "kubernetes:"
+  cloud:
+    kubernetes:
+      config:
+        fail-fast: true
