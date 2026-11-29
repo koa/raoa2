@@ -29,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -57,6 +58,8 @@ import java.util.zip.ZipOutputStream;
 public class AlbumListController {
     public static final TreeFilter IMAGE_FILE_FILTER = ElasticSearchDataViewService.IMAGE_FILE_FILTER;
     public static final ResponseEntity<Resource> NOT_FOUND_RESPONSE = new ResponseEntity<>(HttpStatus.NOT_FOUND);
+    private static final ResponseEntity<Resource> UNAUTHORIZED_RESPONSE = new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+    private static final ResponseEntity<Resource> FORBIDDEN_RESPONSE = new ResponseEntity<>(HttpStatus.FORBIDDEN);
     public static final MediaType NEF = MediaType.parseMediaType("image/x-nikon-nef");
     public static final MediaType VIDEO_THUMBNAIL_TYPE = MediaType.valueOf("video/mp4");
     private static final MediaType TIFF = MediaType.parseMediaType("image/tiff");
@@ -79,6 +82,12 @@ public class AlbumListController {
         meterRegistry.gauge("limiter2.failed", failCount, AtomicInteger::get);
     }
 
+    // invalid object ids (InvalidObjectIdException) are client errors, not server errors
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Void> handleInvalidArgument(final IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().build();
+    }
+
     @NotNull
     private static MediaType fixContentType(final MediaType mediaType, final String filename) {
         if (mediaType.equals(TIFF) && filename.toLowerCase().endsWith(".nef")) {
@@ -94,6 +103,8 @@ public class AlbumListController {
         final ObjectId objectId = ObjectId.fromString(fileId);
         return checkAccessAndReturn(albumId, () -> {
             final File thumbnailFile = thumbnailFilenameService.findThumbnailOf(albumId, objectId, maxLength);
+            if (!thumbnailFile.exists())
+                return NOT_FOUND_RESPONSE;
             Resource res = new FileSystemResource(thumbnailFile);
             final HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.IMAGE_JPEG);
@@ -113,7 +124,7 @@ public class AlbumListController {
             final long startTime = System.nanoTime();
             return authorizationManager.canUserAccessToAlbum(albumId, Mono.just(user)).map(allowed -> {
                 if (!allowed) {
-                    return new ResponseEntity<Resource>(HttpStatus.FORBIDDEN);
+                    return FORBIDDEN_RESPONSE;
                 }
                 return entitySupplier.get();
             }).defaultIfEmpty(NOT_FOUND_RESPONSE).doOnNext(response -> {
@@ -128,7 +139,7 @@ public class AlbumListController {
                     log.warn("Cannot determine resource size", ex);
                 }
             });
-        });
+        }).defaultIfEmpty(UNAUTHORIZED_RESPONSE);
     }
 
     @GetMapping("album/{albumId}/{imageId}/videothumbnail")
@@ -138,6 +149,8 @@ public class AlbumListController {
         final ObjectId objectId = ObjectId.fromString(fileId);
         return checkAccessAndReturn(albumId, () -> {
             final File thumbnailFile = thumbnailFilenameService.findVideoThumbnailOf(albumId, objectId, maxLength);
+            if (!thumbnailFile.exists())
+                return NOT_FOUND_RESPONSE;
             Resource res = new FileSystemResource(thumbnailFile);
             final HttpHeaders headers = new HttpHeaders();
             headers.setContentType(VIDEO_THUMBNAIL_TYPE);
@@ -164,7 +177,7 @@ public class AlbumListController {
     }
 
     @GetMapping("album/{albumId}/{imageId}/original")
-    public @ResponseBody Mono<HttpEntity<Resource>> takeOriginal(@PathVariable("albumId") UUID albumId,
+    public @ResponseBody Mono<ResponseEntity<Resource>> takeOriginal(@PathVariable("albumId") UUID albumId,
             @PathVariable("imageId") String fileId) {
 
         final Mono<GitAccess> access = albumList.getAlbum(albumId).cache();
@@ -173,47 +186,58 @@ public class AlbumListController {
         return authorizationManager.currentUser(SecurityContextHolder.getContext()).flatMap(user -> {
             final String email = user.getUserData().getEmail();
             final long startTime = System.nanoTime();
-            return authorizationManager.canUserAccessToAlbum(albumId, Mono.just(user)).filter(t -> t)
-                    .flatMap(
-                            t -> Mono.zip(
-                                    access.flatMap(gitAccess -> gitAccess.entryMetdata(entryId))
-                                            .map(m -> MediaType.parseMediaType(
-                                                    m.get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE))),
-                                    access.flatMap(gitAccess -> gitAccess.readObject(entryId)),
-                                    access.flatMap(a -> a.filenameOfObject(entryId))))
-                    .<HttpEntity<Resource>> map(t -> {
-                        MediaType mediaType = fixContentType(t.getT1(), t.getT3());
-                        final GitBlobRessource resource = new GitBlobRessource(t.getT2(), mediaType, entryId);
-                        final HttpHeaders headers = new HttpHeaders();
-                        headers.setContentType(mediaType);
-                        headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS));
-                        headers.setETag("\"" + entryId.name() + "\"");
-                        return new HttpEntity<>(resource, headers);
-                    }).doOnNext(response -> {
-                        final Tags tags = Tags.of("user", email);
-                        meterRegistry.timer("raoa.download.original", tags)
-                                .record(Duration.ofNanos(System.nanoTime() - startTime));
-                        try {
-                            final Resource body = response.getBody();
-                            if (body != null)
-                                meterRegistry.counter("raoa.download.original.bytes", tags)
-                                        .increment(body.contentLength());
-                        } catch (IOException ex) {
-                            log.warn("Cannot determine resource size", ex);
-                        }
-                    });
-        });
+            return authorizationManager.canUserAccessToAlbum(albumId, Mono.just(user)).flatMap(allowed -> {
+                if (!allowed)
+                    return Mono.just(FORBIDDEN_RESPONSE);
+                return Mono.zip(
+                        access.flatMap(gitAccess -> gitAccess.entryMetdata(entryId))
+                                .map(m -> Optional.ofNullable(m.get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE))
+                                        .map(MediaType::parseMediaType).orElse(MediaType.APPLICATION_OCTET_STREAM)),
+                        access.flatMap(gitAccess -> gitAccess.readObject(entryId)),
+                        access.flatMap(a -> a.filenameOfObject(entryId))).map(t -> {
+                            MediaType mediaType = fixContentType(t.getT1(), t.getT3());
+                            final Resource resource = new GitBlobRessource(t.getT2(), mediaType, entryId);
+                            final HttpHeaders headers = new HttpHeaders();
+                            headers.setContentType(mediaType);
+                            headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS));
+                            headers.setETag("\"" + entryId.name() + "\"");
+                            return new ResponseEntity<>(resource, headers, HttpStatus.OK);
+                        }).defaultIfEmpty(NOT_FOUND_RESPONSE);
+            }).doOnNext(response -> {
+                if (!response.getStatusCode().is2xxSuccessful())
+                    return;
+                final Tags tags = Tags.of("user", email);
+                meterRegistry.timer("raoa.download.original", tags)
+                        .record(Duration.ofNanos(System.nanoTime() - startTime));
+                try {
+                    final Resource body = response.getBody();
+                    if (body != null)
+                        meterRegistry.counter("raoa.download.original.bytes", tags).increment(body.contentLength());
+                } catch (IOException ex) {
+                    log.warn("Cannot determine resource size", ex);
+                }
+            });
+        }).defaultIfEmpty(UNAUTHORIZED_RESPONSE);
     }
 
     @GetMapping("album-zip/{albumId}")
     public void generateZip(@PathVariable("albumId") UUID album, HttpServletResponse response) throws IOException {
         final SecurityContext securityContext = SecurityContextHolder.getContext();
-        final Mono<GitAccess> gitAccess = authorizationManager.canUserAccessToAlbum(securityContext, album)
-                .filter(t -> t).flatMap(t -> albumList.getAlbum(album).cache());
+        if (authorizationManager.currentUser(securityContext).blockOptional().isEmpty()) {
+            response.sendError(HttpStatus.UNAUTHORIZED.value());
+            return;
+        }
+        if (!Boolean.TRUE.equals(authorizationManager.canUserAccessToAlbum(securityContext, album).block())) {
+            response.sendError(HttpStatus.FORBIDDEN.value());
+            return;
+        }
+        final Mono<GitAccess> gitAccess = albumList.getAlbum(album).cache();
         final Optional<String> optionalFilename = gitAccess.flatMap(GitAccess::getName).map(n -> n + ".zip")
                 .blockOptional();
-        if (optionalFilename.isEmpty())
+        if (optionalFilename.isEmpty()) {
+            response.sendError(HttpStatus.NOT_FOUND.value());
             return;
+        }
 
         final HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("application/zip"));
