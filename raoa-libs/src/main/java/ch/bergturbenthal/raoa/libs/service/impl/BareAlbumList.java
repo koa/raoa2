@@ -90,9 +90,12 @@ public class BareAlbumList implements AlbumList {
     }
 
     private static void listSubdirs(final Path dir, final Consumer<Path> fluxSink) throws IOException {
-        final Stream<Path> pathStream = Files.list(dir)
-                .filter(e -> Files.isReadable(e) && Files.isExecutable(e) && Files.isDirectory(e));
-        for (Path d : (Iterable<Path>) pathStream::iterator) {
+        final List<Path> subdirs;
+        try (final Stream<Path> pathStream = Files.list(dir)) {
+            subdirs = pathStream.filter(e -> Files.isReadable(e) && Files.isExecutable(e) && Files.isDirectory(e))
+                    .toList();
+        }
+        for (Path d : subdirs) {
             if (d.getFileName().toString().endsWith(".git")) {
                 fluxSink.accept(d);
             } else {
@@ -208,8 +211,7 @@ public class BareAlbumList implements AlbumList {
         AutoDetectParser parser = new AutoDetectParser();
         BodyContentHandler handler = new BodyContentHandler();
         Metadata metadata = new Metadata();
-        final TikaInputStream inputStream = TikaInputStream.get(file);
-        try {
+        try (final TikaInputStream inputStream = TikaInputStream.get(file)) {
             parser.parse(inputStream, handler, metadata);
         } catch (Throwable e) {
             log.error("Error while parsing file {}", file, e);

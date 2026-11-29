@@ -66,8 +66,10 @@ public class ImportController {
         final File tempFile = uploadFilenameService.createTempUploadFile(fileId);
         try {
             Instant startStore = Instant.now();
-            final OutputStream fos = new FileOutputStream(tempFile);
-            final long byteCount = IOUtils.copyLarge(inputStream, fos);
+            final long byteCount;
+            try (final OutputStream fos = new FileOutputStream(tempFile)) {
+                byteCount = IOUtils.copyLarge(inputStream, fos);
+            }
             Instant startDetect = Instant.now();
 
             AtomicReference<Instant> startSave = new AtomicReference<>();
