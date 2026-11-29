@@ -2,18 +2,32 @@
 
 - One focused commit per logical change; split unrelated work (e.g. a refactor and the feature
   built on it) into separate commits.
-- Subject: short, lowercase, imperative, no trailing period (e.g. `finish l2 bridge planning`).
+- Subject: short, lowercase, imperative, no trailing period (e.g. `fix viewer config loading`).
 - Body: why the change was needed and anything non-obvious, wrapped at ~72 columns.
 - Update this file in the same commit as the change it describes.
 - Commits by Claude end with the `Co-Authored-By: Claude …` trailer, without a session link.
-- Push to `master` only when asked: a push to `master` publishes image and Helm chart as a
-  snapshot (`ghcr.io/koa/netbox-provisioner:sha-<full commit id>`, chart in
-  `oci://ghcr.io/koa/charts` as `<Chart.yaml's version>-snapshot.sha-<full commit id>`), a tag
-  `vX.Y.Z` as the release X.Y.Z, so this matters more here than in the other two repos. Snapshots are for a quick try: a
-  daily
-  cleanup (`cleanup.yaml`) deletes all but the newest.
-- Format with `cargo fmt` before every commit (`nix flake check` runs `cargo fmt --check`); a
-  formatting-only commit goes into `.git-blame-ignore-revs`. rustfmt leaves `html!` bodies
-  alone, keep those within 100 columns by hand.
-- Verify with `cargo clippy` in addition to `cargo check`/`cargo test` — not every pre-existing
-  warning needs fixing, but a change shouldn't leave new, avoidable ones behind.
+- Push to `master` only when asked: every push runs `mvn deploy` in GitHub Actions
+  (`.github/workflows/maven.yml`) and publishes snapshot artifacts, images and Helm chart to
+  Nexus.
+
+## Releases
+
+- Releases are built only by GitHub Actions (manual `workflow_dispatch` of `maven.yml`, which runs
+  `release:prepare release:perform`). The local working tree plays no part; uncommitted local
+  files don't matter for a release.
+- The Helm chart is consumed by separate deployment charts (e.g. `raoa-prod`) as a dependency
+  pinned to a released version.
+
+## Runtime
+
+- The Spring Boot modules load their config from Kubernetes ConfigMaps at startup
+  (`spring.config.import=kubernetes:`), not from mounted files. Use
+  `spring-cloud-starter-kubernetes-fabric8-config`: the `-client-config` variant (official Java
+  client 19) failed the TLS handshake against the Talos API server (`protocol_version`).
+- Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
+  swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
+
+## Environment
+
+- Claude runs in a Podman container; anything written outside the project directory (including
+  `~/.claude` memory) is lost on restart. Put durable notes here.
