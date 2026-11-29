@@ -491,10 +491,8 @@ public class Mutation {
                                         update.getAddKeywords().forEach(xmpWrapper::addKeyword);
                                         update.getRemoveKeywords().forEach(xmpWrapper::removeKeyword);
                                         return xmpMeta;
-                                    })
-                                    .flatMap(xmpMeta -> ga.writeXmpMeta(filename, xmpMeta, context).map(ok -> xmpMeta)))
-                            .flatMap(xmpMeta -> dataViewService.updateKeyword(albumId, entryId, xmpMeta)
-                                    .map(result -> xmpMeta));
+                                    }).flatMap(
+                                            xmpMeta -> ga.writeXmpMeta(filename, xmpMeta, context).map(ok -> xmpMeta)));
                 }).flatMap(xmpMeta -> dataViewService.updateKeyword(albumId, entryId, xmpMeta))
                         .map(e -> new AlbumEntry(
                                 new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache()),
@@ -629,141 +627,107 @@ public class Mutation {
             }
             final Updater.CommitContext context = createCommitContext(queryContext, "mutate");
 
-            return Flux.fromIterable(mutationsPerAlbum.entrySet())
-                    .filterWhen(entry -> authorizationManager.canUserModifyAlbum(securityContext, entry.getKey()))
-                    .flatMap(albumEntry -> authorizationManager.canUserModifyAlbum(securityContext, albumEntry.getKey())
-                            .flatMapMany(modificationAllowed -> {
-                                if (!modificationAllowed) {
-                                    return Mono
-                                            .just(MutationResult.builder().modifiedEntries(Collections.emptyList())
-                                                    .errors(Collections.singletonList(new MutationError(
-                                                            albumEntry.getKey(), null, "User cannot modify album")))
-                                                    .build());
-                                }
-                                final Map<ObjectId, AlbumEntryMutations> albumEntryMutations = albumEntry.getValue()
-                                        .getEntryMutations();
-                                final UUID albumId = albumEntry.getKey();
-                                return albumList.getAlbum(albumId).flatMapMany(ga -> ga.createUpdater()
-                                        .flatMapMany(updater -> Flux.fromIterable(albumEntryMutations.entrySet())
-                                                .flatMap(albumEntryMutation -> {
-                                                    final ObjectId entryId = albumEntryMutation.getKey();
-                                                    return ga.filenameOfObject(entryId)
-                                                            .map(filename -> filename + ".xmp")
-                                                            .flatMap(filename -> ga.readObject(filename)
-                                                                    .flatMap(ga::readXmpMeta)
-                                                                    .switchIfEmpty(Mono.defer(
-                                                                            () -> Mono.just(XMPMetaFactory.create())))
-                                                                    .<Optional<XMPMeta>> map(xmpMeta -> {
-                                                                        final XmpWrapper xmpWrapper = new XmpWrapper(
-                                                                                xmpMeta);
-                                                                        final boolean addResult = albumEntryMutation
-                                                                                .getValue().getAddKeywords().stream()
-                                                                                .map(xmpWrapper::addKeyword)
-                                                                                .collect(AtomicBoolean::new,
-                                                                                        BOOLEAN_ACCUMULATOR,
-                                                                                        BOOLEAN_COMBINER)
-                                                                                .get();
+            return Flux.fromIterable(mutationsPerAlbum.entrySet()).flatMap(albumEntry -> authorizationManager
+                    .canUserModifyAlbum(securityContext, albumEntry.getKey()).flatMapMany(modificationAllowed -> {
+                        if (!modificationAllowed) {
+                            return Mono.just(MutationResult.builder().modifiedEntries(Collections.emptyList())
+                                    .errors(Collections.singletonList(
+                                            new MutationError(albumEntry.getKey(), null, "User cannot modify album")))
+                                    .build());
+                        }
+                        final Map<ObjectId, AlbumEntryMutations> albumEntryMutations = albumEntry.getValue()
+                                .getEntryMutations();
+                        final UUID albumId = albumEntry.getKey();
+                        return albumList.getAlbum(albumId)
+                                .flatMapMany(ga -> ga.createUpdater().flatMapMany(updater -> Flux
+                                        .fromIterable(albumEntryMutations.entrySet()).flatMap(albumEntryMutation -> {
+                                            final ObjectId entryId = albumEntryMutation.getKey();
+                                            return ga.filenameOfObject(entryId).map(filename -> filename + ".xmp")
+                                                    .flatMap(filename -> ga.readObject(filename)
+                                                            .flatMap(ga::readXmpMeta)
+                                                            .switchIfEmpty(Mono
+                                                                    .defer(() -> Mono.just(XMPMetaFactory.create())))
+                                                            .<Optional<XMPMeta>> map(xmpMeta -> {
+                                                                final XmpWrapper xmpWrapper = new XmpWrapper(xmpMeta);
+                                                                final boolean addResult = albumEntryMutation.getValue()
+                                                                        .getAddKeywords().stream()
+                                                                        .map(xmpWrapper::addKeyword)
+                                                                        .collect(AtomicBoolean::new,
+                                                                                BOOLEAN_ACCUMULATOR, BOOLEAN_COMBINER)
+                                                                        .get();
 
-                                                                        final boolean removeResult = albumEntryMutation
-                                                                                .getValue().getRemoveKeywords().stream()
-                                                                                .map(xmpWrapper::removeKeyword)
-                                                                                .collect(AtomicBoolean::new,
-                                                                                        BOOLEAN_ACCUMULATOR,
-                                                                                        BOOLEAN_COMBINER)
-                                                                                .get();
-                                                                        if (addResult || removeResult)
-                                                                            return Optional.of(xmpMeta);
-                                                                        else
-                                                                            return Optional.empty();
-                                                                    }).filter(Optional::isPresent).map(Optional::get)
-                                                                    .flatMap(xmpMeta -> ga
-                                                                            .writeXmpMeta(filename, xmpMeta, updater)
-                                                                            .<ModifiedFileOrError> map(
-                                                                                    ok -> ModifiedFile.builder()
-                                                                                            .albumId(albumId)
-                                                                                            .entryId(entryId)
-                                                                                            .metadata(xmpMeta).build()))
-                                                                    .onErrorResume(ex -> {
-                                                                        log.warn("Cannot write meta of " + albumId
-                                                                                + ", " + albumEntry.getKey(), ex);
-                                                                        return Mono.<ModifiedFileOrError> just(
-                                                                                EntryError.builder()
-                                                                                        .error(new MutationError(
-                                                                                                albumId,
-                                                                                                entryId.getName(),
-                                                                                                "Cannot write meta of "
-                                                                                                        + albumId + ", "
-                                                                                                        + entryId))
-                                                                                        .build());
-                                                                    }));
-                                                }).publish(
-                                                        in -> Flux.merge(
-                                                                in.filter(entry -> entry instanceof EntryError)
-                                                                        .cast(EntryError.class)
-                                                                        .map(EntryError::getError).collectList()
-                                                                        .map(errorList -> MutationResult
-                                                                                .builder()
+                                                                final boolean removeResult = albumEntryMutation
+                                                                        .getValue().getRemoveKeywords().stream()
+                                                                        .map(xmpWrapper::removeKeyword)
+                                                                        .collect(AtomicBoolean::new,
+                                                                                BOOLEAN_ACCUMULATOR, BOOLEAN_COMBINER)
+                                                                        .get();
+                                                                if (addResult || removeResult)
+                                                                    return Optional.of(xmpMeta);
+                                                                else
+                                                                    return Optional.empty();
+                                                            }).filter(Optional::isPresent).map(Optional::get)
+                                                            .flatMap(xmpMeta -> ga
+                                                                    .writeXmpMeta(filename, xmpMeta, updater)
+                                                                    .<ModifiedFileOrError> map(ok -> ModifiedFile
+                                                                            .builder().albumId(albumId).entryId(entryId)
+                                                                            .metadata(xmpMeta).build()))
+                                                            .onErrorResume(ex -> {
+                                                                log.warn("Cannot write meta of " + albumId + ", "
+                                                                        + albumEntry.getKey(), ex);
+                                                                return Mono
+                                                                        .<ModifiedFileOrError> just(EntryError.builder()
+                                                                                .error(new MutationError(albumId,
+                                                                                        entryId.getName(),
+                                                                                        "Cannot write meta of "
+                                                                                                + albumId + ", "
+                                                                                                + entryId))
+                                                                                .build());
+                                                            }));
+                                        })
+                                        .publish(in -> Flux.merge(
+                                                in.filter(entry -> entry instanceof EntryError).cast(EntryError.class)
+                                                        .map(EntryError::getError).collectList()
+                                                        .map(errorList -> MutationResult.builder()
+                                                                .modifiedEntries(Collections.emptyList())
+                                                                .errors(errorList).build()),
+                                                in.filter(entry -> entry instanceof ModifiedFile)
+                                                        .cast(ModifiedFile.class).collectList()
+                                                        .flatMapMany(modifiedList -> updater.commit(context)
+                                                                .flatMapMany(commitOk -> {
+                                                                    if (!commitOk) {
+                                                                        return Mono.just(MutationResult.builder()
                                                                                 .modifiedEntries(
                                                                                         Collections.emptyList())
-                                                                                .errors(errorList).build()),
-                                                                in.filter(entry -> entry instanceof ModifiedFile)
-                                                                        .cast(ModifiedFile.class).collectList()
-                                                                        .flatMapMany(
-                                                                                modifiedList -> updater.commit(context)
-                                                                                        .flatMapMany(commitOk -> {
-                                                                                            if (!commitOk) {
-                                                                                                return Mono.just(
-                                                                                                        MutationResult
-                                                                                                                .builder()
-                                                                                                                .modifiedEntries(
-                                                                                                                        Collections
-                                                                                                                                .emptyList())
-                                                                                                                .errors(modifiedList
-                                                                                                                        .stream()
-                                                                                                                        .map(file -> new MutationError(
-                                                                                                                                file.getAlbumId(),
-                                                                                                                                file.getEntryId()
-                                                                                                                                        .getName(),
-                                                                                                                                "Cannot commit"))
-                                                                                                                        .collect(
-                                                                                                                                Collectors
-                                                                                                                                        .toList()))
-                                                                                                                .build());
-                                                                                            }
-                                                                                            final Album album = new Album(
-                                                                                                    albumId,
-                                                                                                    queryContext,
-                                                                                                    dataViewService
-                                                                                                            .readAlbum(
-                                                                                                                    albumId)
-                                                                                                            .cache());
-                                                                                            return Flux.fromIterable(
-                                                                                                    modifiedList)
-                                                                                                    .flatMap(
-                                                                                                            mut -> dataViewService
-                                                                                                                    .updateKeyword(
-                                                                                                                            mut.getAlbumId(),
-                                                                                                                            mut.getEntryId(),
-                                                                                                                            mut.getMetadata()),
-                                                                                                            3)
-                                                                                                    .map(entryData -> new AlbumEntry(
-                                                                                                            album,
-                                                                                                            entryData
-                                                                                                                    .getEntryId()
-                                                                                                                    .getName(),
-                                                                                                            entryData))
-                                                                                                    .collectList()
-                                                                                                    .map(albumEntryList -> MutationResult
-                                                                                                            .builder()
-                                                                                                            .modifiedEntries(
-                                                                                                                    albumEntryList)
-                                                                                                            .errors(Collections
-                                                                                                                    .emptyList())
-                                                                                                            .build());
-                                                                                        }))))));
-                            }), 1)
-                    .collect(() -> MutationResult.builder().modifiedEntries(new ArrayList<>()).errors(new ArrayList<>())
-                            .build(), (result, mutation) -> {
+                                                                                .errors(modifiedList.stream()
+                                                                                        .map(file -> new MutationError(
+                                                                                                file.getAlbumId(),
+                                                                                                file.getEntryId()
+                                                                                                        .getName(),
+                                                                                                "Cannot commit"))
+                                                                                        .collect(Collectors.toList()))
+                                                                                .build());
+                                                                    }
+                                                                    final Album album = new Album(albumId, queryContext,
+                                                                            dataViewService.readAlbum(albumId).cache());
+                                                                    return Flux.fromIterable(modifiedList)
+                                                                            .flatMap(mut -> dataViewService
+                                                                                    .updateKeyword(mut.getAlbumId(),
+                                                                                            mut.getEntryId(),
+                                                                                            mut.getMetadata()),
+                                                                                    3)
+                                                                            .map(entryData -> new AlbumEntry(album,
+                                                                                    entryData.getEntryId().getName(),
+                                                                                    entryData))
+                                                                            .collectList()
+                                                                            .map(albumEntryList -> MutationResult
+                                                                                    .builder()
+                                                                                    .modifiedEntries(albumEntryList)
+                                                                                    .errors(Collections.emptyList())
+                                                                                    .build());
+                                                                }))))));
+                    }), 1).collect(() -> MutationResult.builder().modifiedEntries(new ArrayList<>())
+                            .errors(new ArrayList<>()).build(), (result, mutation) -> {
                                 result.getErrors().addAll(mutation.getErrors());
                                 result.getModifiedEntries().addAll(mutation.getModifiedEntries());
                             });
