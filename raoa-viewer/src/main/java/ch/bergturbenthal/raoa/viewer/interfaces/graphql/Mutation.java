@@ -305,14 +305,22 @@ public class Mutation {
             Map<UUID, Function<ch.bergturbenthal.raoa.elastic.model.Group, ch.bergturbenthal.raoa.elastic.model.Group>> groupMutations = new HashMap<>();
             if (update.getGroupUpdates() != null)
                 for (SingleGroupUpdate groupUpdate : update.getGroupUpdates()) {
-                    groupMutations.compute(groupUpdate.getGroupId(), mergeFunction(groupUpdate.isMember()
-                            ? (group -> group.toBuilder()
-                                    .visibleAlbums(Stream.concat(group.getVisibleAlbums().stream(),
-                                            Stream.of(groupUpdate.getAlbumId())).collect(Collectors.toSet()))
-                                    .build())
-                            : (group -> group.toBuilder().visibleAlbums(group.getVisibleAlbums().stream()
-                                    .filter(aid -> groupUpdate.getAlbumId().equals(aid)).collect(Collectors.toSet()))
-                                    .build())));
+                    groupMutations
+                            .compute(groupUpdate.getGroupId(),
+                                    mergeFunction(
+                                            groupUpdate.isMember()
+                                                    ? (group -> group
+                                                            .toBuilder()
+                                                            .visibleAlbums(Stream
+                                                                    .concat(group.getVisibleAlbums().stream(), Stream
+                                                                            .of(groupUpdate.getAlbumId()))
+                                                                    .collect(Collectors.toSet()))
+                                                            .build())
+                                                    : (group -> group.toBuilder()
+                                                            .visibleAlbums(group.getVisibleAlbums().stream().filter(
+                                                                    aid -> !groupUpdate.getAlbumId().equals(aid))
+                                                                    .collect(Collectors.toSet()))
+                                                            .build())));
                 }
             return Flux
                     .merge(Flux.fromIterable(userMutations.entrySet())
