@@ -14,8 +14,9 @@
   `X.Y.Z` tag) and the newest snapshot per package.
 ## Releases
 
-- Releases are built only by GitHub Actions (manual `workflow_dispatch` of `maven.yml`, which runs
-  `release:prepare release:perform`). The local working tree plays no part; uncommitted local
+- Releases are built only by GitHub Actions (manual `workflow_dispatch` of `maven.yml` on
+  `master`, which runs `release:prepare release:perform`; optional inputs `releaseVersion` and
+  `developmentVersion`). The local working tree plays no part; uncommitted local
   files don't matter for a release.
 - The Helm chart is consumed by separate deployment charts (e.g. `raoa-prod`) as a dependency
   pinned to a released version (`repository: oci://ghcr.io/koa/charts`; releases up to 0.0.41

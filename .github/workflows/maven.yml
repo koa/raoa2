@@ -1,6 +1,19 @@
 name: Java CI
 
-on: [ push, workflow_dispatch ]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      releaseVersion:
+        description: 'Release version (empty: current version without -SNAPSHOT)'
+        required: false
+      developmentVersion:
+        description: 'Next development version (empty: next patch version -SNAPSHOT)'
+        required: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -53,10 +66,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAVEN_USERNAME: ${{ secrets.NEXUS_USER }}
           MAVEN_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      - name: Refuse release outside master
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        run: |
+          echo "::error::Releases are only made from master, not ${GITHUB_REF}"
+          exit 1
       - name: Release with Maven
-        run: mvn --batch-mode release:prepare release:perform --file pom.xml
         if: github.event_name == 'workflow_dispatch'
+        run: |
+          args=()
+          if [ -n "$RELEASE_VERSION" ]; then args+=("-DreleaseVersion=$RELEASE_VERSION"); fi
+          if [ -n "$DEVELOPMENT_VERSION" ]; then args+=("-DdevelopmentVersion=$DEVELOPMENT_VERSION"); fi
+          mvn --batch-mode release:prepare release:perform "${args[@]}" --file pom.xml
+          echo "Released $(git describe --tags --abbrev=0 2>/dev/null || echo '(tag unknown)')" >> "$GITHUB_STEP_SUMMARY"
         env:
+          RELEASE_VERSION: ${{ inputs.releaseVersion }}
+          DEVELOPMENT_VERSION: ${{ inputs.developmentVersion }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAVEN_USERNAME: ${{ secrets.NEXUS_USER }}
           MAVEN_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
