@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -65,7 +66,7 @@ public class ResourceServerConfig {
                                 final JWT jwt = JWTParser.parse(token);
                                 final JWTClaimsSet jwtClaimsSet = jwt.getJWTClaimsSet();
                                 final Date expirationTime = jwtClaimsSet.getExpirationTime();
-                                if (expirationTime.toInstant().isBefore(Instant.now()))
+                                if (expirationTime == null || expirationTime.toInstant().isBefore(Instant.now()))
                                     return null;
                             } catch (ParseException e) {
                                 log.warn("Invalid token", e);
@@ -75,11 +76,15 @@ public class ResourceServerConfig {
                         }))
                 .addFilter(new BasicAuthenticationFilter(authentication -> {
                     if (authentication instanceof UsernamePasswordAuthenticationToken) {
-                        String username = authentication.getName();
+                        final UUID userId;
+                        try {
+                            userId = UUID.fromString(authentication.getName());
+                        } catch (IllegalArgumentException e) {
+                            throw new BadCredentialsException("Username is not a user id");
+                        }
                         String password = (String) authentication.getCredentials();
 
-                        return elasticSearchDataViewService
-                                .findAndValidateTemporaryPassword(UUID.fromString(username), password)
+                        return elasticSearchDataViewService.findAndValidateTemporaryPassword(userId, password)
                                 .<Authentication> map(user -> {
                                     final Collection<? extends GrantedAuthority> authorities = Collections
                                             .singletonList(new SimpleGrantedAuthority(
@@ -89,7 +94,8 @@ public class ResourceServerConfig {
                                             authorities);
                                     result.setDetails(user);
                                     return result;
-                                }).defaultIfEmpty(authentication).block(Duration.ofSeconds(10));
+                                }).blockOptional(Duration.ofSeconds(10))
+                                .orElseThrow(() -> new BadCredentialsException("Invalid user id or password"));
                     }
 
                     return authentication;
