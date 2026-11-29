@@ -572,8 +572,8 @@ public class Mutation {
         return queryContextSupplier.createContext().filter(c -> c.getCurrentUser().isPresent())
                 .flatMap(context -> context.getCurrentUser().map(user -> {
                     final Duration passwordTimeout = Optional.ofNullable(duration).filter(d -> d > 0)
-                            .filter(d -> user.isSuperuser() ? d < SUPERUSER_MAX_DURATION.toMillis()
-                                    : d < USER_MAX_DURATION.toMillis())
+                            .filter(d -> user.isSuperuser() ? d < SUPERUSER_MAX_DURATION.toSeconds()
+                                    : d < USER_MAX_DURATION.toSeconds())
                             .map(Duration::ofSeconds).orElse(Duration.ofMinutes(5));
                     final UUID userId = user.getId();
 
