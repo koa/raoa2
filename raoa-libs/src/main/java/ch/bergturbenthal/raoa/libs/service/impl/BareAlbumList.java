@@ -129,9 +129,10 @@ public class BareAlbumList implements AlbumList {
     private Flux<Path> listSubdirs(Path dir) {
         return asyncService.asyncFlux(sink -> {
             final Path metaDir = dir.resolve(".meta.git");
-            while (!Files.exists(metaDir)) {
+            if (!Files.exists(metaDir)) {
                 log.info("Waiting for " + metaDir);
-                Thread.sleep(100);
+                while (!Files.exists(metaDir))
+                    Thread.sleep(1000);
             }
             listSubdirs(dir, sink);
         });
