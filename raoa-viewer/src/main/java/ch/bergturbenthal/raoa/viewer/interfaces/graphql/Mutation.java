@@ -376,7 +376,9 @@ public class Mutation {
 
     @MutationMapping
     public Mono<Boolean> removeRequest(@Argument AuthenticationId id) {
-        return dataViewService.removePendingAccessRequest(id).thenReturn(true);
+        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
+                .flatMap(queryContext -> dataViewService.removePendingAccessRequest(id).thenReturn(true))
+                .defaultIfEmpty(false);
     }
 
     @MutationMapping
