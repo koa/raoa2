@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.errors.RepositoryNotFoundException;
 import org.eclipse.jgit.transport.ReceivePack;
 import org.eclipse.jgit.transport.resolver.ReceivePackFactory;
 import org.eclipse.jgit.transport.resolver.RepositoryResolver;
@@ -19,7 +20,6 @@ import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple2;
 import reactor.util.function.Tuples;
 
-import java.security.Principal;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Map;
@@ -46,26 +46,38 @@ public class HttpRepositoryResolver
     }
 
     @Override
-    public Repository open(final HttpServletRequest req, final String name) throws ServiceNotAuthorizedException {
-        User user = extractUser(req);
-
-        final UUID albumId = UUID.fromString(name);
-
+    public Repository open(final HttpServletRequest req, final String name)
+            throws ServiceNotAuthorizedException, RepositoryNotFoundException {
+        final User user = extractUser(req);
         if (user == null) {
             throw new ServiceNotAuthorizedException("Invalid user / password");
         }
 
+        final UUID albumId;
+        try {
+            albumId = UUID.fromString(name);
+        } catch (IllegalArgumentException e) {
+            throw new RepositoryNotFoundException(name);
+        }
+
+        // not found rather than forbidden, so albums of other users stay invisible
+        if (!Boolean.TRUE.equals(
+                authorizationManager.canUserAccessToAlbum(albumId, Mono.just(user)).block(Duration.ofSeconds(30))))
+            throw new RepositoryNotFoundException(name);
+
         final Repository repository = albumList.getAlbum(albumId).flatMap(GitAccess::getRepository)
                 .block(Duration.ofSeconds(10));
+        if (repository == null)
+            throw new RepositoryNotFoundException(name);
         reverseMap.put(repository, albumId);
         return repository;
     }
 
     private User extractUser(final HttpServletRequest req) {
-        final Principal userPrincipal = req.getUserPrincipal();
-        if (userPrincipal == null)
-            return null;
-        return (User) ((UsernamePasswordAuthenticationToken) userPrincipal).getDetails();
+        if (req.getUserPrincipal() instanceof UsernamePasswordAuthenticationToken token
+                && token.getDetails() instanceof User user)
+            return user;
+        return null;
     }
 
     @Override
