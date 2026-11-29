@@ -5,6 +5,9 @@ on: [ push, workflow_dispatch ]
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
 
     steps:
       - uses: actions/checkout@v2
@@ -34,22 +37,15 @@ jobs:
                 "username":"${{ secrets.NEXUS_USER }}",
                 "password":"${{ secrets.NEXUS_PASSWORD }}"
             },{
-                "id": "helm-releases",
-                "username":"${{ secrets.NEXUS_USER }}",
-                "password":"${{ secrets.NEXUS_PASSWORD }}"
-            },{
-                "id": "helm-snapshots",
-                "username":"${{ secrets.NEXUS_USER }}",
-                "password":"${{ secrets.NEXUS_PASSWORD }}"
-            },{
-                "id": "docker.berg-turbenthal.ch",
-                "username":"${{ secrets.NEXUS_USER }}",
-                "password":"${{ secrets.NEXUS_PASSWORD }}"
-            },{
-               "id": "docker-snapshot.berg-turbenthal.ch",
-               "username":"${{ secrets.NEXUS_USER }}",
-               "password":"${{ secrets.NEXUS_PASSWORD }}"
+                "id": "ghcr.io",
+                "username":"${{ github.actor }}",
+                "password":"${{ secrets.GITHUB_TOKEN }}"
             }]
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.11.2
+      - name: Log in to GitHub Container Registry for Helm
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
       - name: Build with Maven
         run: mvn --batch-mode deploy -DperformRelease=true --file pom.xml
         if: github.event_name == 'push'

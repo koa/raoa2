@@ -28,7 +28,7 @@
         <maven-compiler-plugin.jdk>21</maven-compiler-plugin.jdk>
         <maven.build.timestamp.format>yyyyMMddHHmmss</maven.build.timestamp.format>
         <local.version>${maven.build.timestamp}</local.version>
-        <docker.host>docker-snapshot.berg-turbenthal.ch</docker.host>
+        <docker.host>ghcr.io/koa</docker.host>
         <unique.version>
             ${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}-${buildNumber}
         </unique.version>
@@ -167,7 +167,6 @@
         <profile>
             <id>release</id>
             <properties>
-                <docker.host>docker.berg-turbenthal.ch</docker.host>
                 <unique.version>${project.version}</unique.version>
                 <unique.chart.version>${project.version}</unique.chart.version>
             </properties>

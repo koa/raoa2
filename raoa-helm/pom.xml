@@ -17,15 +17,14 @@
                     <chartDirectory>${project.basedir}/src/main/helm</chartDirectory>
                     <chartVersion>${unique.chart.version}</chartVersion>
                     <helmVersion>3.11.2</helmVersion>
+                    <!-- no credentials here: the CI workflow runs `helm registry login ghcr.io` -->
                     <uploadRepoSnapshot>
-                        <name>helm-snapshots</name>
-                        <type>NEXUS</type>
-                        <url>https://nexus.berg-turbenthal.ch/repository/helm-snapshot/</url>
+                        <name>ghcr</name>
+                        <url>ghcr.io/koa/charts</url>
                     </uploadRepoSnapshot>
                     <uploadRepoStable>
-                        <name>helm-releases</name>
-                        <type>NEXUS</type>
-                        <url>https://nexus.berg-turbenthal.ch/repository/helm/</url>
+                        <name>ghcr</name>
+                        <url>ghcr.io/koa/charts</url>
                     </uploadRepoStable>
                 </configuration>
                 <executions>
@@ -35,7 +34,7 @@
                             <goal>lint</goal>
                             <goal>dependency-build</goal>
                             <goal>package</goal>
-                            <goal>upload</goal>
+                            <goal>push</goal>
                         </goals>
                     </execution>
                 </executions>

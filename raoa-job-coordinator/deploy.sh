@@ -14,4 +14,4 @@ version=$(date "+%Y%m%d%H%M%S")
 
 
 mvn -Djava.net.preferIPv6Addresses=true -Dlocal.version=$version -Djib.httpTimeout=300000 clean deploy || exit
-kubectl --context=$context -n $namespace set image deployment/$deployment raoa=docker-snapshot.berg-turbenthal.ch/raoa-job-koordinator:$version
+kubectl --context=$context -n $namespace set image deployment/$deployment raoa=ghcr.io/koa/raoa-job-koordinator:$version

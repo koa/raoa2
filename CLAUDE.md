@@ -7,16 +7,17 @@
 - Update this file in the same commit as the change it describes.
 - Commits by Claude end with the `Co-Authored-By: Claude …` trailer, without a session link.
 - Push to `master` only when asked: every push runs `mvn deploy` in GitHub Actions
-  (`.github/workflows/maven.yml`) and publishes snapshot artifacts, images and Helm chart to
-  Nexus.
-
+  (`.github/workflows/maven.yml`) and publishes snapshot Maven artifacts to Nexus, the images
+  (jib) to `ghcr.io/koa/<module>` and the Helm chart to `oci://ghcr.io/koa/charts/raoa`.
+  Snapshots and releases share these registries and differ only by tag/version.
 ## Releases
 
 - Releases are built only by GitHub Actions (manual `workflow_dispatch` of `maven.yml`, which runs
   `release:prepare release:perform`). The local working tree plays no part; uncommitted local
   files don't matter for a release.
 - The Helm chart is consumed by separate deployment charts (e.g. `raoa-prod`) as a dependency
-  pinned to a released version.
+  pinned to a released version (`repository: oci://ghcr.io/koa/charts`; releases up to 0.0.41
+  exist only on Nexus).
 
 ## Runtime
 

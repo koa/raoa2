@@ -5,10 +5,10 @@
 replicaCount: 1
 
 image:
-  viewerRepository: docker.berg-turbenthal.ch/raoa-viewer
-  coordinatorRepository: docker.berg-turbenthal.ch/raoa-job-koordinator
+  viewerRepository: ghcr.io/koa/raoa-viewer
+  coordinatorRepository: ghcr.io/koa/raoa-job-koordinator
   imageProcessorRepository: docker.berg-turbenthal.ch/raoa-image-processor
-  mediaProcessorRepository: docker.berg-turbenthal.ch/raoa-media-processor
+  mediaProcessorRepository: ghcr.io/koa/raoa-media-processor
   importerRepository: docker.berg-turbenthal.ch/raoa-importer
   pullPolicy: IfNotPresent
 timeZone: "Europe/Zurich"
