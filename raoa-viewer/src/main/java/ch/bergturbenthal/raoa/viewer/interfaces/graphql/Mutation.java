@@ -303,7 +303,7 @@ public class Mutation {
                     userMutations.compute(groupMembershipUpdate.getUserId(), mergeFunction(updateFunction));
                 }
             Map<UUID, Function<ch.bergturbenthal.raoa.elastic.model.Group, ch.bergturbenthal.raoa.elastic.model.Group>> groupMutations = new HashMap<>();
-            if (update.getUserUpdates() != null)
+            if (update.getGroupUpdates() != null)
                 for (SingleGroupUpdate groupUpdate : update.getGroupUpdates()) {
                     groupMutations.compute(groupUpdate.getGroupId(), mergeFunction(groupUpdate.isMember()
                             ? (group -> group.toBuilder()
