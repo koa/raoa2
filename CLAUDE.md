@@ -9,7 +9,9 @@
 - Push to `master` only when asked: every push runs `mvn deploy` in GitHub Actions
   (`.github/workflows/maven.yml`) and publishes snapshot Maven artifacts to Nexus, the images
   (jib) to `ghcr.io/koa/<module>` and the Helm chart to `oci://ghcr.io/koa/charts/raoa`.
-  Snapshots and releases share these registries and differ only by tag/version.
+  Snapshots and releases share these registries and differ only by tag/version. An hourly
+  cleanup (`cleanup.yaml`) deletes ghcr snapshots older than 23h, keeping releases (plain
+  `X.Y.Z` tag) and the newest snapshot per package.
 ## Releases
 
 - Releases are built only by GitHub Actions (manual `workflow_dispatch` of `maven.yml`, which runs

@@ -1,0 +1,42 @@
+name: Cleanup snapshots
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  packages: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      # Hourly with a 23h threshold, so a snapshot is gone after 24h at the latest.
+      # Releases (a plain X.Y.Z tag) and the newest snapshot of each package are kept.
+      - name: Delete snapshot versions older than 23h
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: koa
+          PACKAGES: raoa-viewer raoa-job-koordinator raoa-media-processor charts/raoa
+        run: |
+          set -euo pipefail
+          cutoff=$(date -u -d '23 hours ago' +%s)
+          existing=$(gh api --paginate "/users/$OWNER/packages?package_type=container" --jq '.[].name')
+          for pkg in $PACKAGES; do
+            if ! grep -qxF "$pkg" <<<"$existing"; then
+              echo "$pkg: not published yet, skipping"
+              continue
+            fi
+            enc=${pkg//\//%2F}
+            gh api --paginate "/users/$OWNER/packages/container/$enc/versions" --jq '.[]' |
+              jq -s -r --argjson cutoff "$cutoff" '
+                map(select(.metadata.container.tags | any(test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) | not))
+                | sort_by(.created_at) | .[:-1][]
+                | select(.created_at | fromdateiso8601 < $cutoff)
+                | "\(.id) \(.metadata.container.tags | join(","))"' |
+              while read -r id tags; do
+                echo "$pkg: deleting version $id [$tags]"
+                gh api -X DELETE "/users/$OWNER/packages/container/$enc/versions/$id"
+              done
+          done
