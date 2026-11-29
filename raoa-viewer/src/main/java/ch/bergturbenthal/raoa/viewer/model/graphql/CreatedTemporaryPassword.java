@@ -12,8 +12,10 @@ public class CreatedTemporaryPassword {
     String password;
     OffsetDateTime validUntil;
 
-    public static CreatedTemporaryPassword from(ch.bergturbenthal.raoa.elastic.model.TemporaryPassword model) {
-        return new CreatedTemporaryPassword(model.getUserId(), model.getTitle(), model.getPassword(),
+    // the model only holds the hash, so the plain password is passed in once at creation
+    public static CreatedTemporaryPassword from(ch.bergturbenthal.raoa.elastic.model.TemporaryPassword model,
+            String plainPassword) {
+        return new CreatedTemporaryPassword(model.getUserId(), model.getTitle(), plainPassword,
                 model.getValidUntil().atOffset(ZoneOffset.UTC));
     }
 }

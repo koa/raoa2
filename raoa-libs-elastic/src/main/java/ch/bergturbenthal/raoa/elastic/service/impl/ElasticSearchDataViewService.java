@@ -43,6 +43,9 @@ import reactor.util.function.Tuple2;
 import reactor.util.function.Tuples;
 import reactor.util.retry.Retry;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -50,6 +53,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -395,13 +399,23 @@ public class ElasticSearchDataViewService implements DataViewService {
     public Mono<TemporaryPassword> createTemporaryPassword(final UUID user, final String title, final String password,
             final Instant validUntil) {
         return temporaryPasswordRepository.save(TemporaryPassword.builder().id(createTemporaryPwKey(user, title))
-                .userId(user).title(title).password(password).validUntil(validUntil).build());
+                .userId(user).title(title).password(hashPassword(password)).validUntil(validUntil).build());
+    }
+
+    // the passwords are long random strings, so an unsalted SHA-256 is enough to keep them out of the index
+    private static String hashPassword(final String password) {
+        try {
+            return HexFormat.of()
+                    .formatHex(MessageDigest.getInstance("SHA-256").digest(password.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
     public Mono<User> findAndValidateTemporaryPassword(final UUID user, final String password) {
         final Instant now = Instant.now();
-        return temporaryPasswordRepository.findByUserIdAndPassword(user, password).filter(
+        return temporaryPasswordRepository.findByUserIdAndPassword(user, hashPassword(password)).filter(
                 e -> e.getValidUntil().isAfter(now) && e.getValidUntil().isBefore(now.plus(1000, ChronoUnit.DAYS)))
                 .flatMap(tempPw -> findUserById(user));
     }

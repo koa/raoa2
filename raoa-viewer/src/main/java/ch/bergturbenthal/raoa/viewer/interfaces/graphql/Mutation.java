@@ -59,7 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Random;
+import java.security.SecureRandom;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -103,7 +103,7 @@ public class Mutation {
     private final DataViewService dataViewService;
     private final AlbumList albumList;
     private final UploadFilenameService uploadFilenameService;
-    private final Random random = new Random();
+    private final SecureRandom random = new SecureRandom();
     private final CommitJobRepository commitJobRepository;
 
     public Mutation(final UserManager userManager, final AuthorizationManager authorizationManager,
@@ -588,7 +588,7 @@ public class Mutation {
                     }).limit(40).collect(StringBuilder::new, StringBuilder::append, StringBuilder::append).toString();
                     return dataViewService
                             .createTemporaryPassword(userId, title, password, Instant.now().plus(passwordTimeout))
-                            .map(CreatedTemporaryPassword::from);
+                            .map(saved -> CreatedTemporaryPassword.from(saved, password));
                 }).orElse(Mono.empty()));
     }
 
