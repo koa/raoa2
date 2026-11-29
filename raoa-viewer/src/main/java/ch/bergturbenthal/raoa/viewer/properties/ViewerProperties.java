@@ -18,7 +18,6 @@ public class ViewerProperties {
     private Map<String, DataSize> cacheSize = Collections.emptyMap();
     private boolean enableAuthentication = true;
     private ClientProperties clientProperties = new ClientProperties();
-    private boolean alwaysShowLatestRepository = false;
     private boolean allowAlsoDebugging = false;
     private boolean newUi = false;
 

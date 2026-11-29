@@ -7,8 +7,6 @@ import ch.bergturbenthal.raoa.elastic.model.GroupMembership;
 import ch.bergturbenthal.raoa.elastic.model.PersonalUserData;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.service.DataViewService;
-import ch.bergturbenthal.raoa.libs.service.AlbumList;
-import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
 import ch.bergturbenthal.raoa.viewer.service.AuthorizationManager;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
@@ -19,34 +17,19 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.util.function.Tuple2;
-import reactor.util.function.Tuples;
 
-import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class DefaultAuthorizationManager implements AuthorizationManager {
-    private final Mono<UUID> latestAlbum;
     private final DataViewService dataViewService;
 
-    public DefaultAuthorizationManager(final AlbumList albumList, final DataViewService dataViewService,
-            final ViewerProperties viewerProperties) {
-        if (viewerProperties.isAlwaysShowLatestRepository())
-            latestAlbum = albumList.listAlbums()
-                    .flatMap(a -> a.getAccess().readAutoadd().reduce((t1, t2) -> t1.isAfter(t2) ? t1 : t2)
-                            .map(d -> Tuples.of(d, a.getAlbumId())))
-                    .collect(Collectors.maxBy(Comparator.comparing(Tuple2::getT1))).filter(Optional::isPresent)
-                    .map(Optional::get).map(Tuple2::getT2).cache(Duration.ofMinutes(5));
-        else
-            latestAlbum = Mono.just(UUID.randomUUID());
+    public DefaultAuthorizationManager(final DataViewService dataViewService) {
         this.dataViewService = dataViewService;
     }
 
@@ -160,7 +143,7 @@ public class DefaultAuthorizationManager implements AuthorizationManager {
     @Override
     @NotNull
     public Mono<Boolean> canUserAccessToAlbum(final UUID album, final Mono<User> currentUser) {
-        final Mono<Boolean> canAccessAlbum = currentUser.flatMap(u -> {
+        return currentUser.flatMap(u -> {
             if (u.isSuperuser() || u.getVisibleAlbums().contains(album))
                 return Mono.just(true);
 
@@ -172,9 +155,6 @@ public class DefaultAuthorizationManager implements AuthorizationManager {
                                     .map(createAlbumTime -> membershipMatches(groupMembership, createAlbumTime))))
                     .flatMapIterable(Group::getVisibleAlbums).any(album::equals);
         }).defaultIfEmpty(false);
-        return Mono.zip(canAccessAlbum, latestAlbum.map(album::equals)).map(t -> t.getT1() || t.getT2())
-        // .log("can access " + album)
-        ;
     }
 
     @Override
