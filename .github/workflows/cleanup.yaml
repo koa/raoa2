@@ -37,7 +37,7 @@ jobs:
           fi
 
           cleanup_package() {
-            local pkg=$1 url versions old id tags
+            local pkg=$1 url versions old id tags total
             url=$(awk -v p="$pkg" '$1 == p { print $2 }' <<<"$packages")
             if [ -z "$url" ]; then
               echo "$pkg: not published yet, skipping"
@@ -50,6 +50,8 @@ jobs:
                 | sort_by(.created_at) | .[:-1][]
                 | select(.created_at | fromdateiso8601 < $cutoff)
                 | "\(.id) \(.metadata.container.tags | join(","))"' <<<"$versions") || return 1
+            total=$(jq -s 'length' <<<"$versions")
+            echo "$pkg: $total versions, $(grep -c . <<<"$old" || true) to delete (older than 23h, not a release, not the newest)"
             while read -r id tags; do
               [ -n "$id" ] || continue
               echo "$pkg: deleting version $id [$tags]"
