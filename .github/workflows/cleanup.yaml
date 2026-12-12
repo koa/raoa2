@@ -22,21 +22,36 @@ jobs:
         run: |
           set -euo pipefail
           cutoff=$(date -u -d '23 hours ago' +%s)
-          existing=$(gh api --paginate "/users/$OWNER/packages?package_type=container" --jq '.[].name')
-          for pkg in $PACKAGES; do
-            if ! grep -qxF "$pkg" <<<"$existing"; then
+          # name and api url of every container package; the url already has the name encoded the way the api
+          # wants it (a name like charts/raoa contains a slash), so it is not built by hand
+          packages=$(gh api --paginate "/users/$OWNER/packages?package_type=container" --jq '.[] | "\(.name) \(.url)"')
+
+          cleanup_package() {
+            local pkg=$1 url versions old id tags
+            url=$(awk -v p="$pkg" '$1 == p { print $2 }' <<<"$packages")
+            if [ -z "$url" ]; then
               echo "$pkg: not published yet, skipping"
-              continue
+              return 0
             fi
-            enc=${pkg//\//%2F}
-            gh api --paginate "/users/$OWNER/packages/container/$enc/versions" --jq '.[]' |
-              jq -s -r --argjson cutoff "$cutoff" '
+            # no set -e inside: the caller wants to continue with the next package, so every step is checked here
+            versions=$(gh api --paginate "$url/versions" --jq '.[]') || return 1
+            old=$(jq -s -r --argjson cutoff "$cutoff" '
                 map(select(.metadata.container.tags | any(test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) | not))
                 | sort_by(.created_at) | .[:-1][]
                 | select(.created_at | fromdateiso8601 < $cutoff)
-                | "\(.id) \(.metadata.container.tags | join(","))"' |
-              while read -r id tags; do
-                echo "$pkg: deleting version $id [$tags]"
-                gh api -X DELETE "/users/$OWNER/packages/container/$enc/versions/$id"
-              done
+                | "\(.id) \(.metadata.container.tags | join(","))"' <<<"$versions") || return 1
+            while read -r id tags; do
+              [ -n "$id" ] || continue
+              echo "$pkg: deleting version $id [$tags]"
+              gh api -X DELETE "$url/versions/$id" || return 1
+            done <<<"$old"
+          }
+
+          failed=0
+          for pkg in $PACKAGES; do
+            if ! cleanup_package "$pkg"; then
+              echo "::error::$pkg: cleanup failed"
+              failed=1
+            fi
           done
+          exit $failed
