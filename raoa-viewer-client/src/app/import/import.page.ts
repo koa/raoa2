@@ -160,7 +160,12 @@ export class ImportPage implements OnInit, OnDestroy {
             this.parentCandidates.sort((v1, v2) => v1.localeCompare(v2));
         }
         await this.updateUploadStats();
-        this.canCreateAlbum = (await this.dataService.userPermission()).canManageUsers;
+        try {
+            this.canCreateAlbum = Boolean((await this.dataService.userPermission())?.canManageUsers);
+        } catch (error) {
+            // e.g. offline without stored permissions: the rest of the page must still work
+            this.canCreateAlbum = false;
+        }
         this.startRefreshCommit();
     }
 

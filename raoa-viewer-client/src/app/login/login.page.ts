@@ -41,6 +41,11 @@ export class LoginPage implements OnInit, OnDestroy {
             redirectTarget = await this.loginService.initoAuth();
             this.serverUnavailable = false;
         } catch (error) {
+            if (!navigator.onLine) {
+                // offline the app works with the stored data, no login is needed (see the guards)
+                await this.router.navigate([this.redirectTarget || '/album']);
+                return;
+            }
             // without the server configuration the google login cannot work: say so and ask again later
             console.error('Cannot load login configuration', error);
             this.serverUnavailable = true;
