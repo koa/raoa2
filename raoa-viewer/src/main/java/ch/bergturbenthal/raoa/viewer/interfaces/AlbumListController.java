@@ -7,6 +7,7 @@ import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.ThumbnailFilenameService;
 import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
 import ch.bergturbenthal.raoa.viewer.service.AuthorizationManager;
+import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
 import ch.bergturbenthal.raoa.viewer.service.impl.GitBlobRessource;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
@@ -60,6 +61,8 @@ public class AlbumListController {
     public static final ResponseEntity<Resource> NOT_FOUND_RESPONSE = new ResponseEntity<>(HttpStatus.NOT_FOUND);
     private static final ResponseEntity<Resource> UNAUTHORIZED_RESPONSE = new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
     private static final ResponseEntity<Resource> FORBIDDEN_RESPONSE = new ResponseEntity<>(HttpStatus.FORBIDDEN);
+    /** kind of media link, part of the signature */
+    public static final String VIDEO_LINK_KIND = "videothumbnail";
     public static final MediaType NEF = MediaType.parseMediaType("image/x-nikon-nef");
     public static final MediaType VIDEO_THUMBNAIL_TYPE = MediaType.valueOf("video/mp4");
     private static final MediaType TIFF = MediaType.parseMediaType("image/tiff");
@@ -68,15 +71,17 @@ public class AlbumListController {
     private final ThumbnailFilenameService thumbnailFilenameService;
     private final AuthorizationManager authorizationManager;
     private final MeterRegistry meterRegistry;
+    private final MediaUrlSigner mediaUrlSigner;
     private final AtomicInteger failCount = new AtomicInteger();
 
     public AlbumListController(final AlbumList albumList, final ViewerProperties viewerProperties,
             final ThumbnailFilenameService thumbnailFilenameService, final AuthorizationManager authorizationManager,
-            MeterRegistry meterRegistry) {
+            final MediaUrlSigner mediaUrlSigner, MeterRegistry meterRegistry) {
         this.albumList = albumList;
         this.viewerProperties = viewerProperties;
         this.thumbnailFilenameService = thumbnailFilenameService;
         this.authorizationManager = authorizationManager;
+        this.mediaUrlSigner = mediaUrlSigner;
         this.meterRegistry = meterRegistry;
 
         meterRegistry.gauge("limiter2.failed", failCount, AtomicInteger::get);
@@ -142,24 +147,40 @@ public class AlbumListController {
         }).defaultIfEmpty(UNAUTHORIZED_RESPONSE);
     }
 
+    /**
+     * A video tag cannot send an authorization header. It uses a link signed by {@link MediaUrlSigner}
+     * (<code>exp</code> and <code>sig</code>), which any instance can verify. Without a signature the normal login is
+     * required.
+     */
     @GetMapping("album/{albumId}/{imageId}/videothumbnail")
     public @ResponseBody Mono<ResponseEntity<Resource>> takeVideoThumbnail(@PathVariable("albumId") UUID albumId,
             @PathVariable("imageId") String fileId,
-            @RequestParam(name = "maxLength", defaultValue = "1600") int maxLength) {
+            @RequestParam(name = "maxLength", defaultValue = "1600") int maxLength,
+            @RequestParam(name = "exp", required = false) Long expiry,
+            @RequestParam(name = "sig", required = false) String signature) {
         final ObjectId objectId = ObjectId.fromString(fileId);
-        return checkAccessAndReturn(albumId, () -> {
-            final File thumbnailFile = thumbnailFilenameService.findVideoThumbnailOf(albumId, objectId, maxLength);
-            if (!thumbnailFile.exists())
-                return NOT_FOUND_RESPONSE;
-            Resource res = new FileSystemResource(thumbnailFile);
-            final HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(VIDEO_THUMBNAIL_TYPE);
-            headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS));
-            headers.setETag("\"" + fileId + ".vid\"");
-            // headers.setContentDisposition(
-            // ContentDisposition.builder("attachment").filename(t.getT1()).build());
-            return new ResponseEntity<>(res, headers, HttpStatus.OK);
-        });
+        if (signature != null || expiry != null) {
+            if (expiry == null
+                    || !mediaUrlSigner.verify(albumId, fileId, VIDEO_LINK_KIND, maxLength, expiry, signature))
+                return Mono.just(FORBIDDEN_RESPONSE);
+            return Mono.just(videoThumbnailResponse(albumId, fileId, objectId, maxLength));
+        }
+        return checkAccessAndReturn(albumId, () -> videoThumbnailResponse(albumId, fileId, objectId, maxLength));
+    }
+
+    private ResponseEntity<Resource> videoThumbnailResponse(final UUID albumId, final String fileId,
+            final ObjectId objectId, final int maxLength) {
+        final File thumbnailFile = thumbnailFilenameService.findVideoThumbnailOf(albumId, objectId, maxLength);
+        if (!thumbnailFile.exists())
+            return NOT_FOUND_RESPONSE;
+        Resource res = new FileSystemResource(thumbnailFile);
+        final HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(VIDEO_THUMBNAIL_TYPE);
+        headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS));
+        headers.setETag("\"" + fileId + ".vid\"");
+        // headers.setContentDisposition(
+        // ContentDisposition.builder("attachment").filename(t.getT1()).build());
+        return new ResponseEntity<>(res, headers, HttpStatus.OK);
     }
 
     @NotNull

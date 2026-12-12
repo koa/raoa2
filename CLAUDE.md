@@ -28,6 +28,11 @@
   (`spring.config.import=kubernetes:`), not from mounted files. Use
   `spring-cloud-starter-kubernetes-fabric8-config`: the `-client-config` variant (official Java
   client 19) failed the TLS handshake against the Talos API server (`protocol_version`).
+- Video previews are streamed through signed links (`MediaUrlSigner`, GraphQL `AlbumEntry.videoStreamUri`), because a
+  video tag cannot send an authorization header. The link carries expiry and an HMAC, so any viewer instance can check
+  it without shared state. All instances must use the same key: `raoa.viewer.media-url-secret`, otherwise it is derived
+  from the google client secret (already shared by all instances). Without both, every instance signs with its own
+  random key and links only work on the instance that issued them (a warning is logged).
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 

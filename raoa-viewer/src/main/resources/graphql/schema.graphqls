@@ -271,6 +271,7 @@ type AlbumEntry {
     entryUri: String
     thumbnailUri: String
     originalUri: String
+    videoStreamUri(maxLength: Int!): String
     width: Int
     height: Int
     targetWidth: Int

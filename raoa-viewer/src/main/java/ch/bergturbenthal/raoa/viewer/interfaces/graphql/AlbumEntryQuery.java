@@ -8,6 +8,9 @@ import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
+import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
+import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.SchemaMapping;
 import org.springframework.stereotype.Controller;
 
@@ -15,7 +18,10 @@ import org.springframework.stereotype.Controller;
 public class AlbumEntryQuery {
     private static final String TYPE_NAME = "AlbumEntry";
 
-    public AlbumEntryQuery() {
+    private final MediaUrlSigner mediaUrlSigner;
+
+    public AlbumEntryQuery(final MediaUrlSigner mediaUrlSigner) {
+        this.mediaUrlSigner = mediaUrlSigner;
     }
 
     @SchemaMapping(typeName = TYPE_NAME)
@@ -32,6 +38,18 @@ public class AlbumEntryQuery {
     @SchemaMapping(typeName = TYPE_NAME)
     public String thumbnailUri(AlbumEntry entry) {
         return entryUri(entry) + "/thumbnail";
+    }
+
+    /**
+     * Link to a video preview which a video tag can load directly (with range requests). The link is signed, access to
+     * the album was already checked when this entry was reached.
+     */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public String videoStreamUri(AlbumEntry entry, @Argument int maxLength) {
+        final MediaUrlSigner.Signature signature = mediaUrlSigner.sign(entry.getAlbum().getId(), entry.getId(),
+                AlbumListController.VIDEO_LINK_KIND, maxLength);
+        return entryUri(entry) + "/videothumbnail?maxLength=" + maxLength + "&exp=" + signature.expiry() + "&sig="
+                + signature.signature();
     }
 
     @SchemaMapping(typeName = TYPE_NAME)
