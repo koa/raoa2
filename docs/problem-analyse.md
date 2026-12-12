@@ -62,9 +62,16 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   Last auf CephFS spricht (Proben von nur 300 Dateien am Anfang des Baums). Die neue Prüfung braucht
   unabhängig davon unter 10 ms je Album. Gemessen ist die Prüfung allein, nicht der ganze Poller-Durchlauf (dort
   kommen die Prüfung der Vorschau-Dateien und die Elasticsearch-Abfragen dazu, siehe nächster Punkt).
-- **Zweiter Posten** [Code, nicht gemessen]: `entryAlreadyProcessed` fragt pro Eintrag Elasticsearch (`loadEntry`), obwohl
-  die Einträge des Albums vorher schon als Map geladen wurden. Bei 15 000 Einträgen sind das 15 000 Einzelabfragen.
-  Mit der geladenen Map liessen sich diese sparen.
+- **Zweiter Posten** [Code]: `entryAlreadyProcessed` fragte pro Eintrag Elasticsearch (`loadEntry`), obwohl die Einträge
+  des Albums vorher schon als Map geladen wurden. Das waren 15 000 bis 19 000 Einzelabfragen pro Durchlauf.
+- **Umgesetzt**: Die geladene Map wird verwendet, die Dateiprüfung entfällt, sobald die XMP-Datei nicht mehr passt.
+  Ändert sich ein Eintrag während des Durchlaufs, erkennt der nächste Durchlauf das über die neue Albumversion.
+  Test lokal: Album angefasst (neuer Commit), eine Vorschau gelöscht: der Poller hat genau 1 von 518 Dateien neu
+  verarbeitet.
+- **Gewinn** [gemessen, nur eine Grenze]: Eine einzelne Abfrage nach einer ID kostet an der lokalen Elasticsearch
+  0,56 ms (500 Abfragen, direkt über HTTP). Das ergibt für Le Pin rund 11 Sekunden pro Durchlauf als **untere** Grenze.
+  In der Produktion liegt Elasticsearch hinter dem Netzwerk und Spring Data kommt dazu, der Gewinn ist dort
+  grösser, aber ich habe ihn dort nicht gemessen.
 
 ### 2. Autocommit beim Import
 - **Ursache** [Code]: Der Schalter „Commit“ je Album (`commitAfterUpload`) hängt am Statistik-Eintrag des Albums und ist

@@ -358,10 +358,12 @@ public class Poller {
         } else
             wantedFiles = Stream.empty();
 
-        return Flux.merge(
-                elasticSearchDataViewService.loadEntry(album.getAlbumId(), gitFileEntry.getFileId())
-                        .map(e -> Objects.equals(e.getXmpFileId(), xmpFileId.orElse(null))).defaultIfEmpty(false),
-                Flux.fromStream(wantedFiles).flatMap(this::fileExists)).all(v -> v);
+        // loadedAlbumData is the stored entry read at the start of this run, no need to ask elasticsearch again
+        // for every single file. If an entry changed in between, the new album version makes the next run look again.
+        final boolean xmpUpToDate = Objects.equals(loadedAlbumData.get().getXmpFileId(), xmpFileId.orElse(null));
+        if (!xmpUpToDate)
+            return Mono.just(false);
+        return Flux.fromStream(wantedFiles).flatMap(this::fileExists).all(v -> v);
     }
 
     @NotNull
