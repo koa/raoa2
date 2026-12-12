@@ -40,7 +40,7 @@
   `auto` (probes nvenc, vaapi, qsv with a 1 s test encode). `raoa.processor.vaapi-device` defaults to
   `/dev/dri/renderD128`. A failing hardware encode falls back to libx264 for that file; after 3 failures in a row the
   processor stays on software. All diagnostics carry the log prefix `[hwenc]` (ffmpeg build, devices, per-file
-  `encoder=… exit=… took=…`, stderr tail on failure). Helm: `videoEncoder.mode/vaapiDevice/hostDri`.
+  `encoder=… exit=… took=…`, stderr tail on failure). Helm: `videoEncoder.mode/vaapiDevice/deviceResource/supplementalGroups` (device plugin resource such as `devic.es/video`, not hostPath).
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 

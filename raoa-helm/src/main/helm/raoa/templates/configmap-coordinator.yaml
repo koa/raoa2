@@ -34,7 +34,11 @@ data:
             {{- end }}
             serviceAccountName: {{ include "raoa.serviceAccountName" . }}
             securityContext:
-              {{- toYaml .Values.podSecurityContext | nindent 14 }}
+              {{- $podSecurity := deepCopy .Values.podSecurityContext }}
+              {{- if .Values.videoEncoder.supplementalGroups }}
+              {{- $_ := set $podSecurity "supplementalGroups" .Values.videoEncoder.supplementalGroups }}
+              {{- end }}
+              {{- toYaml $podSecurity | nindent 14 }}
             containers:
               - name: media-processor
                 image: "{{ .Values.image.mediaProcessorRepository }}:{{ .Values.image.version | default .Chart.AppVersion}}"
@@ -103,10 +107,6 @@ data:
                   - name: RAOA_PROCESSOR_VAAPIDEVICE
                     value: {{ .Values.videoEncoder.vaapiDevice | quote }}
                 volumeMounts:
-                  {{- if .Values.videoEncoder.hostDri }}
-                  - mountPath: /dev/dri
-                    name: dri
-                  {{- end }}
                   - mountPath: /cache
                     name: shared-cache
                   - mountPath: /import
@@ -118,7 +118,13 @@ data:
                   - mountPath: /opt/java/openjdk/lib/security
                     name: security
                 resources:
-                  {{- toYaml .Values.processorResources | nindent 18 }}
+                  {{- $processorResources := deepCopy .Values.processorResources }}
+                  {{- if .Values.videoEncoder.deviceResource }}
+                  {{- $limits := default dict $processorResources.limits }}
+                  {{- $_ := set $limits .Values.videoEncoder.deviceResource 1 }}
+                  {{- $_ := set $processorResources "limits" $limits }}
+                  {{- end }}
+                  {{- toYaml $processorResources | nindent 18 }}
             initContainers:
             - name: import-ca-certs
               image: eclipse-temurin:17-jre
@@ -144,11 +150,6 @@ data:
             {{- toYaml . | nindent 14 }}
             {{ end }}
             volumes:
-              {{- if .Values.videoEncoder.hostDri }}
-              - name: dri
-                hostPath:
-                  path: /dev/dri
-              {{- end }}
               - name: data
                 {{- include "raoa.dataVolume" . | nindent 16 }}
               - name: shared-cache

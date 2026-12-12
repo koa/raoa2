@@ -132,11 +132,13 @@ viewerResources:
     ephemeral-storage: 1Gi
 # Experimental hardware video encoding of the media processor (see CLAUDE.md).
 # mode: legacy (default, unchanged ffmpeg command), software, vaapi, nvenc, qsv or auto.
-# hostDri mounts /dev/dri of the node into the job (needs a privileged/matching security context).
+# deviceResource: extended resource of a device plugin (e.g. devic.es/video of the generic-device-plugin) that
+#   is requested once per job. supplementalGroups: GIDs allowed to open the render node (stat -c %g /dev/dri/renderD128).
 videoEncoder:
   mode: legacy
   vaapiDevice: /dev/dri/renderD128
-  hostDri: false
+  deviceResource: ""
+  supplementalGroups: []
 processorResources:
   limits:
     cpu: "2"
