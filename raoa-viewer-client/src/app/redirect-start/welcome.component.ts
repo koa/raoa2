@@ -97,7 +97,11 @@ export class WelcomeComponent implements OnInit, OnDestroy {
 
     async ngOnInit(): Promise<void> {
         try {
-            const updated = await this.updates.activateUpdate();
+            // a hanging service worker must not keep the page empty
+            const updated = await Promise.race([
+                this.updates.activateUpdate(),
+                new Promise<boolean>(resolve => setTimeout(() => resolve(false), 3000))
+            ]);
             if (updated) {
                 console.log('Updated client');
                 document.location.reload();
@@ -310,12 +314,22 @@ export class WelcomeComponent implements OnInit, OnDestroy {
         );
         const password = metadata?.createTemporaryPassword?.password;
         if (password) {
-            await navigator.clipboard.writeText(password);
-            this.toastController.create({
-                message: 'Passwort in Zwischenablage kopiert',
-                duration: 5000,
-                color: 'primary'
-            }).then(elem => elem.present());
+            try {
+                await navigator.clipboard.writeText(password);
+                this.toastController.create({
+                    message: 'Passwort in Zwischenablage kopiert',
+                    duration: 5000,
+                    color: 'primary'
+                }).then(elem => elem.present());
+            } catch (error) {
+                // no permission for the clipboard (or no secure context): the password is shown only once, so show it
+                const alert = await this.alertController.create({
+                    header: 'Neues Passwort',
+                    message: password,
+                    buttons: ['OK']
+                });
+                await alert.present();
+            }
         }
         await this.serverApiService.clear();
         await this.refreshData();
