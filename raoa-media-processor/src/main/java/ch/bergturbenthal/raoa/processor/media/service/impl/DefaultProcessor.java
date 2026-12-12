@@ -531,7 +531,8 @@ public class DefaultProcessor implements Processor {
 
     private Mono<ExecuteResult> encodeVideo(final VideoEncoding.Plan plan, final File source) {
         final long start = System.nanoTime();
-        return execute(plan.command().toArray(new String[0])).doOnNext(r -> {
+        final Duration stallTimeout = plan.encoder().isHardware() ? videoEncoding.stallTimeout() : null;
+        return execute(plan.command().toArray(new String[0]), stallTimeout).doOnNext(r -> {
             final long millis = (System.nanoTime() - start) / 1_000_000;
             if (plan.encoder() != VideoEncoding.Encoder.LEGACY) {
                 final File output = new File(plan.command().get(plan.command().size() - 1));
@@ -548,9 +549,23 @@ public class DefaultProcessor implements Processor {
     }
 
     private Mono<ExecuteResult> execute(final String[] cmdarray) {
+        return execute(cmdarray, null);
+    }
+
+    /**
+     * @param stallTimeout
+     *            kill the process when it writes nothing to stderr for this long (ffmpeg reports its progress twice a
+     *            second), or {@code null} to wait for it
+     */
+    private Mono<ExecuteResult> execute(final String[] cmdarray, final Duration stallTimeout) {
         try {
             final long startTime = System.nanoTime();
             final Process process = Runtime.getRuntime().exec(cmdarray);
+            final java.util.concurrent.atomic.AtomicLong lastOutput = new java.util.concurrent.atomic.AtomicLong(
+                    System.nanoTime());
+            if (stallTimeout != null) {
+                watchForStall(process, cmdarray, stallTimeout, lastOutput);
+            }
             final StringBuffer stdOutBuffer = new StringBuffer();
             final StringBuffer stdErrBuffer = new StringBuffer();
             new Thread(() -> {
@@ -590,6 +605,7 @@ public class DefaultProcessor implements Processor {
                         } catch (Exception e) {
                             log.error("Cannot parse line: {}", line, e);
                         }
+                        lastOutput.set(System.nanoTime());
                         stdErrBuffer.append(line);
                         stdErrBuffer.append('\n');
                         log.info("STDERR: " + line);
@@ -609,6 +625,48 @@ public class DefaultProcessor implements Processor {
 
         } catch (IOException e) {
             return Mono.error(e);
+        }
+    }
+
+    private void watchForStall(final Process process, final String[] cmdarray, final Duration stallTimeout,
+            final java.util.concurrent.atomic.AtomicLong lastOutput) {
+        final Thread watcher = new Thread(() -> {
+            try {
+                while (process.isAlive()) {
+                    Thread.sleep(5000);
+                    final Duration silent = Duration.ofNanos(System.nanoTime() - lastOutput.get());
+                    if (process.isAlive() && silent.compareTo(stallTimeout) > 0) {
+                        final String state = processState(process.pid());
+                        final String message = "process " + process.pid() + " wrote nothing for " + silent.toSeconds()
+                                + " s, killing it. " + state + " command: " + String.join(" ", cmdarray);
+                        log.warn("[hwenc] {}", message);
+                        videoEncoding.record(message);
+                        process.destroyForcibly();
+                        return;
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "ffmpeg-stall-watch");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    private static String processState(final long pid) {
+        try {
+            final String status = java.nio.file.Files.readAllLines(java.nio.file.Path.of("/proc/" + pid + "/status"))
+                    .stream().filter(l -> l.startsWith("State") || l.startsWith("Threads"))
+                    .collect(Collectors.joining(", "));
+            String wchan = "";
+            try {
+                wchan = " wchan=" + java.nio.file.Files.readString(java.nio.file.Path.of("/proc/" + pid + "/wchan"));
+            } catch (IOException | RuntimeException e) {
+                // not readable
+            }
+            return status + wchan;
+        } catch (IOException | RuntimeException e) {
+            return "state unknown";
         }
     }
 

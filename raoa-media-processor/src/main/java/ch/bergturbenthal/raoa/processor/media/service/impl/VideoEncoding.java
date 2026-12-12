@@ -55,6 +55,10 @@ public class VideoEncoding {
      * gives about 1.4 Mbit/s for 800x450 and 8 Mbit/s for full hd. 0 or less switches to a constant quantizer (qp 24),
      * which produced previews of a third of the source size.
      */
+    /** a hardware encode that writes no progress for this long (seconds) is killed and redone in software */
+    @Value("${raoa.processor.hwenc-stall-timeout-seconds:120}")
+    private int stallTimeoutSeconds = 120;
+
     @Value("${raoa.processor.hwenc-log-file:}")
     private String logFile = "";
 
@@ -142,6 +146,10 @@ public class VideoEncoding {
             log.warn("[hwenc] {} failed {} times in a row, switching to software encoding", encoder, MAX_HW_FAILURES);
             record(encoder + " failed " + MAX_HW_FAILURES + " times in a row, switching to software encoding");
         }
+    }
+
+    public Duration stallTimeout() {
+        return Duration.ofSeconds(Math.max(10, stallTimeoutSeconds));
     }
 
     /**
