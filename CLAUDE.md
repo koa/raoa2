@@ -36,9 +36,30 @@
 - Claude runs in a Podman container; anything written outside the project directory (including
   `~/.claude` memory) is lost on restart. Put durable notes here.
 
+### Build in der Sandbox (TLS-Proxy, Freigaben pro Binary)
+
+- Der Netzwerk-Proxy terminiert TLS mit eigener CA (`/run/openshell-supervisor-ca/material/ca.crt`).
+  Node/git/curl nutzen sie per Env-Variable, Java nicht. Truststore anlegen:
+  `cp /opt/java/lib/security/cacerts $D/cacerts && keytool -importcert -noprompt -alias openshell-ca
+  -file /run/openshell-supervisor-ca/material/ca.crt -keystore $D/cacerts -storepass changeit`, dann
+  `MAVEN_OPTS="-Djavax.net.ssl.trustStore=$D/cacerts -Djavax.net.ssl.trustStorePassword=changeit
+  -Dmaven.wagon.http.retryHandler.count=0"`.
+- `nexus.berg-turbenthal.ch` und `github.com` sind gesperrt: Module lokal mit `install` bauen, vorher
+  einmal `mvn -N install` (Parent-POM), sonst wird er von nexus gesucht.
+- Das frontend-maven-plugin kann npm nicht über java laden. Stattdessen im Client
+  `npm ci --ignore-scripts` (`@sentry/cli` lädt von downloads.sentry-cdn.com, gesperrt), `npm run graphql`,
+  `npx ng build --configuration production --output-path=target/classes/resources`.
+- Rust-Client: `rustup default stable`, `rustup target add wasm32-unknown-unknown`. trunk will wasm-bindgen
+  von github.com laden: `cargo install wasm-bindgen-cli --version 0.2.93 --locked` (Version aus
+  Cargo.lock) und `/sandbox/.cargo/bin` im PATH vor `/usr/local/cargo/bin` setzen. Bauen mit
+  `TERM=vt52 trunk build --release` (der `clear`-Hook braucht TERM).
+- Danach `mvn -DskipTests -Dskip.installnodenpm -Dskip.npm -Dexec.skip=true -pl raoa-viewer-client,raoa-viewer-client-rust install`,
+  dann die übrigen Module mit `install` und `raoa-viewer` mit `compile`/`test`.
+
 ### Lokaler Betrieb ohne Kubernetes (Profil `local`)
 
-- Viewer, Koordinator und Media-Processor haben je ein `application-local.yaml` (Kubernetes aus, Elasticsearch auf `127.0.0.1:9200`). Der `kubernetes:`-Import steht nur noch im Profil `!local`.
+- Viewer, Koordinator und Media-Processor haben je ein `application-local.yaml` (Kubernetes aus, JWT-Prüfung im
+  Viewer mit lokalem Schlüssel (`${RAOA_DIR}/jwt-public.pem`, RS256; `sub` = `raoa.superuser`), Elasticsearch auf `127.0.0.1:9200`). Der `kubernetes:`-Import steht nur noch im Profil `!local`.
   Im Profil `local` startet der `LocalMediaProcessor` den Media-Processor als lokalen Prozess
   (`raoa.coordinator.local-processor-command[n]`: java, `-Dspring.profiles.active=local`, `-cp`, Hauptklasse
   `ch.bergturbenthal.raoa.processor.media.RaoaMediaProcessor`; Classpath via
@@ -50,12 +71,17 @@
   Koordinator (sonst `resource_already_exists_exception`).
 - Echte Alben nicht verändern: Arbeitsverzeichnis mit `.meta.git` anlegen und die Alben mit
   `git clone --bare --shared <original> <ziel>` einbinden (Objekte bleiben im Original, nichts wird kopiert).
-- Grosse Alben (Zehntausende Dateien, >60 GB) brauchen Stunden: der Poller schreibt `AlbumData` erst nach der
-  Verarbeitung. Für schnelle Tests im `--shared`-Klon einen Commit mit Teilmenge der Dateien erzeugen
-  (`git ls-tree -r` filtern, `git update-index --index-info`, `write-tree`, `commit-tree -p HEAD`, `update-ref`).
+- Sandbox-Eigenheiten (nicht Teil des Projekts): kein Docker. Elasticsearch läuft als Prozess
+  (`artifacts.elastic.co` per node laden). ES ab 8.16 startet in der Sandbox nicht (seccomp), der 8.18-Client
+  braucht aber das `_shards`-Feld der PIT-Antwort ab 8.16: ES 8.15.5 auf Port 9201 plus Node-Proxy auf 9200, der
+  das Feld ergänzt. Java kann nur IPv4-Sockets öffnen: `-Djava.net.preferIPv4Stack=true` (Zielumgebung ist Dual-Stack).
 - Login im Profil `local` (`LocalJwtConfig`, per `@Import` eingebunden, da `@ComponentScan` das Root-Paket nicht
   scannt): RSA-Schlüsselpaar nach `${RAOA_DIR}/jwt-{public,private}.pem` erzeugen und ein RS256-JWT signieren mit
   `iss=https://accounts.google.com`, `sub=<raoa.superuser>`, `exp`, `name`, `email`, `email_verified=true` (fehlt
   `email_verified`, schlägt `requestAccess` mit NPE fehl). Der Superuser entsteht nur über die Mutation
   `requestAccess`; der Koordinator legt ihn im Minutentakt (`InitAdminUserIfMissing`) an und setzt danach das
   Superuser-Flag (ein weiterer Lauf). `raoa.viewer.enable-authentication` wird im Code nicht gelesen.
+- JVM-Locale: mit `LC_ALL=C.utf8` starten, sonst scheitern Dateien mit Umlauten (`InvalidPathException`).
+- Grosse Alben (Zehntausende Dateien, >60 GB) brauchen Stunden: der Poller schreibt `AlbumData` erst nach der
+  Verarbeitung. Für schnelle Tests im `--shared`-Klon einen Commit mit Teilmenge der Dateien erzeugen
+  (`git ls-tree -r` filtern, `git update-index --index-info`, `write-tree`, `commit-tree -p HEAD`, `update-ref`).
