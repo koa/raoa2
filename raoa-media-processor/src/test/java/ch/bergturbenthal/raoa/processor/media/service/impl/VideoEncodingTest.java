@@ -96,4 +96,20 @@ class VideoEncodingTest {
         org.junit.jupiter.api.Assertions.assertTrue(VideoEncoding.hardwareSupportsSize("1280:720"));
         org.junit.jupiter.api.Assertions.assertFalse(VideoEncoding.hardwareSupportsSize("8192:4320"));
     }
+
+    @Test
+    void resultsAreAppendedToTheLogFile() throws Exception {
+        final java.nio.file.Path file = java.nio.file.Files.createTempFile("hwenc", ".log");
+        try {
+            final VideoEncoding encoding = create("software");
+            org.springframework.test.util.ReflectionTestUtils.setField(encoding, "logFile", file.toString());
+            encoding.record("first");
+            encoding.record("second");
+            final java.util.List<String> lines = java.nio.file.Files.readAllLines(file);
+            assertEquals(2, lines.size());
+            assertTrue(lines.get(0).endsWith(" first"), lines.get(0));
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
 }

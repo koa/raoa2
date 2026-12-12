@@ -55,6 +55,9 @@ public class VideoEncoding {
      * gives about 1.4 Mbit/s for 800x450 and 8 Mbit/s for full hd. 0 or less switches to a constant quantizer (qp 24),
      * which produced previews of a third of the source size.
      */
+    @Value("${raoa.processor.hwenc-log-file:}")
+    private String logFile = "";
+
     @Value("${raoa.processor.vaapi-kbps-per-megapixel:4000}")
     private int vaapiKbpsPerMegapixel = 4000;
     private final AtomicReference<Encoder> selected = new AtomicReference<>(Encoder.LEGACY);
@@ -94,6 +97,7 @@ public class VideoEncoding {
             }
         }
         log.info("[hwenc] selected encoder: {}", selected.get());
+        record("selected encoder " + selected.get() + " (mode " + mode + ", device " + vaapiDevice + ")");
     }
 
     public Plan plan(final File input, final File output, final String scale) {
@@ -136,6 +140,24 @@ public class VideoEncoding {
         if (encoder.isHardware() && hardwareFailures.incrementAndGet() >= MAX_HW_FAILURES
                 && selected.compareAndSet(encoder, Encoder.SOFTWARE)) {
             log.warn("[hwenc] {} failed {} times in a row, switching to software encoding", encoder, MAX_HW_FAILURES);
+            record(encoder + " failed " + MAX_HW_FAILURES + " times in a row, switching to software encoding");
+        }
+    }
+
+    /**
+     * Appends a line to {@code raoa.processor.hwenc-log-file} (if set). The media processor runs as a short-lived job
+     * whose pod is deleted at the end, so the results of a test run are kept on a persistent volume.
+     */
+    public synchronized void record(final String text) {
+        if (logFile == null || logFile.isBlank()) {
+            return;
+        }
+        try {
+            java.nio.file.Files.writeString(java.nio.file.Path.of(logFile),
+                    java.time.Instant.now() + " " + text + System.lineSeparator(), StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException ex) {
+            log.warn("[hwenc] cannot write {}: {}", logFile, ex.toString());
         }
     }
 
@@ -229,7 +251,7 @@ public class VideoEncoding {
     }
 
     /** Runs a command, logs its whole output and returns the exit code (-1 if it cannot be run). */
-    private static int run(final String title, final List<String> command, final int maxLogLines) {
+    private int run(final String title, final List<String> command, final int maxLogLines) {
         final long start = System.nanoTime();
         try {
             final Process process = new ProcessBuilder(new ArrayList<>(command)).redirectErrorStream(true).start();
@@ -263,6 +285,8 @@ public class VideoEncoding {
                     : copy;
             log.info("[hwenc] {}: exit {} in {} ms, command: {}\n{}", title, exit,
                     (System.nanoTime() - start) / 1_000_000, String.join(" ", command), String.join("\n", shown));
+            record(title + ": exit " + exit + ", command: " + String.join(" ", command) + "\n"
+                    + String.join("\n", shown));
             return exit;
         } catch (IOException e) {
             log.warn("[hwenc] {}: cannot run {}: {}", title, Arrays.toString(command.toArray()), e.toString());

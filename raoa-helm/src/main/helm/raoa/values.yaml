@@ -138,6 +138,8 @@ videoEncoder:
   mode: legacy
   vaapiDevice: /dev/dri/renderD128
   vaapiKbpsPerMegapixel: 4000
+  # file on a persistent volume (e.g. /cache/hwenc.log) that collects the [hwenc] results: the job pods are deleted
+  logFile: ""
   deviceResource: ""
   supplementalGroups: []
 processorResources:

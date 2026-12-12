@@ -511,6 +511,9 @@ public class DefaultProcessor implements Processor {
                     tempFile.delete();
                     log.warn("[hwenc] {} failed with exit code {} for {}, retrying in software. stderr tail:\n{}",
                             plan.encoder(), r.code(), file.getName(), r.stdErrTail());
+                    videoEncoding.record(plan.encoder() + " failed with exit code " + r.code() + " for "
+                            + file.getName() + ", command: " + String.join(" ", plan.command())
+                            + ", retrying in software. stderr tail:\n" + r.stdErrTail());
                     videoEncoding.failed(plan.encoder());
                     return encodeVideo(videoEncoding.softwarePlan(file, tempFile, targetScale), file);
                 });
@@ -534,6 +537,9 @@ public class DefaultProcessor implements Processor {
                 final File output = new File(plan.command().get(plan.command().size() - 1));
                 log.info("[hwenc] encoder={} exit={} took={} ms source={} ({} bytes) output={} bytes", plan.encoder(),
                         r.code(), millis, source.getName(), source.length(), output.length());
+                videoEncoding.record("encoder=" + plan.encoder() + " exit=" + r.code() + " took=" + millis
+                        + " ms source=" + source.getName() + " (" + source.length() + " bytes) output="
+                        + output.length() + " bytes command: " + String.join(" ", plan.command()));
             }
             if (r.code() == 0) {
                 videoEncoding.succeeded(plan.encoder());
