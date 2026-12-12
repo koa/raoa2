@@ -50,6 +50,9 @@ public class VideoEncoding {
     private static final int HW_MIN_SIZE = 128;
     private static final int HW_MAX_SIZE = 4096;
     private final String vaapiDevice;
+    /** constant quantizer of the vaapi encoder: higher means smaller files and lower quality */
+    @Value("${raoa.processor.vaapi-qp:24}")
+    private int vaapiQp = 24;
     private final AtomicReference<Encoder> selected = new AtomicReference<>(Encoder.LEGACY);
     private final AtomicInteger hardwareFailures = new AtomicInteger();
 
@@ -145,7 +148,7 @@ public class VideoEncoding {
                     "-movflags", "+faststart", "-vf", "scale=" + scale, out);
             case VAAPI -> List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device", vaapiDevice, "-hwaccel", "vaapi",
                     "-hwaccel_output_format", "vaapi", "-i", in, "-vf", "scale_vaapi=" + hwSize, "-c:v", "h264_vaapi",
-                    "-qp", "24", "-movflags", "+faststart", out);
+                    "-qp", String.valueOf(vaapiQp), "-movflags", "+faststart", out);
             // decoding on the card, the scaling stays on the cpu: works with every ffmpeg build that has nvenc
             case NVENC -> List.of("ffmpeg", "-y", "-nostdin", "-hwaccel", "cuda", "-i", in, "-vf", "scale=" + scale,
                     "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "24", "-movflags", "+faststart", out);

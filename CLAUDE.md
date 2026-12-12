@@ -37,7 +37,7 @@
   as long as albums are pending and would otherwise block `runCommits` (import commits) and `updateUsers`.
 - Experimental video encoding (`VideoEncoding` in the media processor): `raoa.processor.video-encoder` =
   `legacy` (default, exact former ffmpeg command, production unchanged), `software`, `vaapi`, `nvenc`, `qsv` or
-  `auto` (probes nvenc, vaapi, qsv with a 1 s test encode). `raoa.processor.vaapi-device` defaults to
+  `auto` (probes nvenc, vaapi, qsv with a 1 s test encode). `raoa.processor.vaapi-qp` (default 24, higher = smaller files) sets the vaapi quantizer; `raoa.processor.vaapi-device` defaults to
   `/dev/dri/renderD128`. A failing hardware encode falls back to libx264 for that file; after 3 failures in a row the
   processor stays on software. All diagnostics carry the log prefix `[hwenc]` (ffmpeg build, devices, per-file
   `encoder=… exit=… took=…`, stderr tail on failure). Helm: `videoEncoder.mode/vaapiDevice/deviceResource/supplementalGroups` (device plugin resource such as `devic.es/video`, not hostPath).

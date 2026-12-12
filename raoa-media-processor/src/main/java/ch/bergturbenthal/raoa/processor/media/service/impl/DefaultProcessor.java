@@ -531,8 +531,9 @@ public class DefaultProcessor implements Processor {
         return execute(plan.command().toArray(new String[0])).doOnNext(r -> {
             final long millis = (System.nanoTime() - start) / 1_000_000;
             if (plan.encoder() != VideoEncoding.Encoder.LEGACY) {
-                log.info("[hwenc] encoder={} exit={} took={} ms source={} ({} bytes)", plan.encoder(), r.code(), millis,
-                        source.getName(), source.length());
+                final File output = new File(plan.command().get(plan.command().size() - 1));
+                log.info("[hwenc] encoder={} exit={} took={} ms source={} ({} bytes) output={} bytes", plan.encoder(),
+                        r.code(), millis, source.getName(), source.length(), output.length());
             }
             if (r.code() == 0) {
                 videoEncoding.succeeded(plan.encoder());
