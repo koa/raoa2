@@ -73,8 +73,9 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   neuen Albums gibt es während des Uploads keinen Eintrag und keinen Schalter, und am Ende ist `commitAfterUpload`
   falsch. Nach einem Abbruch gibt es schon hochgeladene Dateien, damit existiert der Eintrag, der Schalter erscheint
   und die Funktion arbeitet. Das deckt sich mit der Beobachtung in `known-issues.md`.
-- **Korrektur**: Einen Schalter „Nach dem Upload committen“ für die ganze Seite einführen (Standard: an) und beim
-  Upload je Datei `updateUploadStats()` aufrufen oder zumindest nach dem ersten Treffer eines Albums.
+- **Umgesetzt**: Der Schalter „Nach dem Upload automatisch committen“ gilt jetzt für die ganze Seite (Standard aus,
+  die Wahl wird im Browser gespeichert), der Schalter je Album ist entfernt. Nur im Browser nicht ausprobiert, der
+  Build (`ng build --configuration production`) läuft durch.
 - **Zusammenhang mit der Commit-Grösse**: Der Commit fasst alle hochgeladenen Dateien eines Albums zusammen. Ein Limit
   oder ein Commit je Teilmenge (zum Beispiel höchstens 500 Dateien) sitzt am selben Ort (`commit()`).
 
@@ -88,29 +89,41 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   nicht nachgewiesen.
 - **Token-Erneuerung** [Code]: Der Interceptor setzt den Header nur, wenn das Token gültig ist, sonst geht die Anfrage
   ohne Token raus. `setupAutomaticSilentRefresh()` ist auskommentiert, obwohl `access_type: offline` angefordert wird.
-- **Korrektur A**: Erst `response.ok`, erwarteten Typ und Länge prüfen, dann `cache.put`. Bei 401/403/404 nicht
-  wiederholen.
-- **Ergänzung B**: Token erneuern (Refresh) oder bei Ablauf eine Meldung „Bitte neu anmelden“ zeigen und keine
-  Mediananfragen mehr senden.
+- **Umgesetzt (A)**: Typ und Länge werden geprüft, bevor `cache.put` läuft. Bei Fehlern 4xx (zum Beispiel 401) wird
+  nicht mehr wiederholt. Bei einem 401 zeigt die App höchstens einmal pro Minute die Meldung „Die Anmeldung ist
+  abgelaufen“ mit einem Knopf „Anmelden“.
+- **Offen (B)**: Das Token im Hintergrund erneuern (Refresh), damit die Meldung gar nicht erst nötig ist.
 
 ### 4. Login-Knopf ohne Server
 - **Ursache** [Code]: `AppConfigService.loadAppConfig()` holt `/config` ohne Fehlerbehandlung (der `googleClientId`
   kommt von dort). `LoginPage.ngOnInit` ruft `initoAuth()` ohne `try/catch`. Fehlt die Konfiguration, ist
   `OAuthService` nie konfiguriert, aber der Knopf wird angezeigt und tut nichts.
-- **Korrektur**: Fehler abfangen, Meldung „Server nicht erreichbar“ zeigen, Knopf deaktivieren und `/config` in
-  Abständen neu laden.
+- **Zusatzfund** [Code]: Eine fehlgeschlagene Konfigurationsabfrage blieb im Cache, auch ein späterer Versuch
+  hätte nie geklappt.
+- **Umgesetzt**: Fehler werden abgefangen, die Seite zeigt „Der Server ist nicht erreichbar“, der Knopf ist
+  deaktiviert, und alle 10 Sekunden (oder per Knopf) wird neu versucht. Der Fehlerfall wurde nicht im Browser
+  nachgestellt.
 
 ### 5. Autoadd-Datum beim Anlegen
 - **Server** [gemessen]: `createAlbum` gefolgt von `updateAlbum(autoadd: …)` direkt danach funktioniert, das Datum ist
   sofort lesbar (als Administrator im lokalen Test).
-- **Client** [Code], mögliche Ursachen, keine bestätigt:
-  - `newAlbumTimestamp` ist ohne explizite Auswahl im `ion-datetime` leer, dann wird `updateAlbum` gar nicht
-    aufgerufen (`if (this.newAlbumTimestamp)`).
+- **Wahrscheinliche Ursache** [Code]: Der Client sendet `createAlbum` und danach sofort `updateAlbum`. Die Albumliste
+  eines Viewers ist bis zu 5 Minuten zwischengespeichert (`MAX_REPOSITORY_CACHE_TIME` in `BareAlbumList`) und
+  `createAlbum` leert nur den Cache der Instanz, die den Aufruf bekam. Landet `updateAlbum` auf einer anderen
+  Instanz, findet sie das Album nicht und antwortet `null` ohne Fehler. Mit einer einzelnen Instanz (mein Test)
+  tritt das nicht auf. Das passt zu „normalerweise nicht übernommen“ bei mehreren Viewern, ist aber nicht in der
+  Produktion nachgewiesen.
+- **Weitere Punkte im Client** [Code]:
   - Das Ergebnis der Mutation wird nicht geprüft. Beide Mutationen setzen `canUserManageUsers` voraus, sonst liefern sie
     `null` ohne Fehler, die Karte „Album erstellen“ wird aber auch Editoren angezeigt.
   - Die Rückmeldung (Toast) hat `duration: 10`, also 10 Millisekunden, und ist praktisch unsichtbar.
-- **Korrektur**: Standarddatum setzen oder Feld als Pflicht behandeln, Ergebnis prüfen und Fehler anzeigen, Toast auf
-  einige Sekunden setzen, Karte nur für Berechtigte zeigen.
+- **Umgesetzt**: `createAlbum` nimmt jetzt optional `autoadd` entgegen und speichert es im selben Aufruf (additive
+  Schema-Änderung, alte Aufrufe bleiben gültig, lokal getestet). Der Client benutzt das und entfällt das zweite
+  `updateAlbum`. Der Client prüft das Ergebnis, der Toast dauert 5 Sekunden und die Karte „Album erstellen“ erscheint nur für
+  Benutzer mit der Berechtigung `canManageUsers`.
+- **Nicht gelöst**: Derselbe 5-Minuten-Cache gilt für die Zuordnung hochgeladener Dateien zum Album per Zeitfenster
+  (`autoadd`-Index). Wer unmittelbar nach dem Anlegen hochlädt, kann auf einer Instanz landen, die das Album noch
+  nicht kennt. Das habe ich nur im Code gesehen.
 
 ## B: Ergänzungen im aktuellen Code
 
