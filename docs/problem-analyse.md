@@ -44,7 +44,24 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   zweimal.
 - **Korrektur**: ID mit der leeren Blob-ID vergleichen und den Flux nur einmal auslesen (`cache()` oder zuerst
   `collectList`). Erwartung: die 4 Minuten bei Frauenfeld schrumpfen auf den Baum-Lauf plus die Prüfung der
-  Vorschau-Dateien. Noch nicht umgesetzt und nicht gemessen.
+  Vorschau-Dateien.
+- **Umgesetzt** (Commit „check only presence of media objects in the poller“): `isValidEntry` vergleicht die ID mit der
+  leeren Blob-ID und prüft sonst nur, ob das Objekt vorhanden ist (`has()`, Index-Abfrage). Der Flux wird einmal
+  gelesen und das Ergebnis geteilt. Bei einem fehlenden Objekt (zum Beispiel bei einem Teil-Clone) bleibt das
+  bisherige Verhalten erhalten: der Eintrag zählt als ungültig.
+- **Messung** [gemessen, `docs/benchmarks/Check.java`, 12. Dezember 2026, gleiche Maschine, Alben auf CephFS]:
+
+  | Album | Dateien | Baum lesen | neue Prüfung (alle Dateien) | alte Prüfung (Mittel über 300 Dateien) |
+  |---|---|---|---|---|
+  | Lipica | 7 027 | 23 ms | 9 ms | 48,7 ms pro Datei |
+  | Frauenfeld | 15 641 | 48 ms | 6 ms | 20,8 ms pro Datei |
+  | Le Pin | 19 289 | 28 ms | 8 ms | 18,5 ms pro Datei |
+
+  Die alte Prüfung lag damit bei hochgerechnet rund 6 Minuten (Frauenfeld) und 6 Minuten (Le Pin) pro Durchlauf, im
+  Poller zweimal. Sie war bei diesem Lauf langsamer als in der früheren Messung (6,4 und 15,0 ms), was für wechselnde
+  Last auf CephFS spricht (Proben von nur 300 Dateien am Anfang des Baums). Die neue Prüfung braucht
+  unabhängig davon unter 10 ms je Album. Gemessen ist die Prüfung allein, nicht der ganze Poller-Durchlauf (dort
+  kommen die Prüfung der Vorschau-Dateien und die Elasticsearch-Abfragen dazu, siehe nächster Punkt).
 - **Zweiter Posten** [Code, nicht gemessen]: `entryAlreadyProcessed` fragt pro Eintrag Elasticsearch (`loadEntry`), obwohl
   die Einträge des Albums vorher schon als Map geladen wurden. Bei 15 000 Einträgen sind das 15 000 Einzelabfragen.
   Mit der geladenen Map liessen sich diese sparen.
