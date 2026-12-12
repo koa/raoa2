@@ -4,8 +4,8 @@ import {Router} from '@angular/router';
 import {Location, LocationStrategy} from '@angular/common';
 import {AuthConfig, OAuthService} from 'angular-oauth2-oidc';
 import {JwksValidationHandler} from 'angular-oauth2-oidc-jwks';
-import {Observable, Subscriber} from 'rxjs';
-import {share} from 'rxjs/operators';
+import {Observable, Subject, Subscriber} from 'rxjs';
+import {share, throttleTime} from 'rxjs/operators';
 import * as Sentry from '@sentry/angular-ivy';
 
 interface CachedAuth {
@@ -45,6 +45,9 @@ interface JwtTokenContent {
 export class LoginService {
 
     public readonly loginObservable: Observable<JwtTokenContent>;
+    private readonly unauthorizedSubject = new Subject<void>();
+    /** fires (at most once a minute) when the server rejected a request because the login is missing or expired */
+    public readonly unauthorized: Observable<void> = this.unauthorizedSubject.pipe(throttleTime(60 * 1000));
     private loginSubscribe: Subscriber<JwtTokenContent>;
 
     constructor(private configService: AppConfigService,
@@ -135,6 +138,10 @@ export class LoginService {
         return {email: identityClaims.email, name: identityClaims.name, picture: identityClaims.picture};
     }
 
+
+    public notifyUnauthorized(): void {
+        this.unauthorizedSubject.next();
+    }
 
     public async hasValidToken(): Promise<boolean> {
         const accessTokenExpiration = this.oAuthService.getAccessTokenExpiration();

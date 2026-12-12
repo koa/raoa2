@@ -34,7 +34,7 @@ import {
     StorageService
 } from './storage.service';
 import {FNCH_COMPETITION_ID} from '../constants';
-import {HttpClient} from '@angular/common/http';
+import {HttpClient, HttpErrorResponse} from '@angular/common/http';
 import {LoginService} from './login.service';
 import {fromEventPattern, merge, Observable, Subscriber} from 'rxjs';
 import {map, share} from 'rxjs/operators';
@@ -640,11 +640,12 @@ export class DataService {// implements OnDestroy {
         for (let i = 0; i < 10; i++) {
             try {
                 const imageBlob = await this.http.get(src, {responseType: 'blob'}).toPromise();
-                await cache.put(src, new Response(imageBlob));
-                if (!imageBlob.type.startsWith('image')) {
-                    console.error(`wrong content type of ${albumEntryId}: ${imageBlob.type}`);
+                // only store complete answers of the expected type, an empty or foreign answer must not poison the cache
+                if (!imageBlob || imageBlob.size === 0 || !imageBlob.type.startsWith('image')) {
+                    console.error(`wrong content of ${albumEntryId}: ${imageBlob?.type}, ${imageBlob?.size} bytes`);
                     continue;
                 }
+                await cache.put(src, new Response(imageBlob));
 
                 return {
                     albumId,
@@ -653,6 +654,10 @@ export class DataService {// implements OnDestroy {
                     data: imageBlob
                 };
             } catch (error) {
+                if (isPermanentError(error)) {
+                    // e.g. 401 after the login expired: repeating the request does not help
+                    throw error;
+                }
                 console.error(`Cannot load ${albumEntryId}, try ${i}`, error);
             }
         }
@@ -724,11 +729,11 @@ export class DataService {// implements OnDestroy {
         for (let i = 0; i < 10; i++) {
             try {
                 const imageBlob = await this.http.get(src, {responseType: 'blob'}).toPromise();
-                cache.put(src, new Response(imageBlob)).then();
-                if (!imageBlob.type.startsWith('video')) {
-                    console.error(`wrong content type of ${albumEntryId}: ${imageBlob.type}`);
+                if (!imageBlob || imageBlob.size === 0 || !imageBlob.type.startsWith('video')) {
+                    console.error(`wrong content of ${albumEntryId}: ${imageBlob?.type}, ${imageBlob?.size} bytes`);
                     continue;
                 }
+                cache.put(src, new Response(imageBlob)).then();
 
                 return {
                     albumId,
@@ -737,6 +742,9 @@ export class DataService {// implements OnDestroy {
                     data: imageBlob
                 };
             } catch (error) {
+                if (isPermanentError(error)) {
+                    throw error;
+                }
                 console.error(`Cannot load ${albumEntryId}, try ${i}`, error);
             }
         }
@@ -833,6 +841,10 @@ export class DataService {// implements OnDestroy {
         }
         return undefined;
     }
+}
+
+function isPermanentError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500;
 }
 
 function findNextStep(maxLength: number): number {
