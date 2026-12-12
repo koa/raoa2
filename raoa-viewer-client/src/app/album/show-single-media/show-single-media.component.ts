@@ -264,7 +264,7 @@ export class ShowSingleMediaComponent implements OnInit {
         if (mediaId === undefined) {
             return undefined;
         }
-        return this.dataService.getVideo(this.albumId, mediaId, this.bigImageSize);
+        return this.dataService.getVideoSource(this.albumId, mediaId, this.bigImageSize);
     }
 
 

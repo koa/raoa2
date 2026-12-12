@@ -139,9 +139,19 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   geeignet. Die MP4-Vorschauen werden mit `-movflags +faststart` erzeugt [Code].
 - **Client** [Code]: `fetchVideo` lädt das ganze MP4 per XHR als Blob. Ein `<video src="…">` kann keinen
   `Authorization`-Header senden.
-- **Ergänzung**: Kurzlebiger, an Album und Eintrag gebundener Zugriffs-Token (Query-Parameter oder Cookie) für
-  `videothumbnail`, im Client `<video src>` mit dieser URL. Alternative: ein Service-Worker, der den Header setzt.
-  Dann starten Videos nach den ersten Sekunden und es werden nur die gesehenen Teile geladen.
+- **Umgesetzt (Variante B, signierte Links)**: `AlbumEntry.videoStreamUri(maxLength)` liefert einen Link mit Ablaufzeit
+  (6 Stunden) und HMAC-Signatur über Album, Eintrag, Art und Grösse. `videothumbnail` akzeptiert diesen Link ohne
+  Anmeldung. Jeder Viewer-Pod prüft ihn selbst, es gibt keinen gemeinsamen Zustand. Alle Pods brauchen denselben
+  Schlüssel: `raoa.viewer.media-url-secret`, sonst wird er aus dem Google-Client-Secret abgeleitet, das alle Pods
+  schon haben. Ohne beides gilt ein zufälliger Schlüssel pro Pod und es erscheint eine Warnung.
+- **Getestet** [gemessen, lokal]: ohne Login mit Signatur 200, `Range` 206 mit `Content-Range`, verfälschte Signatur,
+  andere Grösse und veränderte Ablaufzeit je 403, Signatur auf anderem Endpunkt und Zugriff ohne Signatur 401, Zugriff mit
+  Login unverändert 200. Acht Unit-Tests für die Signatur (zwei Instanzen mit demselben Schlüssel, Ablauf,
+  Bindung an Album, Eintrag und Grösse). **Nicht getestet**: Wiedergabe in einem echten Browser, Safari/iOS und
+  der Weg durch den Ingress (Pufferung von Range-Antworten).
+- **Client**: Ein bereits gespeichertes Video (Offline-Sync oder früher abgespielt) wird weiter aus dem Speicher
+  abgespielt, auch ohne Netz. Sonst wird gestreamt. Bekommt der Client keinen Link, lädt er das ganze Video wie bisher.
+  Download und Teilen laden weiter komplett.
 
 ### 7. Hardware-Beschleunigung
 - **Beobachtung** [Code]: Der ffmpeg-Aufruf (`DefaultProcessor.scaleVideo`) enthält `-hwaccel auto` und

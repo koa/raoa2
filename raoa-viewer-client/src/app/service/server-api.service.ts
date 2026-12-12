@@ -105,7 +105,12 @@ export class ServerApiService {
         return this.ready;
     }
 
-    public async query<T, V>(query: Apollo.Query<T, V>, variables: V): Promise<Maybe<T>> {
+    /**
+     * @param options noCache: ask the server every time (for answers that expire, like signed links),
+     *                quiet: no error message for the user, the caller handles a missing answer (null)
+     */
+    public async query<T, V>(query: Apollo.Query<T, V>, variables: V,
+                             options: { noCache?: boolean, quiet?: boolean } = {}): Promise<Maybe<T>> {
         if (!await this.tryComeReady()) {
             console.error('not ready');
             // return Promise.resolve(null);
@@ -113,7 +118,11 @@ export class ServerApiService {
         }
 
         return new Promise<T>((resolve, reject) =>
-            this.apollo.query({query: query.document, variables}).subscribe(result => {
+            this.apollo.query({
+                query: query.document,
+                variables,
+                fetchPolicy: options.noCache ? 'no-cache' : undefined
+            }).subscribe(result => {
                 if (result.data) {
                     resolve(result.data as T);
                 } else {
@@ -123,11 +132,13 @@ export class ServerApiService {
                 reject(error);
             })
         ).catch(error => {
-            this.toastController.create({
-                message: 'Error from server "' + error.message + '"',
-                duration: 10000,
-                color: 'danger'
-            }).then(e => e.present());
+            if (!options.quiet) {
+                this.toastController.create({
+                    message: 'Error from server "' + error.message + '"',
+                    duration: 10000,
+                    color: 'danger'
+                }).then(e => e.present());
+            }
             return null;
         });
     }

@@ -1,0 +1,9 @@
+query VideoStreamUri($albumId: ID!, $entryId: ID!, $maxLength: Int!) {
+    albumById(id: $albumId) {
+        id
+        albumEntry(entryId: $entryId) {
+            id
+            videoStreamUri(maxLength: $maxLength)
+        }
+    }
+}

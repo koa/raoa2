@@ -18,7 +18,10 @@ import {
     SingleAlbumMutateMutationVariables,
     UserPermissionsGQL,
     UserPermissionsQuery,
-    UserPermissionsQueryVariables
+    UserPermissionsQueryVariables,
+    VideoStreamUriGQL,
+    VideoStreamUriQuery,
+    VideoStreamUriQueryVariables
 } from '../generated/graphql';
 import {ServerApiService} from './server-api.service';
 import {Router} from '@angular/router';
@@ -222,6 +225,7 @@ export class DataService {// implements OnDestroy {
                 private allAlbumVersionsGQL: AllAlbumVersionsGQL,
                 private getAlbumDetailsGQL: GetAlbumDetailsGQL,
                 private userPermissionsGQL: UserPermissionsGQL,
+                private videoStreamUriGQL: VideoStreamUriGQL,
                 // private subscribeAlbumMutationsGQL: SubscribeAlbumMutationsGQL,
                 private router: Router,
                 private singleAlbumMutateGQL: SingleAlbumMutateGQL,
@@ -691,6 +695,61 @@ export class DataService {// implements OnDestroy {
         const createdUrl = createUrlFromBlob(fetchedVideo);
         this.loadedBlobs.set(createMapKey(albumId, albumEntryId, foundLength, true), createdUrl);
         return this.sanitizer.bypassSecurityTrustResourceUrl(createdUrl.url);
+    }
+
+    /**
+     * Source for a video element. A video which is already stored (offline sync, played before) is used from the
+     * stored file, so it works without network. Otherwise the video is streamed from a signed link, which lets the
+     * browser start playing early and load only what is watched (range requests). If no link can be obtained the
+     * whole video is loaded as before.
+     */
+    public async getVideoSource(albumId: string, albumEntryId: string, minSize: number): Promise<SafeResourceUrl> {
+        const maxShift = navigator.onLine ? 3 : 10;
+        if (this.findLoadedBlob(albumId, albumEntryId, minSize, maxShift, true)
+            || await this.lookupCachedVideo(albumId, albumEntryId, minSize, maxShift)
+            || !navigator.onLine) {
+            return this.getVideo(albumId, albumEntryId, minSize);
+        }
+        const streamUrl = await this.fetchVideoStreamUrl(albumId, albumEntryId, findNextStep(minSize));
+        if (streamUrl) {
+            return this.sanitizer.bypassSecurityTrustResourceUrl(streamUrl);
+        }
+        return this.getVideo(albumId, albumEntryId, minSize);
+    }
+
+    private async fetchVideoStreamUrl(albumId: string, albumEntryId: string, maxLength: number): Promise<string | undefined> {
+        try {
+            const data = await this.serverApi.query<VideoStreamUriQuery, VideoStreamUriQueryVariables>(
+                this.videoStreamUriGQL, {albumId, entryId: albumEntryId, maxLength}, {noCache: true, quiet: true});
+            const uri = data?.albumById?.albumEntry?.videoStreamUri;
+            if (!uri) {
+                return undefined;
+            }
+            // use only path and query: the server may not know the scheme and host seen by the browser
+            const parsed = new URL(uri, window.location.href);
+            return parsed.pathname + parsed.search;
+        } catch (error) {
+            console.error('Cannot get a link to stream the video, loading it completely', error);
+            return undefined;
+        }
+    }
+
+    private async lookupCachedVideo(albumId: string, albumEntryId: string, minSize: number,
+                                    maxShift: number): Promise<ImageBlob | undefined> {
+        const cache = await this.videoCache;
+        const nextStepMaxLength = findNextStep(minSize);
+        for (let shift = 0; shift < maxShift; shift++) {
+            // tslint:disable-next-line:no-bitwise
+            const length = nextStepMaxLength * (1 << shift);
+            if (length > 3200) {
+                continue;
+            }
+            const cacheEntry = await cache.match(videoUrl(albumId, albumEntryId, length));
+            if (cacheEntry) {
+                return {albumId, albumEntryId, mediaSize: nextStepMaxLength, data: await cacheEntry.blob()};
+            }
+        }
+        return undefined;
     }
 
     public async getVideoBlob(albumId: string, albumEntryId: string, minSize: number): Promise<ImageBlob> {
