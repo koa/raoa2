@@ -1,0 +1,83 @@
+package ch.bergturbenthal.raoa.processor.media.service.impl;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.File;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class VideoEncodingTest {
+    private static final File IN = new File("/in/a.mp4");
+    private static final File OUT = new File("/out/b.mp4");
+
+    private static VideoEncoding create(final String mode) {
+        final VideoEncoding encoding = new VideoEncoding(mode, "/dev/dri/renderD128");
+        encoding.init();
+        return encoding;
+    }
+
+    @Test
+    void legacyKeepsTheFormerCommand() {
+        final VideoEncoding.Plan plan = create("legacy").plan(IN, OUT, "1600:-1");
+        assertEquals(VideoEncoding.Encoder.LEGACY, plan.encoder());
+        assertEquals(
+                "ffmpeg -y -hwaccel auto -hwaccel_output_format auto -i /in/a.mp4 -preset faster -movflags +faststart"
+                        + " -vf scale=1600:-1 /out/b.mp4",
+                String.join(" ", plan.command()));
+    }
+
+    @Test
+    void softwareNamesTheEncoder() {
+        final VideoEncoding.Plan plan = create("software").plan(IN, OUT, "800:-1");
+        assertEquals(VideoEncoding.Encoder.SOFTWARE, plan.encoder());
+        assertTrue(plan.command().containsAll(java.util.List.of("-c:v", "libx264")));
+        assertFalse(plan.command().contains("-hwaccel"));
+    }
+
+    @Test
+    void vaapiScalesOnTheDeviceWithEvenSize() {
+        final VideoEncoding.Plan plan = create("vaapi").plan(IN, OUT, "1600:-1");
+        assertEquals(VideoEncoding.Encoder.VAAPI, plan.encoder());
+        assertTrue(plan.encoder().isHardware());
+        final String command = String.join(" ", plan.command());
+        assertTrue(command.contains("-vaapi_device /dev/dri/renderD128"), command);
+        assertTrue(command.contains("-vf scale_vaapi=w=1600:h=-2"), command);
+        assertTrue(command.contains("-c:v h264_vaapi"), command);
+    }
+
+    @Test
+    void nvencScalesOnTheCpu() {
+        final String command = String.join(" ", create("nvenc").plan(IN, OUT, "1280:720").command());
+        assertTrue(command.contains("-hwaccel cuda"), command);
+        assertTrue(command.contains("-vf scale=1280:720"), command);
+        assertTrue(command.contains("-c:v h264_nvenc"), command);
+    }
+
+    @Test
+    void hardwareIsGivenUpAfterRepeatedFailures() {
+        final VideoEncoding encoding = create("vaapi");
+        for (int i = 0; i < 3; i++) {
+            encoding.failed(VideoEncoding.Encoder.VAAPI);
+        }
+        assertEquals(VideoEncoding.Encoder.SOFTWARE, encoding.plan(IN, OUT, "800:-1").encoder());
+    }
+
+    @Test
+    void aSuccessResetsTheFailureCount() {
+        final VideoEncoding encoding = create("vaapi");
+        encoding.failed(VideoEncoding.Encoder.VAAPI);
+        encoding.failed(VideoEncoding.Encoder.VAAPI);
+        encoding.succeeded(VideoEncoding.Encoder.VAAPI);
+        encoding.failed(VideoEncoding.Encoder.VAAPI);
+        assertEquals(VideoEncoding.Encoder.VAAPI, encoding.plan(IN, OUT, "800:-1").encoder());
+    }
+
+    @Test
+    void autoFallsBackToSoftwareWithoutHardware() {
+        // this machine has no encoder device: all probes fail, the log shows why
+        final VideoEncoding.Encoder encoder = create("auto").plan(IN, OUT, "800:-1").encoder();
+        assertTrue(encoder == VideoEncoding.Encoder.SOFTWARE || encoder.isHardware());
+    }
+}

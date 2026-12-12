@@ -1,0 +1,216 @@
+package ch.bergturbenthal.raoa.processor.media.service.impl;
+
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Chooses how videos are encoded. EXPERIMENTAL: everything except {@code legacy} (the former behaviour and the default)
+ * is meant for tests on a machine with an encoder device, and logs a lot (prefix {@code [hwenc]}).
+ * <p>
+ * {@code raoa.processor.video-encoder}: {@code legacy} (as before: {@code -hwaccel auto}, software encoder),
+ * {@code software} (explicit libx264), {@code vaapi}, {@code nvenc}, {@code qsv}, or {@code auto} (probes nvenc, vaapi
+ * and qsv with a one second test encode and takes the first that works). If a hardware encode fails, the video is
+ * encoded in software, and after {@value #MAX_HW_FAILURES} failures in a row the hardware encoder is not used any more.
+ */
+@Slf4j
+@Component
+public class VideoEncoding {
+    private static final int MAX_HW_FAILURES = 3;
+    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(60);
+    private static final String TEST_SOURCE = "testsrc=duration=1:size=640x360:rate=25";
+
+    public enum Encoder {
+        LEGACY, SOFTWARE, VAAPI, NVENC, QSV;
+
+        public boolean isHardware() {
+            return this == VAAPI || this == NVENC || this == QSV;
+        }
+    }
+
+    /** The command to run and the encoder it uses. */
+    public record Plan(Encoder encoder, List<String> command) {
+    }
+
+    private final String mode;
+    private final String vaapiDevice;
+    private final AtomicReference<Encoder> selected = new AtomicReference<>(Encoder.LEGACY);
+    private final AtomicInteger hardwareFailures = new AtomicInteger();
+
+    public VideoEncoding(@Value("${raoa.processor.video-encoder:legacy}") final String mode,
+            @Value("${raoa.processor.vaapi-device:/dev/dri/renderD128}") final String vaapiDevice) {
+        this.mode = mode.trim().toLowerCase();
+        this.vaapiDevice = vaapiDevice;
+    }
+
+    @PostConstruct
+    void init() {
+        log.info("[hwenc] video-encoder={} vaapi-device={}", mode, vaapiDevice);
+        switch (mode) {
+            case "legacy" -> selected.set(Encoder.LEGACY);
+            case "software" -> selected.set(Encoder.SOFTWARE);
+            case "vaapi" -> {
+                logDiagnostics();
+                selected.set(Encoder.VAAPI);
+            }
+            case "nvenc" -> {
+                logDiagnostics();
+                selected.set(Encoder.NVENC);
+            }
+            case "qsv" -> {
+                logDiagnostics();
+                selected.set(Encoder.QSV);
+            }
+            case "auto" -> {
+                logDiagnostics();
+                selected.set(probe());
+            }
+            default -> {
+                log.warn("[hwenc] unknown video-encoder '{}', using legacy", mode);
+                selected.set(Encoder.LEGACY);
+            }
+        }
+        log.info("[hwenc] selected encoder: {}", selected.get());
+    }
+
+    public Plan plan(final File input, final File output, final String scale) {
+        final Encoder encoder = selected.get();
+        return new Plan(encoder, command(encoder, input, output, scale));
+    }
+
+    /** The command for the software fallback of a failed hardware encode. */
+    public Plan softwarePlan(final File input, final File output, final String scale) {
+        return new Plan(Encoder.SOFTWARE, command(Encoder.SOFTWARE, input, output, scale));
+    }
+
+    public void succeeded(final Encoder encoder) {
+        if (encoder.isHardware()) {
+            hardwareFailures.set(0);
+        }
+    }
+
+    public void failed(final Encoder encoder) {
+        if (encoder.isHardware() && hardwareFailures.incrementAndGet() >= MAX_HW_FAILURES
+                && selected.compareAndSet(encoder, Encoder.SOFTWARE)) {
+            log.warn("[hwenc] {} failed {} times in a row, switching to software encoding", encoder, MAX_HW_FAILURES);
+        }
+    }
+
+    private List<String> command(final Encoder encoder, final File input, final File output, final String scale) {
+        final String in = input.getAbsolutePath();
+        final String out = output.getAbsolutePath();
+        // vaapi and qsv scale on the device, which wants an even size instead of -1
+        final String hwScale = scale.replace("-1", "-2");
+        final String hwSize = "w=" + hwScale.split(":")[0] + ":h=" + hwScale.split(":")[1];
+        return switch (encoder) {
+            case LEGACY -> List.of("ffmpeg", "-y", "-hwaccel", "auto", "-hwaccel_output_format", "auto", "-i", in,
+                    "-preset", "faster", "-movflags", "+faststart", "-vf", "scale=" + scale, out);
+            case SOFTWARE -> List.of("ffmpeg", "-y", "-nostdin", "-i", in, "-c:v", "libx264", "-preset", "faster",
+                    "-movflags", "+faststart", "-vf", "scale=" + scale, out);
+            case VAAPI -> List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device", vaapiDevice, "-hwaccel", "vaapi",
+                    "-hwaccel_output_format", "vaapi", "-i", in, "-vf", "scale_vaapi=" + hwSize, "-c:v", "h264_vaapi",
+                    "-qp", "24", "-movflags", "+faststart", out);
+            // decoding on the card, the scaling stays on the cpu: works with every ffmpeg build that has nvenc
+            case NVENC -> List.of("ffmpeg", "-y", "-nostdin", "-hwaccel", "cuda", "-i", in, "-vf", "scale=" + scale,
+                    "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "24", "-movflags", "+faststart", out);
+            case QSV -> List.of("ffmpeg", "-y", "-nostdin", "-hwaccel", "qsv", "-hwaccel_output_format", "qsv", "-i",
+                    in, "-vf", "scale_qsv=" + hwSize, "-c:v", "h264_qsv", "-preset", "faster", "-movflags",
+                    "+faststart", out);
+        };
+    }
+
+    // ---- diagnostics and probing (only for the experimental modes) ----
+
+    private void logDiagnostics() {
+        run("ffmpeg version", List.of("ffmpeg", "-hide_banner", "-version"), 1);
+        run("ffmpeg hwaccels", List.of("ffmpeg", "-hide_banner", "-hwaccels"), 0);
+        run("ffmpeg h264 encoders", List.of("sh", "-c", "ffmpeg -hide_banner -encoders 2>&1 | grep -E 'h264|264'"), 0);
+        run("devices", List.of("sh", "-c", "ls -l /dev/dri /dev/nvidia* 2>&1; id"), 0);
+        run("nvidia-smi", List.of("sh", "-c", "command -v nvidia-smi >/dev/null && nvidia-smi -L || echo none"), 0);
+        run("vainfo", List.of("sh", "-c", "command -v vainfo >/dev/null && vainfo --display drm --device " + vaapiDevice
+                + " 2>&1 | head -30 || echo none"), 0);
+    }
+
+    private Encoder probe() {
+        final List<Encoder> candidates = List.of(Encoder.NVENC, Encoder.VAAPI, Encoder.QSV);
+        for (final Encoder candidate : candidates) {
+            final List<String> command = switch (candidate) {
+                case NVENC -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-f", "lavfi", "-i", TEST_SOURCE, "-c:v",
+                        "h264_nvenc", "-f", "null", "-");
+                case VAAPI -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-vaapi_device", vaapiDevice, "-f", "lavfi",
+                        "-i", TEST_SOURCE, "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-f", "null", "-");
+                case QSV -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-init_hw_device", "qsv=hw",
+                        "-filter_hw_device", "hw", "-f", "lavfi", "-i", TEST_SOURCE, "-vf",
+                        "format=nv12,hwupload=extra_hw_frames=64", "-c:v", "h264_qsv", "-f", "null", "-");
+                default -> throw new IllegalStateException();
+            };
+            final int exit = run("probe " + candidate, command, 0);
+            if (exit == 0) {
+                log.info("[hwenc] probe {} succeeded", candidate);
+                return candidate;
+            }
+            log.warn("[hwenc] probe {} failed (exit {})", candidate, exit);
+        }
+        log.warn("[hwenc] no hardware encoder works, using software encoding");
+        return Encoder.SOFTWARE;
+    }
+
+    /** Runs a command, logs its whole output and returns the exit code (-1 if it cannot be run). */
+    private static int run(final String title, final List<String> command, final int maxLogLines) {
+        final long start = System.nanoTime();
+        try {
+            final Process process = new ProcessBuilder(new ArrayList<>(command)).redirectErrorStream(true).start();
+            final List<String> lines = new ArrayList<>();
+            final Thread reader = new Thread(() -> {
+                try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        synchronized (lines) {
+                            lines.add(line);
+                        }
+                    }
+                } catch (IOException e) {
+                    // the process ended
+                }
+            });
+            reader.start();
+            if (!process.waitFor(PROBE_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                log.warn("[hwenc] {}: timeout after {}", title, PROBE_TIMEOUT);
+                return -1;
+            }
+            reader.join(2000);
+            final int exit = process.exitValue();
+            final List<String> copy;
+            synchronized (lines) {
+                copy = new ArrayList<>(lines);
+            }
+            final List<String> shown = maxLogLines > 0 && copy.size() > maxLogLines ? copy.subList(0, maxLogLines)
+                    : copy;
+            log.info("[hwenc] {}: exit {} in {} ms, command: {}\n{}", title, exit,
+                    (System.nanoTime() - start) / 1_000_000, String.join(" ", command), String.join("\n", shown));
+            return exit;
+        } catch (IOException e) {
+            log.warn("[hwenc] {}: cannot run {}: {}", title, Arrays.toString(command.toArray()), e.toString());
+            return -1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return -1;
+        }
+    }
+}

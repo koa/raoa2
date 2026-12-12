@@ -88,10 +88,13 @@ public class DefaultProcessor implements Processor {
     private final ThumbnailFilenameService thumbnailFilenameService;
     private final AlbumDataEntryRepository albumDataEntryRepository;
     private final Properties properties;
+    private final VideoEncoding videoEncoding;
 
     public DefaultProcessor(final JobProperties jobProperties, final AlbumList albumList,
             final AsyncService asyncService, final ThumbnailFilenameService thumbnailFilenameService,
-            final AlbumDataEntryRepository albumDataEntryRepository, final Properties properties) {
+            final AlbumDataEntryRepository albumDataEntryRepository, final Properties properties,
+            final VideoEncoding videoEncoding) {
+        this.videoEncoding = videoEncoding;
         this.jobProperties = jobProperties;
         this.albumList = albumList;
         this.asyncService = asyncService;
@@ -496,25 +499,45 @@ public class DefaultProcessor implements Processor {
             videoResult = Mono.empty();
         else {
             final File tempFile = new File(videoTargetFile.getParentFile(), videoTargetFile.getName() + "-tmp.mp4");
-            videoResult = Mono.defer(() -> execute(new String[] { "ffmpeg", "-y", "-hwaccel", "auto",
-                    "-hwaccel_output_format", "auto", "-i", file.getAbsolutePath(), "-preset", "faster", "-movflags",
-                    "+faststart", "-vf",
-                    "scale=" + (adjustDimension == null ? scale
-                            : (adjustDimension.width() + ":" + adjustDimension.height())),
-                    tempFile.getAbsolutePath() })
-                            // .log("vid " + scale)
-                            .map(r -> {
-                                if (r.code() == 0) {
-                                    return Tuples.of(r, tempFile.renameTo(videoTargetFile));
-                                } else {
-                                    tempFile.delete();
-                                    return Tuples.of(r, false);
-                                }
-                            }).timeout(Duration.ofHours(5))
-            // .log("vid " + scale)
-            );
+            final String targetScale = adjustDimension == null ? scale
+                    : (adjustDimension.width() + ":" + adjustDimension.height());
+            videoResult = Mono.defer(() -> {
+                final VideoEncoding.Plan plan = videoEncoding.plan(file, tempFile, targetScale);
+                return encodeVideo(plan, file).flatMap(r -> {
+                    if (r.code() == 0 || !plan.encoder().isHardware()) {
+                        return Mono.just(r);
+                    }
+                    // the hardware encoder did not work for this video: do it in software
+                    tempFile.delete();
+                    log.warn("[hwenc] {} failed with exit code {} for {}, retrying in software. stderr tail:\n{}",
+                            plan.encoder(), r.code(), file.getName(), r.stdErrTail());
+                    videoEncoding.failed(plan.encoder());
+                    return encodeVideo(videoEncoding.softwarePlan(file, tempFile, targetScale), file);
+                });
+            }).map(r -> {
+                if (r.code() == 0) {
+                    return Tuples.of(r, tempFile.renameTo(videoTargetFile));
+                } else {
+                    tempFile.delete();
+                    return Tuples.of(r, false);
+                }
+            }).timeout(Duration.ofHours(5));
         }
         return videoResult;
+    }
+
+    private Mono<ExecuteResult> encodeVideo(final VideoEncoding.Plan plan, final File source) {
+        final long start = System.nanoTime();
+        return execute(plan.command().toArray(new String[0])).doOnNext(r -> {
+            final long millis = (System.nanoTime() - start) / 1_000_000;
+            if (plan.encoder() != VideoEncoding.Encoder.LEGACY) {
+                log.info("[hwenc] encoder={} exit={} took={} ms source={} ({} bytes)", plan.encoder(), r.code(), millis,
+                        source.getName(), source.length());
+            }
+            if (r.code() == 0) {
+                videoEncoding.succeeded(plan.encoder());
+            }
+        });
     }
 
     private Mono<ExecuteResult> execute(final String[] cmdarray) {
@@ -572,7 +595,9 @@ public class DefaultProcessor implements Processor {
             return Mono.fromFuture(process.onExit()).map(p -> {
                 final Duration duration = Duration.ofNanos(System.nanoTime() - startTime);
                 log.info("Processed in " + duration + ": " + String.join(" ", cmdarray));
-                return new ExecuteResult(p.exitValue(), adjustDimension.get());
+                final String stdErr = stdErrBuffer.toString();
+                return new ExecuteResult(p.exitValue(), adjustDimension.get(),
+                        stdErr.substring(Math.max(0, stdErr.length() - 4000)));
             });
 
         } catch (IOException e) {
@@ -580,7 +605,7 @@ public class DefaultProcessor implements Processor {
         }
     }
 
-    private record ExecuteResult(int code, AdjustDimension adjustDimension) {
+    private record ExecuteResult(int code, AdjustDimension adjustDimension, String stdErrTail) {
     }
 
     private record AdjustDimension(int width, int height) {
