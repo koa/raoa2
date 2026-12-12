@@ -34,7 +34,7 @@ type Mutation{
     updateAlbum(albumId: ID!, update: AlbumUpdate!):Album
     updateAlbumEntry(albumId: ID!, albumEntryId: ID!, update: AlbumEntryUpdate): AlbumEntry
     commitImport(files: [ImportFile!]!):[ImportedFile!]!
-    createAlbum(path: [String!]!):Album
+    createAlbum(path: [String!]!, autoadd: [DateTime!]):Album
     createTemporaryPassword(duration: Long, title: String!): CreatedTemporaryPassword
     mutate(updates: [MutationData!]!):MutationResult!
     enqueueCommit(data: CommitData!):CommitJob

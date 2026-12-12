@@ -566,10 +566,20 @@ public class Mutation {
     }
 
     @MutationMapping
-    public Mono<Album> createAlbum(@Argument List<String> path) {
+    public Mono<Album> createAlbum(@Argument List<String> path, @Argument List<OffsetDateTime> autoadd) {
         return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
-                .flatMap(queryContext -> albumList.createAlbum(path)
-                        .map(albumId -> new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache())));
+                .flatMap(queryContext -> albumList.createAlbum(path).flatMap(albumId -> {
+                    // Set the autoadd times right here: a separate updateAlbum request may reach another instance
+                    // which does not know the new album yet (the album list is cached for some minutes).
+                    final Mono<Boolean> autoaddStored = autoadd == null || autoadd.isEmpty() ? Mono.just(true)
+                            : albumList.getAlbum(albumId)
+                                    .flatMap(ga -> ga.updateAutoadd(
+                                            autoadd.stream().map(OffsetDateTime::toInstant)
+                                                    .collect(Collectors.toList()),
+                                            createCommitContext(queryContext, "createAlbum")));
+                    return autoaddStored
+                            .thenReturn(new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache()));
+                }));
     }
 
     @MutationMapping
