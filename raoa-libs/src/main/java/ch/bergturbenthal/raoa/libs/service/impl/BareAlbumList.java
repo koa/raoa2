@@ -181,8 +181,9 @@ public class BareAlbumList implements AlbumList {
                                     .format(createTimestamp.atZone(properties.getTimeZone().toZoneId()));
                             final String targetFilename = prefix + "-" + originalFileName;
                             return repositorySelector.apply(createTimestamp).filterWhen(albumFilter)
-                                    .flatMap(repositoryId -> pendingUpdaters
-                                            .computeIfAbsent(repositoryId, k -> reps.get(k).createUpdater().cache())
+                                    .flatMap(repositoryId -> findRepository(reps, repositoryId)
+                                            .flatMap(access -> pendingUpdaters.computeIfAbsent(repositoryId,
+                                                    k -> access.createUpdater().cache()))
                                             .flatMap(updater -> updater.importFile(file, targetFilename, true)
                                                     .map(objectId -> Tuples.of(repositoryId, objectId))
                                                     .onErrorResume(e -> {
@@ -247,6 +248,21 @@ public class BareAlbumList implements AlbumList {
     public Mono<GitAccess> getAlbum(final UUID albumId) {
         return scanCache.get().getRepositories().map(reps -> Optional.ofNullable(reps.get(albumId)))
                 .filter(Optional::isPresent).map(Optional::get);
+    }
+
+    /**
+     * Looks up a repository in the (cached) list of the repositories. Another process (e.g. the viewer) may have
+     * created the album since the list was read, so an unknown album causes one rescan before it is given up.
+     */
+    private Mono<GitAccess> findRepository(final Map<UUID, GitAccess> knownRepositories, final UUID repositoryId) {
+        final GitAccess known = knownRepositories.get(repositoryId);
+        if (known != null) {
+            return Mono.just(known);
+        }
+        return Mono.defer(() -> {
+            resetCache();
+            return scanCache.get().getRepositories().flatMap(reps -> Mono.justOrEmpty(reps.get(repositoryId)));
+        }).switchIfEmpty(Mono.fromRunnable(() -> log.warn("Album {} not found", repositoryId)));
     }
 
     @Override
