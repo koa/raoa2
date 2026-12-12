@@ -25,12 +25,14 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
+import reactor.core.publisher.Sinks;
 
 import java.io.File;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -43,6 +45,7 @@ public class GitUserManager implements UserManager {
     private static final TreeFilter ALL_GROUPS_FILTER = AndTreeFilter.create(PathFilter.create("groups"),
             PathSuffixFilter.create(".json"));
     @org.jetbrains.annotations.NotNull
+    private final AtomicReference<Mono<Void>> userCreationTail = new AtomicReference<>(Mono.empty());
     private final AlbumList albumList;
     private final Mono<UUID> metaIdMono;
     private final ObjectReader userReader;
@@ -70,6 +73,22 @@ public class GitUserManager implements UserManager {
 
     @Override
     public Mono<User> createNewUser(final RequestAccess foundRequest, final Updater.CommitContext context) {
+        // A login must belong to exactly one user: the lookup of the current user fails otherwise. So a second
+        // acceptance of the same login (also a concurrent one) returns the existing user.
+        return serialized(listUsers()
+                .filter(existing -> existing.getAuthentications().contains(foundRequest.getAuthenticationId())).next()
+                .switchIfEmpty(Mono.defer(() -> doCreateNewUser(foundRequest, context))));
+    }
+
+    private <T> Mono<T> serialized(final Mono<T> action) {
+        return Mono.defer(() -> {
+            final Sinks.Empty<Void> done = Sinks.empty();
+            final Mono<Void> previous = userCreationTail.getAndSet(done.asMono());
+            return previous.onErrorResume(ex -> Mono.empty()).then(action).doFinally(signal -> done.tryEmitEmpty());
+        });
+    }
+
+    private Mono<User> doCreateNewUser(final RequestAccess foundRequest, final Updater.CommitContext context) {
         return asyncService.asyncMono(() -> {
             final User newUser = User.builder().userData(foundRequest.getUserData()).superuser(false)
                     .id(UUID.randomUUID()).authentications(Collections.singleton(foundRequest.getAuthenticationId()))
