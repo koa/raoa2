@@ -59,7 +59,7 @@ public class ImportController {
             return Mono.just(ResponseEntity.status(HttpStatus.FORBIDDEN).build());
         }
         final User user = optionalUser.get();
-        if (!user.isEditor()) {
+        if (!user.isEditor() && !user.isSuperuser()) {
             return Mono.just(ResponseEntity.status(HttpStatus.FORBIDDEN).build());
         }
         final UUID fileId = UUID.randomUUID();

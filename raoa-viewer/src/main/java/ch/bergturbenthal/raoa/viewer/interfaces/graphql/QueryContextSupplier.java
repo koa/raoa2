@@ -65,7 +65,8 @@ public class QueryContextSupplier {
 
                     @Override
                     public boolean canUserEditData() {
-                        return user.map(User::isEditor).orElse(false);
+                        // a user manager can make himself an editor anyway
+                        return user.map(u -> u.isEditor() || u.isSuperuser()).orElse(false);
                     }
 
                     @Override

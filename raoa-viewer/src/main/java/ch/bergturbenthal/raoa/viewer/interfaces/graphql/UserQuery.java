@@ -104,7 +104,7 @@ public class UserQuery {
     public Mono<Boolean> isEditor(UserReference user) {
         final QueryContext context = user.getContext();
         if (Objects.equals(user.getId(), context.getCurrentUser().map(User::getId).orElse(null))) {
-            return Mono.just(context.canUserEditData());
+            return Mono.just(context.getCurrentUser().map(User::isEditor).orElse(false));
         }
         if (canShowUserDetails(user)) {
             return dataViewService.findUserById(user.getId())
