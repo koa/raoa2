@@ -59,6 +59,10 @@ public class VideoEncoding {
     @Value("${raoa.processor.hwenc-stall-timeout-seconds:120}")
     private int stallTimeoutSeconds = 120;
 
+    /** decode and scale on the card as well; hangs at 1280x720 and above on the amd igpu of the dev environment */
+    @Value("${raoa.processor.vaapi-full-hardware:false}")
+    private boolean vaapiFullHardware = false;
+
     @Value("${raoa.processor.hwenc-log-file:}")
     private String logFile = "";
 
@@ -206,9 +210,18 @@ public class VideoEncoding {
             case SOFTWARE -> List.of("ffmpeg", "-y", "-nostdin", "-i", in, "-c:v", "libx264", "-preset", "faster",
                     "-movflags", "+faststart", "-vf", "scale=" + scale, out);
             case VAAPI -> {
-                final List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device",
-                        vaapiDevice, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-i", in, "-vf",
-                        "scale_vaapi=" + hwSize, "-c:v", "h264_vaapi"));
+                final List<String> command = new ArrayList<>(
+                        List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device", vaapiDevice));
+                if (vaapiFullHardware) {
+                    // decoding, scaling and encoding on the card: fast, but it hangs on the amd igpu at 1280x720 and
+                    // above (scale_vaapi into h264_vaapi)
+                    command.addAll(List.of("-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-i", in, "-vf",
+                            "scale_vaapi=" + hwSize));
+                } else {
+                    // decoding and scaling on the cpu, only the encoder runs on the card
+                    command.addAll(List.of("-i", in, "-vf", "scale=" + hwScale + ",format=nv12,hwupload"));
+                }
+                command.addAll(List.of("-c:v", "h264_vaapi"));
                 command.addAll(vaapiRateControl(scale));
                 command.addAll(List.of("-movflags", "+faststart", out));
                 yield command;

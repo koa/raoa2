@@ -37,16 +37,25 @@ class VideoEncodingTest {
     }
 
     @Test
-    void vaapiScalesOnTheDeviceWithEvenSize() {
+    void vaapiScalesOnTheCpuAndEncodesOnTheDevice() {
         final VideoEncoding.Plan plan = create("vaapi").plan(IN, OUT, "1600:-1");
         assertEquals(VideoEncoding.Encoder.VAAPI, plan.encoder());
         assertTrue(plan.encoder().isHardware());
         final String command = String.join(" ", plan.command());
         assertTrue(command.contains("-vaapi_device /dev/dri/renderD128"), command);
-        assertTrue(command.contains("-vf scale_vaapi=w=1600:h=-2"), command);
+        assertTrue(command.contains("-vf scale=1600:-2,format=nv12,hwupload"), command);
         assertTrue(command.contains("-c:v h264_vaapi"), command);
         // 1600x900 = 1.44 megapixel * 4000 kbit/s
         assertTrue(command.contains("-rc_mode VBR -b:v 5760k -maxrate 8640k -bufsize 11520k"), command);
+    }
+
+    @Test
+    void vaapiFullHardwareScalesOnTheDevice() {
+        final VideoEncoding encoding = create("vaapi");
+        org.springframework.test.util.ReflectionTestUtils.setField(encoding, "vaapiFullHardware", true);
+        final String command = String.join(" ", encoding.plan(IN, OUT, "1600:-1").command());
+        assertTrue(command.contains("-hwaccel vaapi -hwaccel_output_format vaapi"), command);
+        assertTrue(command.contains("-vf scale_vaapi=w=1600:h=-2"), command);
     }
 
     @Test
