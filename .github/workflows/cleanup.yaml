@@ -23,8 +23,18 @@ jobs:
           set -euo pipefail
           cutoff=$(date -u -d '23 hours ago' +%s)
           # name and api url of every container package; the url already has the name encoded the way the api
-          # wants it (a name like charts/raoa contains a slash), so it is not built by hand
-          packages=$(gh api --paginate "/users/$OWNER/packages?package_type=container" --jq '.[] | "\(.name) \(.url)"')
+          # wants it (a name like charts/raoa contains a slash)
+          if ! packages=$(gh api --paginate "/users/$OWNER/packages?package_type=container&per_page=100" \
+              --jq '.[] | "\(.name) \(.url)"'); then
+            # the listing is refused: show status, headers and body of the answer in the log, and go on with the
+            # configured names (the slash of a name like charts/raoa has to be encoded)
+            echo "::warning::cannot list the packages of $OWNER, using the configured names"
+            gh api -i "/users/$OWNER/packages?package_type=container&per_page=100" || true
+            packages=""
+            for pkg in $PACKAGES; do
+              packages+="$pkg /users/$OWNER/packages/container/${pkg//\//%2F}"$'\n'
+            done
+          fi
 
           cleanup_package() {
             local pkg=$1 url versions old id tags
@@ -34,7 +44,7 @@ jobs:
               return 0
             fi
             # no set -e inside: the caller wants to continue with the next package, so every step is checked here
-            versions=$(gh api --paginate "$url/versions" --jq '.[]') || return 1
+            versions=$(gh api --paginate "$url/versions?per_page=100" --jq '.[]') || { echo "$pkg: cannot list $url/versions"; return 1; }
             old=$(jq -s -r --argjson cutoff "$cutoff" '
                 map(select(.metadata.container.tags | any(test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) | not))
                 | sort_by(.created_at) | .[:-1][]
