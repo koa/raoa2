@@ -19,8 +19,13 @@
     </ion-card>
     <ion-card color="warning" *ngIf="serverUnavailable">
         <ion-card-content>
-            Der Server ist nicht erreichbar. Die Anmeldung ist erst möglich, wenn er wieder antwortet. Es wird
-            automatisch neu versucht.
+            <ng-container *ngIf="!unavailableIsGoogle">Der Server ist nicht erreichbar. Die Anmeldung ist erst möglich,
+                wenn er wieder antwortet.
+            </ng-container>
+            <ng-container *ngIf="unavailableIsGoogle">Google ist nicht erreichbar. Die Anmeldung ist erst möglich, wenn
+                die Verbindung wieder steht.
+            </ng-container>
+            Es wird automatisch neu versucht.
             <ion-button fill="outline" (click)="initLogin()">Jetzt erneut versuchen</ion-button>
         </ion-card-content>
     </ion-card>

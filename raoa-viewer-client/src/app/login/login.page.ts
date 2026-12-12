@@ -13,6 +13,8 @@ import {MenuController} from '@ionic/angular';
 export class LoginPage implements OnInit, OnDestroy {
     public message: string;
     public serverUnavailable = false;
+    /** which side does not answer: our own server or google (the discovery document of the login) */
+    public unavailableIsGoogle = false;
     private retryTimer: number | undefined;
     private redirectTarget: string | undefined;
     private routerSubscription: Subscription;
@@ -49,6 +51,8 @@ export class LoginPage implements OnInit, OnDestroy {
             // without the server configuration the google login cannot work: say so and ask again later
             console.error('Cannot load login configuration', error);
             this.serverUnavailable = true;
+            const failedUrl: string = (error as { url?: string })?.url ?? '';
+            this.unavailableIsGoogle = /^https?:\/\//.test(failedUrl) && !failedUrl.startsWith(window.location.origin);
             this.retryTimer = window.setTimeout(() => this.initLogin(), 10000);
             return;
         }
