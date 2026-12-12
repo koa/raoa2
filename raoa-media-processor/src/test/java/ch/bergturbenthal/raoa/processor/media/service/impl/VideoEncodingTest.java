@@ -80,4 +80,12 @@ class VideoEncodingTest {
         final VideoEncoding.Encoder encoder = create("auto").plan(IN, OUT, "800:-1").encoder();
         assertTrue(encoder == VideoEncoding.Encoder.SOFTWARE || encoder.isHardware());
     }
+
+    @Test
+    void smallSizesAreEncodedInSoftware() {
+        org.junit.jupiter.api.Assertions.assertFalse(VideoEncoding.hardwareSupportsSize("112:64"));
+        org.junit.jupiter.api.Assertions.assertTrue(VideoEncoding.hardwareSupportsSize("1600:-1"));
+        org.junit.jupiter.api.Assertions.assertTrue(VideoEncoding.hardwareSupportsSize("1280:720"));
+        org.junit.jupiter.api.Assertions.assertFalse(VideoEncoding.hardwareSupportsSize("8192:4320"));
+    }
 }

@@ -47,6 +47,8 @@ public class VideoEncoding {
     }
 
     private final String mode;
+    private static final int HW_MIN_SIZE = 128;
+    private static final int HW_MAX_SIZE = 4096;
     private final String vaapiDevice;
     private final AtomicReference<Encoder> selected = new AtomicReference<>(Encoder.LEGACY);
     private final AtomicInteger hardwareFailures = new AtomicInteger();
@@ -88,8 +90,28 @@ public class VideoEncoding {
     }
 
     public Plan plan(final File input, final File output, final String scale) {
-        final Encoder encoder = selected.get();
+        Encoder encoder = selected.get();
+        if (encoder.isHardware() && !hardwareSupportsSize(scale)) {
+            // e.g. the amd encoder refuses everything below 128 pixels, and the smallest preview is 112x64
+            log.debug("[hwenc] {} does not support the size {}, encoding in software", encoder, scale);
+            encoder = Encoder.SOFTWARE;
+        }
         return new Plan(encoder, command(encoder, input, output, scale));
+    }
+
+    /** The hardware encoders accept only a limited size range (amd: 128 to 4096 pixels on each side). */
+    static boolean hardwareSupportsSize(final String scale) {
+        for (final String part : scale.split(":")) {
+            try {
+                final int value = Integer.parseInt(part.trim());
+                if (value > 0 && (value < HW_MIN_SIZE || value > HW_MAX_SIZE)) {
+                    return false;
+                }
+            } catch (NumberFormatException ex) {
+                // -1 or an expression: the other side decides
+            }
+        }
+        return true;
     }
 
     /** The command for the software fallback of a failed hardware encode. */
