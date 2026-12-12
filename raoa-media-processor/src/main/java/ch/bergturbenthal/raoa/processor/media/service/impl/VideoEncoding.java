@@ -63,6 +63,10 @@ public class VideoEncoding {
     @Value("${raoa.processor.vaapi-full-hardware:false}")
     private boolean vaapiFullHardware = false;
 
+    /** let the card decode as well in the hybrid chain (frames return to the cpu for scaling) */
+    @Value("${raoa.processor.vaapi-hw-decode:false}")
+    private boolean vaapiHardwareDecode = false;
+
     @Value("${raoa.processor.hwenc-log-file:}")
     private String logFile = "";
 
@@ -218,7 +222,11 @@ public class VideoEncoding {
                     command.addAll(List.of("-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-i", in, "-vf",
                             "scale_vaapi=" + hwSize));
                 } else {
-                    // decoding and scaling on the cpu, only the encoder runs on the card
+                    // decoding and scaling on the cpu, only the encoder runs on the card. With vaapi-hw-decode the card
+                    // decodes as well, and the frames come back to the cpu for scaling (no scale_vaapi)
+                    if (vaapiHardwareDecode) {
+                        command.addAll(List.of("-hwaccel", "vaapi"));
+                    }
                     command.addAll(List.of("-i", in, "-vf", "scale=" + hwScale + ",format=nv12,hwupload"));
                 }
                 command.addAll(List.of("-c:v", "h264_vaapi"));

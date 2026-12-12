@@ -59,6 +59,16 @@ class VideoEncodingTest {
     }
 
     @Test
+    void vaapiCanDecodeOnTheDeviceWithoutScalingThere() {
+        final VideoEncoding encoding = create("vaapi");
+        org.springframework.test.util.ReflectionTestUtils.setField(encoding, "vaapiHardwareDecode", true);
+        final String command = String.join(" ", encoding.plan(IN, OUT, "1600:-1").command());
+        assertTrue(command.contains("-hwaccel vaapi -i"), command);
+        assertTrue(!command.contains("hwaccel_output_format"), command);
+        assertTrue(command.contains("-vf scale=1600:-2,format=nv12,hwupload"), command);
+    }
+
+    @Test
     void vaapiBitrateFollowsTheSize() {
         final String command = String.join(" ", create("vaapi").plan(IN, OUT, "800:450").command());
         assertTrue(command.contains("-b:v 1440k"), command);
