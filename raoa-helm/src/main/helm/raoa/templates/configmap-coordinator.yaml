@@ -98,7 +98,15 @@ data:
                     value: en_US:en
                   - name: LC_ALL
                     value: en_US.UTF-8
+                  - name: RAOA_PROCESSOR_VIDEOENCODER
+                    value: {{ .Values.videoEncoder.mode | quote }}
+                  - name: RAOA_PROCESSOR_VAAPIDEVICE
+                    value: {{ .Values.videoEncoder.vaapiDevice | quote }}
                 volumeMounts:
+                  {{- if .Values.videoEncoder.hostDri }}
+                  - mountPath: /dev/dri
+                    name: dri
+                  {{- end }}
                   - mountPath: /cache
                     name: shared-cache
                   - mountPath: /import
@@ -136,6 +144,11 @@ data:
             {{- toYaml . | nindent 14 }}
             {{ end }}
             volumes:
+              {{- if .Values.videoEncoder.hostDri }}
+              - name: dri
+                hostPath:
+                  path: /dev/dri
+              {{- end }}
               - name: data
                 {{- include "raoa.dataVolume" . | nindent 16 }}
               - name: shared-cache

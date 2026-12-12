@@ -130,6 +130,13 @@ viewerResources:
     cpu: 250m
     memory: 1.5Gi
     ephemeral-storage: 1Gi
+# Experimental hardware video encoding of the media processor (see CLAUDE.md).
+# mode: legacy (default, unchanged ffmpeg command), software, vaapi, nvenc, qsv or auto.
+# hostDri mounts /dev/dri of the node into the job (needs a privileged/matching security context).
+videoEncoder:
+  mode: legacy
+  vaapiDevice: /dev/dri/renderD128
+  hostDri: false
 processorResources:
   limits:
     cpu: "2"
