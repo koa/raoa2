@@ -194,7 +194,13 @@ public class ElasticSearchDataViewService implements DataViewService {
                                                                         Set::remove))
                                                         .flatMapIterable(Function.identity())
                                                         .flatMap(groupRepository::deleteById).then())
-                                                .doOnComplete(() -> lastMetaVersion.set(version)).then()));
+                                                .doOnComplete(() -> lastMetaVersion.set(version)).then()
+                                                // the callers read the data right afterwards
+                                                .then(refreshIndex(User.class)).then(refreshIndex(Group.class))));
+    }
+
+    private Mono<Void> refreshIndex(final Class<?> clazz) {
+        return elasticsearchTemplate.indexOps(clazz).refresh();
     }
 
     private Mono<Void> createIndexIfMissing(final Class<?> clazz) {
@@ -398,8 +404,11 @@ public class ElasticSearchDataViewService implements DataViewService {
     @Override
     public Mono<TemporaryPassword> createTemporaryPassword(final UUID user, final String title, final String password,
             final Instant validUntil) {
-        return temporaryPasswordRepository.save(TemporaryPassword.builder().id(createTemporaryPwKey(user, title))
-                .userId(user).title(title).password(hashPassword(password)).validUntil(validUntil).build());
+        return temporaryPasswordRepository
+                .save(TemporaryPassword.builder().id(createTemporaryPwKey(user, title)).userId(user).title(title)
+                        .password(hashPassword(password)).validUntil(validUntil).build())
+                // the list of the passwords is read right afterwards
+                .flatMap(saved -> refreshIndex(TemporaryPassword.class).thenReturn(saved));
     }
 
     // the passwords are long random strings, so an unsalted SHA-256 is enough to keep them out of the index
@@ -427,6 +436,7 @@ public class ElasticSearchDataViewService implements DataViewService {
 
     @Override
     public Mono<Void> deleteTemporaryPasswordsByUser(final UUID userId, final String title) {
-        return temporaryPasswordRepository.deleteById(createTemporaryPwKey(userId, title));
+        return temporaryPasswordRepository.deleteById(createTemporaryPwKey(userId, title))
+                .then(refreshIndex(TemporaryPassword.class));
     }
 }

@@ -209,6 +209,8 @@ public class Mutation {
         return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
                 .flatMap(queryContext -> userManager
                         .createNewGroup(name, createCommitContext(queryContext, "create group " + name))
+                        // the group list is read from the index, so it has to be current when the client asks for it
+                        .flatMap(group -> dataViewService.updateUserData().thenReturn(group))
                         .map(group -> new GroupReference(group.getId(), queryContext, Mono.just(group))));
     }
 
