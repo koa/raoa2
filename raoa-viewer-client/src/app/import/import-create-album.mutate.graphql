@@ -1,5 +1,5 @@
-mutation importCreateAlbum($path: [String!]!){
-    createAlbum(path: $path){
+mutation importCreateAlbum($path: [String!]!, $autoadd: [DateTime!]){
+    createAlbum(path: $path, autoadd: $autoadd){
         id
     }
 }

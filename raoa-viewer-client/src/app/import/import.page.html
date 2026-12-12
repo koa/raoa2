@@ -16,6 +16,10 @@
             <ion-button *ngIf="pendingHiddenUploads>0 || uploadedStatisticsList.length>0"
                         (click)="cleanAllPendingUploads()">Uploads zurücksetzen
             </ion-button>
+            <ion-item>
+                <ion-label>Nach dem Upload automatisch committen</ion-label>
+                <ion-toggle [(ngModel)]="commitAfterUpload"></ion-toggle>
+            </ion-item>
             <ion-button *ngIf="uploadOverallProgress===0" (click)="selectDirectory()">Verzeichnis wählen</ion-button>
             <div *ngIf="uploadOverallProgress>0" style="height: 15em">
                 <ion-label>Overall</ion-label>
@@ -39,10 +43,6 @@
                     <ion-button *ngIf="statEntry.committed>0"
                                 (click)="deleteCommitted(statEntry.albumId)">{{statEntry.committed}} Löschen
                     </ion-button>
-                    <ion-item *ngIf="uploading">
-                        <ion-label>Commit</ion-label>
-                        <ion-toggle [(ngModel)]="statEntry.commitAfterUpload"></ion-toggle>
-                    </ion-item>
                     <ion-card *ngFor="let commitEntry of commitState.get(statEntry.albumId)">
                         <ion-card-header>
                             <ion-card-title>Commit</ion-card-title>
@@ -64,7 +64,7 @@
             </ion-button>-->
         </ion-card-content>
     </ion-card>
-    <ion-card>
+    <ion-card *ngIf="canCreateAlbum">
         <ion-card-header>
             <ion-card-title>Album Erstellen</ion-card-title>
         </ion-card-header>

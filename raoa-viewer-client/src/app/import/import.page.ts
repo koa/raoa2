@@ -14,7 +14,6 @@ import {
     ImportListAlbumGQL,
     ImportListAlbumQuery,
     ImportListAlbumQueryVariables,
-    ImportSetAutoaddGQL,
     Maybe,
     PollCommitGQL,
     PollCommitQuery
@@ -62,9 +61,18 @@ interface ImportStatisticsEntry {
     committed: number;
     albumTime: number;
     runningCommits: Set<string>;
-    commitAfterUpload: boolean;
 }
 
+
+const COMMIT_AFTER_UPLOAD_KEY = 'raoa.import.commitAfterUpload';
+
+function readStoredFlag(key: string): boolean {
+    try {
+        return window.localStorage.getItem(key) === 'true';
+    } catch (error) {
+        return false;
+    }
+}
 
 const uploadFileSuffix: Set<string> = new Set<string>(['jpg', 'nef', 'ts', 'mp4', 'mkv']);
 
@@ -103,12 +111,26 @@ export class ImportPage implements OnInit, OnDestroy {
     public uploadedStatisticsList: ImportStatisticsEntry[] = [];
     public pendingHiddenUploads = 0;
     public uploading = false;
+    public canCreateAlbum = false;
+    private commitAfterUploadValue = readStoredFlag(COMMIT_AFTER_UPLOAD_KEY);
     private refreshCommitTimer: number;
     private running = true;
 
+    public get commitAfterUpload(): boolean {
+        return this.commitAfterUploadValue;
+    }
+
+    public set commitAfterUpload(value: boolean) {
+        this.commitAfterUploadValue = value;
+        try {
+            window.localStorage.setItem(COMMIT_AFTER_UPLOAD_KEY, String(value));
+        } catch (error) {
+            // the choice is only a convenience, it just does not survive a reload
+        }
+    }
+
     constructor(private importListAlbumGQL: ImportListAlbumGQL,
                 private importCreateAlbumGQL: ImportCreateAlbumGQL,
-                private importSetAutoaddGQL: ImportSetAutoaddGQL,
                 private pollCommitGQL: PollCommitGQL,
                 private importCommitGQL: ImportCommitGQL,
                 private serverApiService: ServerApiService,
@@ -138,6 +160,12 @@ export class ImportPage implements OnInit, OnDestroy {
             this.parentCandidates.sort((v1, v2) => v1.localeCompare(v2));
         }
         await this.updateUploadStats();
+        try {
+            this.canCreateAlbum = Boolean((await this.dataService.userPermission())?.canManageUsers);
+        } catch (error) {
+            // e.g. offline without stored permissions: the rest of the page must still work
+            this.canCreateAlbum = false;
+        }
         this.startRefreshCommit();
     }
 
@@ -295,8 +323,10 @@ export class ImportPage implements OnInit, OnDestroy {
                 this.uploadFileProgress.clear();
             });
             await this.updateUploadStats();
-            for (const albumData of this.uploadedStatisticsList) {
-                if (albumData.commitAfterUpload) {
+            // the statistics of an album only exist once its first file is uploaded, so the choice has to be
+            // a setting of the whole page and cannot be a switch on the album
+            if (this.commitAfterUpload) {
+                for (const albumData of this.uploadedStatisticsList) {
                     await this.commit(albumData.albumId);
                 }
             }
@@ -311,12 +341,6 @@ export class ImportPage implements OnInit, OnDestroy {
         await this.storageService.processUploadedFiles(async statEntry => {
             allUploadedFiles.push(statEntry);
         });
-        const autocommitAlbum = new Set<string>();
-        for (const importStatisticsEntry of this.uploadedStatisticsList) {
-            if (importStatisticsEntry.commitAfterUpload) {
-                autocommitAlbum.add(importStatisticsEntry.albumId);
-            }
-        }
         const statPerAlbum: Map<string, ImportStatisticsEntry> = new Map<string, ImportStatisticsEntry>();
         for (const uploadedFile of allUploadedFiles) {
             const albumId = uploadedFile.suggestedAlbum;
@@ -333,8 +357,7 @@ export class ImportPage implements OnInit, OnDestroy {
                         submitted: 0,
                         albumName: albumData.title,
                         albumTime: albumData.albumTime,
-                        runningCommits: new Set<string>(),
-                        commitAfterUpload: autocommitAlbum.has(albumId)
+                        runningCommits: new Set<string>()
                     };
                     statPerAlbum.set(albumId, statOfAlbum);
                 }
@@ -399,14 +422,15 @@ export class ImportPage implements OnInit, OnDestroy {
         if (path.length === 0) {
             return;
         }
+        const autoadd = this.newAlbumTimestamp ? [formatISO(parseISO(this.newAlbumTimestamp))] : undefined;
         const result = await this.serverApiService.update<ImportCreateAlbumMutation, ImportCreateAlbumMutationVariables>(
-            this.importCreateAlbumGQL, {path}
+            this.importCreateAlbumGQL, {path, autoadd}
         );
-        const id = result.createAlbum.id;
-        if (this.newAlbumTimestamp) {
-            await this.serverApiService.update(this.importSetAutoaddGQL, {id, date: formatISO(parseISO(this.newAlbumTimestamp))});
-        }
-        const toastElement = await this.toastController.create({message: 'Album ' + id + ' erstellt', duration: 10});
+        // the server answers with null (and no error) if the user may not create albums
+        const id = result?.createAlbum?.id;
+        const toastElement = await this.toastController.create(id
+            ? {message: 'Album ' + id + ' erstellt', duration: 5000}
+            : {message: 'Das Album konnte nicht erstellt werden (fehlende Berechtigung?)', duration: 8000, color: 'danger'});
         await toastElement.present();
     }
 

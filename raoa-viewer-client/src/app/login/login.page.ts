@@ -12,6 +12,8 @@ import {MenuController} from '@ionic/angular';
 })
 export class LoginPage implements OnInit, OnDestroy {
     public message: string;
+    public serverUnavailable = false;
+    private retryTimer: number | undefined;
     private redirectTarget: string | undefined;
     private routerSubscription: Subscription;
 
@@ -26,7 +28,30 @@ export class LoginPage implements OnInit, OnDestroy {
         this.routerSubscription = this.activatedRoute.queryParamMap.subscribe(params => {
             this.redirectTarget = params.get('target');
         });
-        const redirectTarget = await this.loginService.initoAuth();
+        await this.initLogin();
+    }
+
+    public async initLogin(): Promise<void> {
+        if (this.retryTimer !== undefined) {
+            window.clearTimeout(this.retryTimer);
+            this.retryTimer = undefined;
+        }
+        let redirectTarget: string | undefined;
+        try {
+            redirectTarget = await this.loginService.initoAuth();
+            this.serverUnavailable = false;
+        } catch (error) {
+            if (!navigator.onLine) {
+                // offline the app works with the stored data, no login is needed (see the guards)
+                await this.router.navigate([this.redirectTarget || '/album']);
+                return;
+            }
+            // without the server configuration the google login cannot work: say so and ask again later
+            console.error('Cannot load login configuration', error);
+            this.serverUnavailable = true;
+            this.retryTimer = window.setTimeout(() => this.initLogin(), 10000);
+            return;
+        }
         setTimeout(async () => {
             if (redirectTarget) {
                 this.redirectTarget = redirectTarget;
@@ -40,6 +65,9 @@ export class LoginPage implements OnInit, OnDestroy {
 
     ngOnDestroy(): void {
         this.routerSubscription?.unsubscribe();
+        if (this.retryTimer !== undefined) {
+            window.clearTimeout(this.retryTimer);
+        }
     }
 
     async login() {

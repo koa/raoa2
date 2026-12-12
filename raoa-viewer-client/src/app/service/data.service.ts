@@ -18,7 +18,10 @@ import {
     SingleAlbumMutateMutationVariables,
     UserPermissionsGQL,
     UserPermissionsQuery,
-    UserPermissionsQueryVariables
+    UserPermissionsQueryVariables,
+    VideoStreamUriGQL,
+    VideoStreamUriQuery,
+    VideoStreamUriQueryVariables
 } from '../generated/graphql';
 import {ServerApiService} from './server-api.service';
 import {Router} from '@angular/router';
@@ -34,7 +37,7 @@ import {
     StorageService
 } from './storage.service';
 import {FNCH_COMPETITION_ID} from '../constants';
-import {HttpClient} from '@angular/common/http';
+import {HttpClient, HttpErrorResponse} from '@angular/common/http';
 import {LoginService} from './login.service';
 import {fromEventPattern, merge, Observable, Subscriber} from 'rxjs';
 import {map, share} from 'rxjs/operators';
@@ -222,6 +225,7 @@ export class DataService {// implements OnDestroy {
                 private allAlbumVersionsGQL: AllAlbumVersionsGQL,
                 private getAlbumDetailsGQL: GetAlbumDetailsGQL,
                 private userPermissionsGQL: UserPermissionsGQL,
+                private videoStreamUriGQL: VideoStreamUriGQL,
                 // private subscribeAlbumMutationsGQL: SubscribeAlbumMutationsGQL,
                 private router: Router,
                 private singleAlbumMutateGQL: SingleAlbumMutateGQL,
@@ -640,11 +644,12 @@ export class DataService {// implements OnDestroy {
         for (let i = 0; i < 10; i++) {
             try {
                 const imageBlob = await this.http.get(src, {responseType: 'blob'}).toPromise();
-                await cache.put(src, new Response(imageBlob));
-                if (!imageBlob.type.startsWith('image')) {
-                    console.error(`wrong content type of ${albumEntryId}: ${imageBlob.type}`);
+                // only store complete answers of the expected type, an empty or foreign answer must not poison the cache
+                if (!imageBlob || imageBlob.size === 0 || !imageBlob.type.startsWith('image')) {
+                    console.error(`wrong content of ${albumEntryId}: ${imageBlob?.type}, ${imageBlob?.size} bytes`);
                     continue;
                 }
+                await cache.put(src, new Response(imageBlob));
 
                 return {
                     albumId,
@@ -653,6 +658,10 @@ export class DataService {// implements OnDestroy {
                     data: imageBlob
                 };
             } catch (error) {
+                if (isPermanentError(error)) {
+                    // e.g. 401 after the login expired: repeating the request does not help
+                    throw error;
+                }
                 console.error(`Cannot load ${albumEntryId}, try ${i}`, error);
             }
         }
@@ -686,6 +695,61 @@ export class DataService {// implements OnDestroy {
         const createdUrl = createUrlFromBlob(fetchedVideo);
         this.loadedBlobs.set(createMapKey(albumId, albumEntryId, foundLength, true), createdUrl);
         return this.sanitizer.bypassSecurityTrustResourceUrl(createdUrl.url);
+    }
+
+    /**
+     * Source for a video element. A video which is already stored (offline sync, played before) is used from the
+     * stored file, so it works without network. Otherwise the video is streamed from a signed link, which lets the
+     * browser start playing early and load only what is watched (range requests). If no link can be obtained the
+     * whole video is loaded as before.
+     */
+    public async getVideoSource(albumId: string, albumEntryId: string, minSize: number): Promise<SafeResourceUrl> {
+        const maxShift = navigator.onLine ? 3 : 10;
+        if (this.findLoadedBlob(albumId, albumEntryId, minSize, maxShift, true)
+            || await this.lookupCachedVideo(albumId, albumEntryId, minSize, maxShift)
+            || !navigator.onLine) {
+            return this.getVideo(albumId, albumEntryId, minSize);
+        }
+        const streamUrl = await this.fetchVideoStreamUrl(albumId, albumEntryId, findNextStep(minSize));
+        if (streamUrl) {
+            return this.sanitizer.bypassSecurityTrustResourceUrl(streamUrl);
+        }
+        return this.getVideo(albumId, albumEntryId, minSize);
+    }
+
+    private async fetchVideoStreamUrl(albumId: string, albumEntryId: string, maxLength: number): Promise<string | undefined> {
+        try {
+            const data = await this.serverApi.query<VideoStreamUriQuery, VideoStreamUriQueryVariables>(
+                this.videoStreamUriGQL, {albumId, entryId: albumEntryId, maxLength}, {noCache: true, quiet: true});
+            const uri = data?.albumById?.albumEntry?.videoStreamUri;
+            if (!uri) {
+                return undefined;
+            }
+            // use only path and query: the server may not know the scheme and host seen by the browser
+            const parsed = new URL(uri, window.location.href);
+            return parsed.pathname + parsed.search;
+        } catch (error) {
+            console.error('Cannot get a link to stream the video, loading it completely', error);
+            return undefined;
+        }
+    }
+
+    private async lookupCachedVideo(albumId: string, albumEntryId: string, minSize: number,
+                                    maxShift: number): Promise<ImageBlob | undefined> {
+        const cache = await this.videoCache;
+        const nextStepMaxLength = findNextStep(minSize);
+        for (let shift = 0; shift < maxShift; shift++) {
+            // tslint:disable-next-line:no-bitwise
+            const length = nextStepMaxLength * (1 << shift);
+            if (length > 3200) {
+                continue;
+            }
+            const cacheEntry = await cache.match(videoUrl(albumId, albumEntryId, length));
+            if (cacheEntry) {
+                return {albumId, albumEntryId, mediaSize: nextStepMaxLength, data: await cacheEntry.blob()};
+            }
+        }
+        return undefined;
     }
 
     public async getVideoBlob(albumId: string, albumEntryId: string, minSize: number): Promise<ImageBlob> {
@@ -724,11 +788,11 @@ export class DataService {// implements OnDestroy {
         for (let i = 0; i < 10; i++) {
             try {
                 const imageBlob = await this.http.get(src, {responseType: 'blob'}).toPromise();
-                cache.put(src, new Response(imageBlob)).then();
-                if (!imageBlob.type.startsWith('video')) {
-                    console.error(`wrong content type of ${albumEntryId}: ${imageBlob.type}`);
+                if (!imageBlob || imageBlob.size === 0 || !imageBlob.type.startsWith('video')) {
+                    console.error(`wrong content of ${albumEntryId}: ${imageBlob?.type}, ${imageBlob?.size} bytes`);
                     continue;
                 }
+                cache.put(src, new Response(imageBlob)).then();
 
                 return {
                     albumId,
@@ -737,6 +801,9 @@ export class DataService {// implements OnDestroy {
                     data: imageBlob
                 };
             } catch (error) {
+                if (isPermanentError(error)) {
+                    throw error;
+                }
                 console.error(`Cannot load ${albumEntryId}, try ${i}`, error);
             }
         }
@@ -833,6 +900,10 @@ export class DataService {// implements OnDestroy {
         }
         return undefined;
     }
+}
+
+function isPermanentError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500;
 }
 
 function findNextStep(maxLength: number): number {

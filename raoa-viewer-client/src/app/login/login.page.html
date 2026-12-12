@@ -6,7 +6,7 @@
         <ion-title>Login</ion-title>
     </ion-toolbar>
 </ion-header>
-<ion-content><ion-content>
+<ion-content>
     <ion-card>
         <ion-card-header>
             <ion-card-title>
@@ -17,7 +17,14 @@
             Um die Fotos sehen zu können, musst du dich mit einem GMail-User einloggen.
         </ion-card-content>
     </ion-card>
-    <ion-button expand="block" id="signin-button" (click)="login()">
+    <ion-card color="warning" *ngIf="serverUnavailable">
+        <ion-card-content>
+            Der Server ist nicht erreichbar. Die Anmeldung ist erst möglich, wenn er wieder antwortet. Es wird
+            automatisch neu versucht.
+            <ion-button fill="outline" (click)="initLogin()">Jetzt erneut versuchen</ion-button>
+        </ion-card-content>
+    </ion-card>
+    <ion-button expand="block" id="signin-button" [disabled]="serverUnavailable" (click)="login()">
         Sign in with Google
         <ion-icon slot="start" name="logo-google"></ion-icon>
     </ion-button>

@@ -1,0 +1,22 @@
+# Lokales Profil: kein Kubernetes, Elasticsearch auf localhost. Wird vom Koordinator (Profil local) gestartet.
+spring:
+  cloud:
+    kubernetes:
+      enabled: false
+      config:
+        enabled: false
+        enable-api: false
+  main:
+    web-application-type: none
+  data:
+    elasticsearch:
+      client:
+        reactive:
+          endpoints: 127.0.0.1:9200
+          socket-timeout: 1m
+  elasticsearch:
+    uris: http://127.0.0.1:9200
+raoa:
+  repository: ${RAOA_REPOSITORY:/photos}
+  thumbnail-dir: ${RAOA_DIR:/tmp/raoa}/thumbnails
+  import-dir: ${RAOA_DIR:/tmp/raoa}/import

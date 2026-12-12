@@ -23,6 +23,10 @@ export class AppConfigService {
                 .then((data: AppConfig) => {
                     this.appConfig = data;
                     return data;
+                }, error => {
+                    // do not cache the failure, the next call has to ask the server again
+                    this.appConfigPromise = undefined;
+                    throw error;
                 });
         }
         return this.appConfigPromise;

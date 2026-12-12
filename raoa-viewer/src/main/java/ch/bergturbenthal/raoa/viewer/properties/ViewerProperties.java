@@ -1,6 +1,7 @@
 package ch.bergturbenthal.raoa.viewer.properties;
 
 import java.io.File;
+import java.time.Duration;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Map;
@@ -20,6 +21,10 @@ public class ViewerProperties {
     private ClientProperties clientProperties = new ClientProperties();
     private boolean allowAlsoDebugging = false;
     private boolean newUi = false;
+    /** secret for signed media links, has to be the same on all instances (see MediaUrlSigner) */
+    private String mediaUrlSecret;
+    /** how long a signed media link stays valid */
+    private Duration mediaUrlValidity = Duration.ofHours(6);
 
     public ViewerProperties() throws IOException {
 

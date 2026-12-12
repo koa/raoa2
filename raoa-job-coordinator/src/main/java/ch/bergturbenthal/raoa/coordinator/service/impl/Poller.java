@@ -22,7 +22,9 @@ import io.fabric8.kubernetes.api.model.Quantity;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.map.LRUMap;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.data.elasticsearch.BulkFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -62,6 +64,7 @@ public class Poller {
     private final RemoteMediaProcessor remoteMediaProcessor;
     private final AlbumDataEntryRepository albumDataEntryRepository;
     private final AlbumDataRepository albumDataRepository;
+    private static final ObjectId EMPTY_BLOB = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, new byte[0]);
     private final AsyncService asyncService;
     private final CoordinatorProperties coordinatorProperties;
     private final MeterRegistry meterRegistry;
@@ -162,9 +165,11 @@ public class Poller {
                                     final String filename = fe.getNameString();
                                     return filename.substring(0, filename.length() - 4);
                                 }, GitAccess.GitFileEntry::getFileId).flatMap(xmpFiles -> {
+                                    // read and validate the tree only once: both consumers below share the result
                                     final Flux<GitAccess.GitFileEntry> allCurrentMediaFiles = album.getAccess()
                                             .listFiles(ElasticSearchDataViewService.MEDIA_FILE_FILTER)
-                                            .filterWhen(gitFileEntry -> isValidEntry(album, gitFileEntry), 5);
+                                            .filterWhen(gitFileEntry -> isValidEntry(album, gitFileEntry), 5)
+                                            .collectList().cache().flatMapMany(Flux::fromIterable);
 
                                     return allCurrentMediaFiles.map(GitAccess.GitFileEntry::getFileId)
                                             .collect(Collectors.toUnmodifiableSet())
@@ -353,16 +358,23 @@ public class Poller {
         } else
             wantedFiles = Stream.empty();
 
-        return Flux.merge(
-                elasticSearchDataViewService.loadEntry(album.getAlbumId(), gitFileEntry.getFileId())
-                        .map(e -> Objects.equals(e.getXmpFileId(), xmpFileId.orElse(null))).defaultIfEmpty(false),
-                Flux.fromStream(wantedFiles).flatMap(this::fileExists)).all(v -> v);
+        // loadedAlbumData is the stored entry read at the start of this run, no need to ask elasticsearch again
+        // for every single file. If an entry changed in between, the new album version makes the next run look again.
+        final boolean xmpUpToDate = Objects.equals(loadedAlbumData.get().getXmpFileId(), xmpFileId.orElse(null));
+        if (!xmpUpToDate)
+            return Mono.just(false);
+        return Flux.fromStream(wantedFiles).flatMap(this::fileExists).all(v -> v);
     }
 
     @NotNull
     public Mono<Boolean> isValidEntry(final AlbumList.FoundAlbum album, final GitAccess.GitFileEntry gitFileEntry) {
-        return album.getAccess().readObject(gitFileEntry.getFileId())
-                .flatMap(loader -> asyncService.asyncMono(loader::getSize)).map(s -> s > 0);
+        final ObjectId fileId = gitFileEntry.getFileId();
+        // The id of a blob is derived from its content, so an empty file is recognized by its id without reading it.
+        if (EMPTY_BLOB.equals(fileId))
+            return Mono.just(false);
+        // Only check that the object is present (index lookup). Reading it costs several milliseconds per file.
+        return album.getAccess().getRepository()
+                .flatMap(repository -> asyncService.asyncMono(() -> repository.getObjectDatabase().has(fileId)));
     }
 
     @Scheduled(fixedDelay = 3600 * 1000, initialDelay = 120 * 1000)

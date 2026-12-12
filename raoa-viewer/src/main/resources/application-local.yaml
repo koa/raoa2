@@ -1,0 +1,36 @@
+# Lokales Profil: kein Kubernetes, JWT lokal signiert, Elasticsearch auf localhost (127.0.0.1:9200).
+# Start: mvn -pl raoa-viewer spring-boot:run -Dspring-boot.run.profiles=local
+server:
+  port: 8080
+  address: 127.0.0.1
+spring:
+  cloud:
+    kubernetes:
+      enabled: false
+      config:
+        enabled: false
+        enable-api: false
+      discovery:
+        enabled: false
+    discovery:
+      client:
+        simple:
+          instances:
+            raoa-thumbnailer:
+              - uri: http://127.0.0.1:8081/
+  data:
+    elasticsearch:
+      client:
+        reactive:
+          endpoints: 127.0.0.1:9200
+          socket-timeout: 1m
+  elasticsearch:
+    uris: http://127.0.0.1:9200
+raoa:
+  local-jwt-public-key: ${RAOA_DIR:/tmp/raoa}/jwt-public.pem
+  repository: ${RAOA_REPOSITORY:/photos}
+  thumbnail-dir: ${RAOA_DIR:/tmp/raoa}/thumbnails
+  import-dir: ${RAOA_DIR:/tmp/raoa}/import
+  viewer:
+    allow-also-debugging: true
+    data-dir: ${RAOA_DIR:/tmp/raoa}/data

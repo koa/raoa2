@@ -1,8 +1,8 @@
 import {Injectable} from '@angular/core';
-import {HttpEvent, HttpHandler, HttpInterceptor, HttpRequest} from '@angular/common/http';
+import {HttpErrorResponse, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest} from '@angular/common/http';
 import {from, Observable} from 'rxjs';
 import {LoginService} from './service/login.service';
-import {mergeMap} from 'rxjs/operators';
+import {mergeMap, tap} from 'rxjs/operators';
 
 @Injectable()
 export class AuthenticateInterceptor implements HttpInterceptor {
@@ -30,6 +30,12 @@ export class AuthenticateInterceptor implements HttpInterceptor {
     }
 
     intercept(req: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
-        return from(this.doIntercept(req, next)).pipe(mergeMap(x => x));
+        return from(this.doIntercept(req, next)).pipe(mergeMap(x => x), tap({
+            error: error => {
+                if (error instanceof HttpErrorResponse && error.status === 401 && this.login !== undefined) {
+                    this.login.notifyUnauthorized();
+                }
+            }
+        }));
     }
 }
