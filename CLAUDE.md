@@ -33,6 +33,8 @@
   it without shared state. All instances must use the same key: `raoa.viewer.media-url-secret`, otherwise it is derived
   from the google client secret (already shared by all instances). Without both, every instance signs with its own
   random key and links only work on the instance that issued them (a warning is logged).
+- The coordinator runs its `@Scheduled` jobs on 4 threads (`spring.task.scheduling.pool.size`): `Poller.poll()` loops
+  as long as albums are pending and would otherwise block `runCommits` (import commits) and `updateUsers`.
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 
