@@ -1,0 +1,187 @@
+# UI-Funktionsinventar (Angular-Client)
+
+Ziel: Liste dessen, was ein Ersatz oder ein umgebauter Server liefern muss. Stand: Lesen des Codes in
+`raoa-viewer-client/src/app` (Angular 15, Ionic, Service Worker). Nichts davon wurde im Browser ausgeführt.
+Der Rust/Yew-Client ist nicht erfasst. Quellen: Templates (`*.html`), Services, `*.graphql`.
+
+## 1. Seiten und Navigation
+
+| Route | Seite | Wer | Funktion |
+|---|---|---|---|
+| `/` | leitet auf `/album` | alle | |
+| `/login` | Login | alle | „Sign in with Google“ (OIDC Code Flow, `accounts.google.com`, Scopes `openid profile email`) |
+| `/welcome` | Übersicht | angemeldet | Konto, Zugang beantragen, Tokens, lokale Daten, Admin-Kacheln |
+| `/album` | Albumliste | registriert | Suche, Karten pro Album |
+| `/album/:id` | Album | registriert | Foto-Raster, Filter, Selektion, Tags, Diashow |
+| `/album/:id/…` (Medium) | Einzelansicht | registriert | Bild/Video, Metadaten, Download, Teilen, Stichworte |
+| `/album/:id/manage` | Album verwalten | Admin | Auto-Add, FNCH-ID, Nutzer, Gruppen |
+| `/import` | Fotos hochladen | Editor/Admin | Upload, Commit, Album erstellen |
+| `/manage-users`, `/manage-users/user/:id` | Nutzer | Admin | Liste, Details, Gruppen, Alben |
+| `/manage-teams`, `/manage-teams/:id` | Gruppen | Admin | Liste, Details, Nutzer, Alben |
+| `/process-pending-requests` | Anträge | Admin | Zugangsanträge annehmen oder ablehnen |
+| `/sync` | Synchronisieren | Admin | erzeugt ein Shell-Skript mit `git clone/fetch` aller Alben |
+| `/presentation` | Präsentationsfenster | registriert | zweites Fenster für Diashow |
+| `/svps/competition/:id`, `…/day/:d`, `…/startlist/:id` | FNCH-Daten | registriert | Startlisten und Ergebnisse (Swiss Equestrian) |
+
+Alle Guards lassen offline (`navigator.onLine === false`) alles durch. Menü: Alben, Übersicht, Import (Editor),
+Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegistered`, `canEdit`,
+`canManageUsers`.
+
+## 2. Funktionen im Detail
+
+### 2.1 Anmeldung und Zugang
+- Google-Login im Browser, JWT als `Authorization: Bearer` an `/graphql` und `/rest/**` (Interceptor).
+- Neuer Nutzer: Teamname eingeben, „Zugang beantragen“ (`requestAccess`). Status: `AUTHENTICATED`,
+  `AUTHORIZATION_REQUESTED`, `AUTHORIZED`. Anträge landen beim Admin.
+- Admin nimmt an (`createUser`) oder lehnt ab (`removeRequest`). Hinweis „N neue User“ auf der Übersicht.
+- Temporäre Passwörter („Token“): anlegen (1 Tag bis 1 Jahr, Passwort in Zwischenablage), auflisten, löschen.
+  Sie sind die Anmeldung für `git` (Basic-Auth, Benutzer = Nutzer-ID).
+- Sentry bekommt Name und E-Mail des angemeldeten Nutzers.
+
+### 2.2 Albumliste
+- Suche (500 ms Debounce), Karten mit Datum, Titel, Anzahl Medien, bei Admin FNCH-ID und Einstellungs-Knopf.
+- Pro Album Offline-Schalter (Wolke: aus, lädt, bereit).
+- Albumliste und Versionen kommen aus `listAlbums`; Änderungen kommen live per Subscription `albumModified`.
+
+### 2.3 Albumansicht (der kritische Teil)
+- **Der Client lädt die gesamte Eintragsliste eines Albums auf einmal** (`albumById { entries {…} }` mit Name,
+  Grösse, Zeit, Typ, Stichworten, Kamera, Belichtung u. a.) und speichert sie in IndexedDB. Filter, Zählungen,
+  Sortierung und Layout rechnet der Client selbst. Bei 15 000 Einträgen ist das die Last dieser Seite. [Code]
+- Raster: „Justified Layout“, Zeilen gruppiert in Blöcke, Tagesüberschriften; Bilder erst bei Sichtbarkeit
+  (`appInViewport`) über `getImage(maxLength)`; Zeilenhöhe aus `targetWidth/targetHeight`.
+- Vorschaugrösse: Stufen 100, 800, 1600, 3200 (`findNextStep`: bis 400 px gilt 100, bis 800 px 800, bis 1600 px 1600,
+  darüber 3200). Der Cache wird auch nach grösseren Stufen durchsucht (online bis 3 Stufen, offline bis 10).
+- Filter (Seitenmenü rechts, Zustand in URL-Query): Medientyp (alle/Fotos/Videos), Tag (UND-Kombination),
+  Tag-Zähler, Datum (Einzeltag mit Zähler), „Anzahl Fotos reduzieren“ (je Sekunde, Minute, 10 Minuten oder keine).
+- Auswahlmodus (Menü „Auswählen“, Strg-Klick), Bereichsauswahl mit Shift, Mehrfachauswahl.
+- Stichworte (Editor): auf Auswahl hinzufügen oder entfernen, neues Tag per Eingabe, Änderungen werden **lokal
+  gesammelt** und erst mit „Speichern“ als `mutate` gesendet („Abbrechen“ verwirft). Zähler ausstehender Änderungen.
+  Offline möglich. Tags mit `@` werden als Person dargestellt.
+- Diashow: Auswahl zur Diashow hinzufügen oder entfernen (nur sichtbar, wenn ein zweites Fenster offen ist,
+  `ngx-multi-window`). Die Diashow-Liste liegt lokal in IndexedDB.
+- Pinch-Zoom mit zwei Fingern ändert die Zeilenbreite des Rasters (`maxWidth`, Layout wird neu berechnet), die
+  Scroll-Position bleibt über den Zeitstempel erhalten, Titel und letzte Aktualisierung stehen in der Kopfzeile.
+- Menü ⋮: Auswählen, Links zu FNCH-Rangliste und -Veranstaltung (wenn `fnchAlbumId` gesetzt).
+- Sync-Knopf pro Album (Offline-Verfügbarkeit).
+- Alben-Zip-Download ist im UI auskommentiert (der REST-Endpunkt `album-zip` existiert).
+
+### 2.4 Einzelansicht
+- Swiper mit Vorgänger, aktuellem und nächstem Medium, Zoom, Pfeile und Tastatur (links/rechts), Zurück.
+- Video: Abspielen (`videothumbnail`, MP4-Stufen), sonst Standbild.
+- Metadaten: Dateiname, Zeit, Kamera, Belichtung, Blende, Brennweite, ISO, Stichworte; Editor kann Stichworte
+  entfernen und hinzufügen (mit Autovervollständigung aus bekannten Tags des Albums, sofort per
+  `updateAlbumEntry`).
+- Download: Foto im Original (`/rest/album/{a}/{e}/original`), Video nur als Transkodierung (hohe Qualität = 1600,
+  niedrige = 800). Teilen per `navigator.share` mit Datei (Foto im Original, Video in 1600/800).
+- Aufnahme in die Diashow, Präsentation an das zweite Fenster senden (`showMedia`-Nachricht).
+
+### 2.5 Präsentationsfenster
+- Zweites Browserfenster, zeigt zufällig Einträge der lokalen Diashow-Liste (alle 5 s), oder das per Nachricht
+  gewählte Medium. Bildgrösse = grösste Bildschirmseite (Stufen bis 3200). Nur Bilder, keine Videos.
+
+### 2.6 Offline und Cache
+- Service Worker (Angular, `ngsw-config.json`): App und Assets werden vorab geladen, kein Daten-Caching dort.
+- Eigene Caches: Bilder und Videos in der Cache API, Alben, Einträge, Tags, Berechtigungen, Gerätedaten,
+  Upload-Liste und Diashow in IndexedDB (`StorageService`).
+- „Offline herunterladen“ (Übersicht): für Alben mit gesetztem Sync-Schalter werden je Eintrag die Stufe
+  `max(Bildschirm/8, 25)` und die Bildschirmgrösse geladen (bei Videos zusätzlich MP4-Stufen), mit Fortschritt je
+  Album und Eintrag, abbrechbar. Anzeige von belegtem Speicher und Quota, „Daten löschen“.
+- Alle Albumansichten und Stichwortänderungen funktionieren offline mit den lokalen Daten.
+
+### 2.7 Import (im Browser)
+- „Verzeichnis wählen“ (File System Access API, `showDirectoryPicker`), rekursive Analyse. Nur Chromium.
+- Upload jeder Datei einzeln per `POST /rest/import/{dateiname}` mit höchstens 3 parallelen Uploads, 3 Wiederholungen
+  pro Datei, Fortschritt gesamt und je Datei. Antwort: `fileId`, `byteCount`, `suggestedAlbum` (Album nach
+  Aufnahmezeit und „Auto-Add“-Zeitfenstern).
+- Bereits hochgeladene Dateien werden erkannt (Name, Grösse, Änderungszeit) und beim Neustart übersprungen. Die
+  Upload-Liste liegt in IndexedDB, „Uploads zurücksetzen“.
+- Je Zielalbum: „N Commit“ (Mutation `enqueueCommit`), Fortschritt per Poll alle 5 s (`pollCommitState`, Phasen
+  READY, ADD_FILES, WRITE_TREE, DONE), optional automatischer Commit nach dem Upload, „Löschen“ der
+  committeten lokalen Einträge.
+- Album erstellen: übergeordneter Ordner, Name, Datum, optional Auto-Add-Zeit (`createAlbum`, `updateAlbum`).
+- Die Commit-Grösse entspricht dem, was beim Upload zusammenkommt (Anzahl Dateien je Commit nicht begrenzt).
+
+### 2.8 Administration
+- Nutzer: Suche, Details (Administrator, Editor), Zuordnung zu Gruppen und direkt zu Alben, löschen.
+- Gruppen: Suche, anlegen, Name ändern, FNCH-Teilnehmer-ID, Mitglieder und Alben zuordnen, Mitglieder- und
+  Albumzahl in der Liste.
+- Album verwalten: Auto-Add-Zeit, FNCH-Veranstaltungs-ID, Nutzer und Gruppen mit Zugriff.
+- „Gruppen von Swiss Equestrian updaten“ (Übersicht): liest die Ranglisten aller Alben mit FNCH-ID und trägt fehlende
+  Teams als Betrachter ein. Die vielen „update group“-Commits entstehen hier.
+- „Photos synchronisieren“: erzeugt ein Shell-Skript mit temporärem Passwort und `git clone --bare` oder
+  `git fetch <url> master:master` je Album (mit Fehlersammlung). Das ist die Backup-Funktion.
+
+### 2.9 FNCH-Anbindung
+- Der Browser ruft direkt `info.swiss-equestrian.ch` auf (Startlisten, Ergebnisse). Bekannte Reiter (aus Gruppen)
+  werden in Listen hervorgehoben. Seiten: Veranstaltung, Tag, Startliste.
+
+## 3. Schnittstellen, die der Client voraussetzt
+
+### REST
+- `GET /rest/album/{a}/{e}/thumbnail?maxLength=N` (JPEG, Stufen bis 3200)
+- `GET /rest/album/{a}/{e}/videothumbnail?maxLength=N` (MP4, Range-Anfragen für Wiedergabe)
+- `GET /rest/album/{a}/{e}/original`
+- `POST /rest/import/{name}` (Body = Datei)
+- Antworten sind mit Bearer-Token geschützt; Bilder werden per XHR als Blob geladen (kein `<img src>` mit URL).
+
+### GraphQL (vom Angular-Client benutzt)
+Queries: `listAlbums` (Versionen und Details), `albumById` (Einträge, Labels, Einstellungen), `groupById`, `userById`,
+Nutzer- und Gruppenlisten, Berechtigungen (`UserPermissions`), `currentUser`, `listPendingRequests`,
+`pollCommitState`, Albumliste für den Import. Mutations: `requestAccess`, `createUser`, `removeRequest`, `updateUser`,
+`removeUser`, `createGroup`, `updateGroup`, `updateAlbum`, `createAlbum`, `updateAlbumEntry`, `mutate`
+(Stichwortänderungen gebündelt), `enqueueCommit`, `createTemporaryPassword`, `updateCredentials`.
+Subscription: `albumModified` (über WebSocket, `web-socket-link.ts`).
+Der Server hat 11 Queries und 17 Mutations; der Client benutzt 10 und 14 davon (Abgleich in §5).
+
+### Git
+- `/git/<albumId>` mit Basic-Auth (Nutzer-ID + temporäres Passwort): `git clone --bare` und `git fetch` für den
+  Sync und das Backup.
+
+## 4. Was das für Architektur-Entscheidungen heisst
+
+- **Eintragsliste als ganzes Dokument:** `albumById.entries` liefert alle Einträge. Ein neuer Server sollte
+  dieselbe Antwort liefern (Vertrag), darf sie aber inkrementell (nach `version`) oder komprimiert ausliefern, ohne
+  die Abfrage zu ändern.
+- **Browser-Import mit File System Access:** Upload geschieht Datei für Datei mit Wiederholung, ohne
+  Teilübertragung. Dort liesse sich Wiederaufnahme (Range/Chunks) ergänzen, ohne die UI zu ändern.
+- **Commit-Grösse:** der Client committet alle hochgeladenen Dateien eines Albums auf einmal (der 4 785-Dateien-Commit
+  in Frauenfeld). Ein Limit pro Commit wäre eine kleine UI-Änderung.
+- **Vorschauen sind stufenweise abrufbar** (100, 800, 1600, 3200). Der Client toleriert grössere Stufen, wenn die kleine
+  fehlt (`maxShift`). Das erlaubt, kleine Stufen zuerst zu erzeugen.
+- **Videos nur als MP4-Stufen 800/1600**; Originalvideos lädt der Client nie.
+- **Diashow, Stichwort-Entwurf, Offline-Liste liegen im Browser**, nicht auf dem Server.
+- **Backup und Sync über Git-HTTP** (`/git`) bleiben ein fester Vertrag (Anleitung im UI, Skript-Generator).
+
+## 5. Abgleich mit dem Server-Schema [gemessen per Skript, Stand `schema.graphqls`]
+
+Quelle: alle `*.graphql` des Angular-Clients gegen `raoa-viewer/src/main/resources/graphql/schema.graphqls`.
+
+- Jede Operation des Clients existiert im Schema. Es gibt keine unbekannten Felder oder Operationen. Der Treffer
+  „Mutation `id`“ in der ersten Auswertung war ein Fehler meines Skripts (Feld `id` im Ergebnis von `updateUser`).
+- **Genutzt** (Angular): 10 von 11 Queries, 14 von 17 Mutations (das Schema hat 17 Mutations, nicht 22), die
+  Subscription `albumModified`.
+- **Vom Angular-Client nicht benutzt:**
+  - Query `previewImport` (Java vorhanden).
+  - Mutation `commitImport` (Ersatz durch `enqueueCommit` mit Job und Polling; Java vorhanden).
+  - Mutation `setCanManageUserFlag`, Mutation `setAlbumVisibility` (Java vorhanden; der Client nutzt stattdessen
+    `updateUser` mit `UserUpdate`).
+- **Felder, die der Client nie abfragt:** `Album.zipDownloadUri`, `Album.keywordCounts`, `Album.canAccessedBy`,
+  `Album.titleEntry`, `Album.albumEntry`, `AlbumEntry.thumbnailUri`, `AlbumEntry.originalUri`, `AlbumEntry.width`,
+  `AlbumEntry.height`, `AlbumEntry.cameraManufacturer`, `AlbumEntry.focalLength`, `User.newestAlbumCanAccess`,
+  `User.authentications`, `RegistrationRequest.requestAlbum`, `ImportedFile.albumEntry`. Der Client baut URLs selbst
+  zusammen (`/rest/album/…`), `keywordCounts` rechnet er im Browser.
+- Alle Eingabefelder (`AlbumUpdate.newAlbumTitle`, `UserUpdate.removeTemporaryPasswords`, …) kommen im Client-Code
+  vor. Ein einzelnes Feld (`UserVisibilityUpdate.visibility`) habe ich im Client nicht gefunden.
+- Der Rust-Client hat nur vier Operationen (`AlbumContent`, `AllAlbumVersions`, `GetAlbumDetails`,
+  `UserPermissions`). Seine `schema.graphql` ist inhaltlich identisch mit der des Servers (Diff ohne Unterschiede,
+  Leerzeichen ignoriert).
+
+Folgerung: Der Vertrag, den ein neuer Server mindestens erfüllen muss, besteht aus 10 Queries, 14 Mutations und der
+Subscription. Die vier ungenutzten Operationen und die oben genannten Felder können zunächst entfallen oder bleiben
+nur aus Kompatibilitätsgründen. Ob andere Clients (Skripte, mobile Apps) sie nutzen, ist unbekannt.
+
+## 6. Offen
+- Verhalten und Grenzen bei 15 000 Einträgen (Laden, Layout, IndexedDB) im Browser messen, vor allem das Scrollen.
+- Fehlerfälle (Offline-Konflikte beim Speichern von Stichworten) genauer lesen.
+- Autorisierungsregeln (wer sieht welches Album, Vererbung über Gruppen) stehen im Server (`AccessManager`), nicht
+  hier erfasst.
