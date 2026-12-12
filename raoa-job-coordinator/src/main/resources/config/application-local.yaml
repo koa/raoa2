@@ -1,0 +1,26 @@
+# Lokales Profil: kein Kubernetes, Media-Processor als lokaler Prozess, Elasticsearch auf localhost.
+# Der Classpath des Media-Processors kommt aus: mvn -pl raoa-media-processor dependency:build-classpath -Dmdep.outputFile=<file>
+spring:
+  cloud:
+    kubernetes:
+      enabled: false
+      config:
+        enabled: false
+        enable-api: false
+      reload:
+        enabled: false
+  data:
+    elasticsearch:
+      client:
+        reactive:
+          endpoints: 127.0.0.1:9200
+          socket-timeout: 1m
+  elasticsearch:
+    uris: http://127.0.0.1:9200
+server:
+  port: 8082
+  address: 127.0.0.1
+raoa:
+  repository: ${RAOA_REPOSITORY:/photos}
+  thumbnail-dir: ${RAOA_DIR:/tmp/raoa}/thumbnails
+  import-dir: ${RAOA_DIR:/tmp/raoa}/import

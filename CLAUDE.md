@@ -35,3 +35,21 @@
 
 - Claude runs in a Podman container; anything written outside the project directory (including
   `~/.claude` memory) is lost on restart. Put durable notes here.
+
+### Lokaler Betrieb ohne Kubernetes (Profil `local`)
+
+- Viewer, Koordinator und Media-Processor haben je ein `application-local.yaml` (Kubernetes aus, Elasticsearch auf `127.0.0.1:9200`). Der `kubernetes:`-Import steht nur noch im Profil `!local`.
+  Im Profil `local` startet der `LocalMediaProcessor` den Media-Processor als lokalen Prozess
+  (`raoa.coordinator.local-processor-command[n]`: java, `-Dspring.profiles.active=local`, `-cp`, Hauptklasse
+  `ch.bergturbenthal.raoa.processor.media.RaoaMediaProcessor`; Classpath via
+  `mvn -pl raoa-media-processor dependency:build-classpath -Dmdep.outputFile=<file>`).
+- Start: `mvn -pl raoa-viewer spring-boot:run -Dspring-boot.run.profiles=local` (Port 8080), analog
+  `raoa-job-coordinator` (Port 8082). `RAOA_REPOSITORY` (Standard `/photos`) und `RAOA_DIR` (Standard `/tmp/raoa`)
+  setzen die Pfade. Im Repository-Root muss `.meta.git` (leeres Bare-Repo) liegen, sonst wartet der Poller.
+  Beim ersten Start auf leerem Elasticsearch erst den Viewer starten und die Indizes anlegen lassen, dann den
+  Koordinator (sonst `resource_already_exists_exception`).
+- Echte Alben nicht verändern: Arbeitsverzeichnis mit `.meta.git` anlegen und die Alben mit
+  `git clone --bare --shared <original> <ziel>` einbinden (Objekte bleiben im Original, nichts wird kopiert).
+- Grosse Alben (Zehntausende Dateien, >60 GB) brauchen Stunden: der Poller schreibt `AlbumData` erst nach der
+  Verarbeitung. Für schnelle Tests im `--shared`-Klon einen Commit mit Teilmenge der Dateien erzeugen
+  (`git ls-tree -r` filtern, `git update-index --index-info`, `write-tree`, `commit-tree -p HEAD`, `update-ref`).

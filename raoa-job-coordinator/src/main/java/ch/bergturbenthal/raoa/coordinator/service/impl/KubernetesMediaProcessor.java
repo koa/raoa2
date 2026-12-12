@@ -44,6 +44,7 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
+@org.springframework.context.annotation.Profile("!local")
 public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable {
 
     private final MixedOperation<Job, JobList, ScalableResource<Job>> jobs;
