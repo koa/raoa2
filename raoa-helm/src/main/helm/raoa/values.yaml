@@ -137,7 +137,7 @@ viewerResources:
 videoEncoder:
   mode: legacy
   vaapiDevice: /dev/dri/renderD128
-  vaapiQp: 24
+  vaapiKbpsPerMegapixel: 4000
   deviceResource: ""
   supplementalGroups: []
 processorResources:

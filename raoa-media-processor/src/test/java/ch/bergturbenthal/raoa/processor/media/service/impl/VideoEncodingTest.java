@@ -45,6 +45,14 @@ class VideoEncodingTest {
         assertTrue(command.contains("-vaapi_device /dev/dri/renderD128"), command);
         assertTrue(command.contains("-vf scale_vaapi=w=1600:h=-2"), command);
         assertTrue(command.contains("-c:v h264_vaapi"), command);
+        // 1600x900 = 1.44 megapixel * 4000 kbit/s
+        assertTrue(command.contains("-rc_mode VBR -b:v 5760k -maxrate 8640k -bufsize 11520k"), command);
+    }
+
+    @Test
+    void vaapiBitrateFollowsTheSize() {
+        final String command = String.join(" ", create("vaapi").plan(IN, OUT, "800:450").command());
+        assertTrue(command.contains("-b:v 1440k"), command);
     }
 
     @Test

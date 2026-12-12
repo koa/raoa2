@@ -50,9 +50,13 @@ public class VideoEncoding {
     private static final int HW_MIN_SIZE = 128;
     private static final int HW_MAX_SIZE = 4096;
     private final String vaapiDevice;
-    /** constant quantizer of the vaapi encoder: higher means smaller files and lower quality */
-    @Value("${raoa.processor.vaapi-qp:24}")
-    private int vaapiQp = 24;
+    /**
+     * target bitrate of the vaapi encoder in kbit/s per megapixel (average, with 50 percent headroom). The default
+     * gives about 1.4 Mbit/s for 800x450 and 8 Mbit/s for full hd. 0 or less switches to a constant quantizer (qp 24),
+     * which produced previews of a third of the source size.
+     */
+    @Value("${raoa.processor.vaapi-kbps-per-megapixel:4000}")
+    private int vaapiKbpsPerMegapixel = 4000;
     private final AtomicReference<Encoder> selected = new AtomicReference<>(Encoder.LEGACY);
     private final AtomicInteger hardwareFailures = new AtomicInteger();
 
@@ -135,6 +139,31 @@ public class VideoEncoding {
         }
     }
 
+    /** bitrate from the size of the picture; the height is estimated as 16:9 when only the width is given */
+    private List<String> vaapiRateControl(final String scale) {
+        if (vaapiKbpsPerMegapixel <= 0) {
+            return List.of("-qp", "24");
+        }
+        final String[] parts = scale.split(":");
+        final double width = parseSize(parts[0], 0);
+        if (width <= 0) {
+            return List.of("-qp", "24");
+        }
+        final double height = parts.length > 1 ? parseSize(parts[1], width * 9 / 16) : width * 9 / 16;
+        final int kbps = (int) Math.max(200, width * height / 1_000_000 * vaapiKbpsPerMegapixel);
+        return List.of("-rc_mode", "VBR", "-b:v", kbps + "k", "-maxrate", kbps * 3 / 2 + "k", "-bufsize",
+                kbps * 2 + "k");
+    }
+
+    private static double parseSize(final String value, final double fallback) {
+        try {
+            final int size = Integer.parseInt(value.trim());
+            return size > 0 ? size : fallback;
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
     private List<String> command(final Encoder encoder, final File input, final File output, final String scale) {
         final String in = input.getAbsolutePath();
         final String out = output.getAbsolutePath();
@@ -146,9 +175,14 @@ public class VideoEncoding {
                     "-preset", "faster", "-movflags", "+faststart", "-vf", "scale=" + scale, out);
             case SOFTWARE -> List.of("ffmpeg", "-y", "-nostdin", "-i", in, "-c:v", "libx264", "-preset", "faster",
                     "-movflags", "+faststart", "-vf", "scale=" + scale, out);
-            case VAAPI -> List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device", vaapiDevice, "-hwaccel", "vaapi",
-                    "-hwaccel_output_format", "vaapi", "-i", in, "-vf", "scale_vaapi=" + hwSize, "-c:v", "h264_vaapi",
-                    "-qp", String.valueOf(vaapiQp), "-movflags", "+faststart", out);
+            case VAAPI -> {
+                final List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device",
+                        vaapiDevice, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-i", in, "-vf",
+                        "scale_vaapi=" + hwSize, "-c:v", "h264_vaapi"));
+                command.addAll(vaapiRateControl(scale));
+                command.addAll(List.of("-movflags", "+faststart", out));
+                yield command;
+            }
             // decoding on the card, the scaling stays on the cpu: works with every ffmpeg build that has nvenc
             case NVENC -> List.of("ffmpeg", "-y", "-nostdin", "-hwaccel", "cuda", "-i", in, "-vf", "scale=" + scale,
                     "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "24", "-movflags", "+faststart", out);
