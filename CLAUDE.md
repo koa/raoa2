@@ -35,6 +35,9 @@
   random key and links only work on the instance that issued them (a warning is logged).
 - The coordinator runs its `@Scheduled` jobs on 4 threads (`spring.task.scheduling.pool.size`): `Poller.poll()` loops
   as long as albums are pending and would otherwise block `runCommits` (import commits) and `updateUsers`.
+- Video previews exist from 800 pixels up (`FileAndScale.hasVideo()`); the 100 pixel size has only the still image, because
+  the client plays videos in the single view only. The poller and the media processor use the same rule, otherwise an
+  entry would never count as processed.
 - Experimental video encoding (`VideoEncoding` in the media processor): `raoa.processor.video-encoder` =
   `legacy` (default, exact former ffmpeg command, production unchanged), `software`, `vaapi`, `nvenc`, `qsv` or
   `auto` (probes nvenc, vaapi, qsv with a 1 s test encode). `raoa.processor.vaapi-kbps-per-megapixel` (default 4000, 0 = constant qp 24) sets the vaapi bitrate by picture size; `vaapi` decodes and scales on the cpu and only encodes on the card (`raoa.processor.vaapi-hw-decode=true` lets the card decode too (cpu scales); `raoa.processor.vaapi-full-hardware=true` does everything on the card, but that hangs on the amd igpu of the dev environment from 1280x720); `raoa.processor.hwenc-stall-timeout-seconds` (default 120) kills a hardware encode that prints no progress and redoes it in software; `raoa.processor.hwenc-log-file` (helm `videoEncoder.logFile`, e.g. `/cache/hwenc.log`) appends the results to a file, since the job pods are deleted; `raoa.processor.vaapi-device` defaults to

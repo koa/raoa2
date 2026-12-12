@@ -350,6 +350,7 @@ public class Poller {
                     thumbnailFilenameService.listThumbnailsOf(album.getAlbumId(), gitFileEntry.getFileId())
                             .map(ThumbnailFilenameService.FileAndScale::getFile),
                     thumbnailFilenameService.listThumbnailsOf(album.getAlbumId(), gitFileEntry.getFileId())
+                            .filter(ThumbnailFilenameService.FileAndScale::hasVideo)
                             .map(ThumbnailFilenameService.FileAndScale::getVideoFile));
         } else if (contentType.startsWith("image")) {
             wantedFiles = thumbnailFilenameService.listThumbnailsOf(album.getAlbumId(), gitFileEntry.getFileId())

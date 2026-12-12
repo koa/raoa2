@@ -18,5 +18,13 @@ public interface ThumbnailFilenameService {
         File file;
         File videoFile;
         int size;
+
+        /** The smallest size with a video preview: the client plays videos only in the single view. */
+        public static final int MIN_VIDEO_SIZE = 800;
+
+        /** Smaller sizes only have a still image, no video. */
+        public boolean hasVideo() {
+            return size >= MIN_VIDEO_SIZE;
+        }
     }
 }

@@ -253,7 +253,7 @@ public class DefaultProcessor implements Processor {
                                                         || contentType.equals("application/x-matroska")) {
                                                     final List<ThumbnailFilenameService.FileAndScale> missingThumbnails = fileAndScaleStream
                                                             .filter(fas -> !fas.getFile().exists()
-                                                                    || !fas.getVideoFile().exists())
+                                                                    || fas.hasVideo() && !fas.getVideoFile().exists())
                                                             .collect(Collectors.toList());
                                                     if (!missingThumbnails.isEmpty())
                                                         return createVideoThumbnails(params.getT1().getNameString(),
@@ -476,8 +476,9 @@ public class DefaultProcessor implements Processor {
                 // .log("img " + scale)
                 );
             }
-            final Mono<Tuple2<ExecuteResult, Boolean>> videoResult = scaleVideo(file, videoTargetFile, null, scale)
-                    .flatMap(t -> {
+            // the smallest size is a still image only: the client plays a video in the single view, at 800 and more
+            final Mono<Tuple2<ExecuteResult, Boolean>> videoResult = !fileAndScale.hasVideo() ? Mono.empty()
+                    : scaleVideo(file, videoTargetFile, null, scale).flatMap(t -> {
                         if (t.getT1().adjustDimension() != null) {
                             return scaleVideo(file, videoTargetFile, t.getT1().adjustDimension(), scale);
                         }

@@ -32,7 +32,7 @@ public class DefaultThumbnailFilenameService implements ThumbnailFilenameService
 
     @Override
     public File findVideoThumbnailOf(final UUID album, final ObjectId entry, final int size) {
-        return doFindThumbnail(album, entry, size, ".mp4");
+        return doFindThumbnail(album, entry, Math.max(size, FileAndScale.MIN_VIDEO_SIZE), ".mp4");
     }
 
     @NotNull
