@@ -20,10 +20,17 @@
 - **[OFFEN]** - Login nur mit Google-Login. Gut für die Leute die sowieso eines haben, schlecht für Leute ausserhalb dieses Ökosystems. (Weil ich selber kein Login bei einem anderen grossen System habe, kann ich kein Apple- oder Meta-Login erstellen)
 # Performance Probleme
 Konzept: Elasticsearch-DB und Cache auf SSD, Original-Medien auf HDD
-- **[IN ARBEIT: experimenteller Code mit `[hwenc]`-Logs, Standard `legacy` = unverändert; Testlauf auf Dev-Umgebung nötig]** - HW-Beschleunigung bei Video-Skalierung funktioniert meistens nicht
+- **[TEILWEISE ERLEDIGT: auf der Dev-Umgebung (Ryzen 9 7900X3D, VAAPI) getestet und funktionsfähig, Produktion noch nicht umgestellt]** - HW-Beschleunigung bei Video-Skalierung funktioniert meistens nicht
+  - Einstellung: `videoEncoder.mode: vaapi` im Chart (Standard `legacy` = unverändert). Ergebnisse stehen mit `logFile: /cache/hwenc.log` in einer Datei, weil die Job-Pods gelöscht werden.
+  - Messung (7:25 min, 1080p60, 1,39 GB): Hybridkette (CPU dekodiert und skaliert, GPU encodiert) 68 s / 94 s / 131 s für 800 / 1600 / 1080p, zusammen rund 1,5-fache Echtzeit. Software braucht für ein 10-min-Video über eine Stunde.
+  - Die volle GPU-Kette (`vaapiFullHardware`) ist schneller, hängt aber auf dieser AMD-iGPU ab 1280×720. Dekodieren auf der GPU (`vaapiHwDecode`) ist rund 30-40 % langsamer und bleibt aus.
+  - Die 100-Pixel-Video-Vorschau entfällt (der Client spielt Videos nur ab 800 Pixeln).
+  - Offen: Alle Stufen in einem ffmpeg-Aufruf, damit die Quelle nur einmal dekodiert wird (die CPU-Dekodierung ist der grösste Zeitposten). Zielbitrate prüfen (4000 kbit/s je Megapixel, 1080p-Vorschau 479 MB bei 1,39 GB Quelle). Intel/NVIDIA nicht getestet.
 - **[OFFEN]** - git clone von grossen Alben ist sehr langsam
 - **[TEILWEISE: Analyse im Poller <10 ms/Album gemessen, Wirkung in Produktion ungeprüft]** - Analyse der fehlenden Bilder/Videos bei grossen Alben (um den Media-Processor zu starten) ist extrem langsam
 - **[OFFEN – Messung in Produktion nötig]** - Download von Original-Dateien (Foto oder Video) ist oft so langsam, dass der Client ein Timeout bringt. Beim 2. Versuch klappt es dann oft
+- **[OFFEN]** - Der Coordinator hat keinen Timeout für Media-Processor-Jobs. Fällt ein Node mitten im Job aus, wartet er auf den verlorenen Job, und das Album bleibt hängen, bis der Coordinator neu gestartet wird (Dev-Umgebung, Dezember 2026).
+- **[OFFEN, Hardware]** - Der Dev-Node (Ryzen 9 7900X3D) hat unter Dauerlast durch den Media-Processor thermisch abgeschaltet (`internal CPU thermal limit was tripped`). Kühlung und CPU-Limit des Jobs (`processorResources.limits.cpu`) prüfen.
 # fehlende features
 - **[OFFEN]** - Nutzer können Fotos nur einzeln downloaden. Downloads von ganzen listen oder gar ganzen alben wurden gewünscht
 - **[OFFEN]** - es gibt eine "mobile" instanz: photos.lkw.teamkoenig.ch und eine öffentliche instanz: photos.teamkoenig.ch. Die Synchronisation läuft im Moment über Cron-Jobs und Shellskripts. Diese sind wartungsintensiv und wenn während der Synchronisation weitere Fotos hinzukommen bricht es ab. photos.lkw.teamkoenig.ch läuft ausserdem über mobilfunk. D.h. es ist langsam und im Ausland ist der Traffic auch ziemlich limitiert. Bessere Synchroniation würde helfen
