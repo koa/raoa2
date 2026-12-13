@@ -42,7 +42,7 @@ pub fn PageHeader(props: &PageHeaderProps) -> Html {
                     </div>
                 </ToolbarItem>
                 <ToolbarItem modifiers={[ToolbarElementModifier::End]}>
-                    <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln">{"Klassische Oberfläche"}</a>
+                    <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln"><span class="ui-switch-long">{"Klassische Oberfläche"}</span><span class="ui-switch-short">{"Klassisch"}</span></a>
                 </ToolbarItem>
                 <ToolbarItem>
                     {props.login_button.clone()}
