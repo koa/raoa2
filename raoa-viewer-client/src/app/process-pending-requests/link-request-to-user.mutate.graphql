@@ -1,0 +1,8 @@
+mutation LinkRequestToUser($authority: String, $id: String, $userId: ID!){
+  assignRequestToUser(id: {authority: $authority, id: $id}, userId: $userId){
+    error
+    user{
+      id
+    }
+  }
+}

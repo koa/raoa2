@@ -131,7 +131,9 @@
   `spring.security.oauth2.resourceserver.jwt.jwk-set-uri`). Weitere OIDC-Anbieter (zum Beispiel PocketID) stehen in
   `raoa.viewer.auth-providers[n]` (`issuer`, `audience`, optional `jwk-set-uri`, sonst Discovery; Helm
   `security.authProviders`). Ein Benutzer wird über `authority` (= `iss` ohne `https://`) und `sub` erkannt, ein Anbieter
-  braucht also eine eigene Zugriffsanfrage und Zuordnung. Git-Push (`ReceivePack`) erlaubt weder Löschen von Refs noch
+  braucht also eine eigene Zugriffsanfrage. Der Admin ordnet die Anfrage in der Seite der offenen Anfragen einem
+  bestehenden Benutzer zu (Mutation `assignRequestToUser`, fügt `authentications` hinzu) oder legt einen neuen an;
+  `removeAuthentication` entfernt eine Anmeldung wieder (die letzte bleibt). Git-Push (`ReceivePack`) erlaubt weder Löschen von Refs noch
   Non-Fast-Forward.
 - Elasticsearch (ECK, selbstsigniertes Zertifikat) wird über den Init-Container `import-ca-certs` vertraut (Viewer,
   Koordinator, Jobs): er legt ein `cacerts` mit der ES-CA in `/opt/java/openjdk/lib/security`. Die CA kommt aus dem Secret

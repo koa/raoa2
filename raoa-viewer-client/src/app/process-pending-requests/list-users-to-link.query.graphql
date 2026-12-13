@@ -1,0 +1,9 @@
+query ListUsersToLink{
+    listUsers{
+        id
+        info{
+            name
+            email
+        }
+    }
+}

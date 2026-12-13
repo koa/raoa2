@@ -2,7 +2,9 @@ import {Component, NgZone, OnInit} from '@angular/core';
 import {ServerApiService} from '../service/server-api.service';
 import {
     ListPendingRequestsGQL,
+    LinkRequestToUserGQL, LinkRequestToUserMutation, LinkRequestToUserMutationVariables,
     ListPendingRequestsQuery, ListPendingRequestsQueryVariables,
+    ListUsersToLinkGQL, ListUsersToLinkQuery, ListUsersToLinkQueryVariables,
     ManageUsersAcceptRequestGQL, ManageUsersAcceptRequestMutation, ManageUsersAcceptRequestMutationVariables,
     ManageUsersRemoveRequestGQL,
     RegistrationRequest
@@ -19,12 +21,17 @@ import {Router} from '@angular/router';
 })
 export class ProcessPendingRequestsPage implements OnInit {
     public pendingRequests: Array<RegistrationRequest>;
+    /** the existing users a request can be linked to (a second login of the same person) */
+    public users: Array<{ id: string, label: string }> = [];
+    private selectedUsers = new Map<string, string>();
 
     constructor(private serverApiService: ServerApiService,
                 private listPendingRequestsGQL: ListPendingRequestsGQL,
                 private loadingController: LoadingController,
                 private manageUsersAcceptRequestGQL: ManageUsersAcceptRequestGQL,
                 private manageUsersRemoveRequestGQL: ManageUsersRemoveRequestGQL,
+                private listUsersToLinkGQL: ListUsersToLinkGQL,
+                private linkRequestToUserGQL: LinkRequestToUserGQL,
                 private ngZone: NgZone,
                 private toastController: ToastController,
                 private location: Location,
@@ -40,7 +47,63 @@ export class ProcessPendingRequestsPage implements OnInit {
         const pendingRequests = await this.serverApiService.query<ListPendingRequestsQuery, ListPendingRequestsQueryVariables>(
             this.listPendingRequestsGQL, {}
         );
-        this.ngZone.run(() => this.pendingRequests = pendingRequests.listPendingRequests);
+        const users = await this.serverApiService.query<ListUsersToLinkQuery, ListUsersToLinkQueryVariables>(
+            this.listUsersToLinkGQL, {}
+        );
+        this.ngZone.run(() => {
+            this.pendingRequests = pendingRequests.listPendingRequests;
+            this.users = users.listUsers
+                .map(user => ({
+                    id: user.id,
+                    label: (user.info?.name ?? user.id) + (user.info?.email ? ' (' + user.info.email + ')' : '')
+                }))
+                .sort((a, b) => a.label.localeCompare(b.label));
+        });
+    }
+
+    private static requestKey(request: RegistrationRequest): string {
+        return request.authenticationId.authority + '|' + request.authenticationId.id;
+    }
+
+    public selectedUser(request: RegistrationRequest): string | undefined {
+        return this.selectedUsers.get(ProcessPendingRequestsPage.requestKey(request));
+    }
+
+    public selectUser(request: RegistrationRequest, userId: string) {
+        this.selectedUsers.set(ProcessPendingRequestsPage.requestKey(request), userId);
+    }
+
+    /** Links the login of the request to an existing user instead of creating a new one. */
+    async link(request: RegistrationRequest) {
+        const userId = this.selectedUser(request);
+        if (!userId) {
+            return;
+        }
+        const loading = await this.loadingController.create({message: 'Ordne ' + request.data.name + ' zu'});
+        await loading.present();
+        let result: LinkRequestToUserMutation;
+        try {
+            result = await this.serverApiService.update<LinkRequestToUserMutation, LinkRequestToUserMutationVariables>(
+                this.linkRequestToUserGQL, {...request.authenticationId, userId}
+            );
+        } finally {
+            await loading.dismiss();
+        }
+        const error = result?.assignRequestToUser?.error;
+        const messages = {
+            NOT_ALLOWED: 'Keine Berechtigung',
+            REQUEST_NOT_FOUND: 'Der Antrag existiert nicht mehr',
+            USER_NOT_FOUND: 'Der Benutzer existiert nicht',
+            ALREADY_ASSIGNED: 'Diese Anmeldung gehört schon einem Benutzer',
+            NOT_ASSIGNED: 'Die Anmeldung gehört nicht zu diesem Benutzer',
+            LAST_AUTHENTICATION: 'Die letzte Anmeldung eines Benutzers bleibt'
+        };
+        await (await this.toastController.create({
+            message: error ? messages[error] ?? 'Fehler: ' + error : 'Anmeldung von ' + request.data.name + ' zugeordnet',
+            duration: 10000
+        })).present();
+        await this.serverApiService.clear();
+        await this.reload();
     }
 
     async accept(request: RegistrationRequest) {

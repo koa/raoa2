@@ -17,6 +17,14 @@
             <p *ngIf="request.reason"> {{request.reason}}</p>
             <ion-button (click)="accept(request)">Ok</ion-button>
             <ion-button (click)="deny(request)">Ablehnen</ion-button>
+            <ion-item *ngIf="users.length>0">
+                <ion-label position="stacked">Gehört zu einem bestehenden Benutzer</ion-label>
+                <ion-select placeholder="Benutzer wählen" [value]="selectedUser(request)"
+                            (ionChange)="selectUser(request, $event.detail.value)">
+                    <ion-select-option *ngFor="let user of users" [value]="user.id">{{user.label}}</ion-select-option>
+                </ion-select>
+            </ion-item>
+            <ion-button *ngIf="selectedUser(request)" (click)="link(request)">Diesem Benutzer zuordnen</ion-button>
         </ion-card-content>
     </ion-card>
 </ion-content>
