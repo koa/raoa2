@@ -47,14 +47,14 @@ spec:
           readinessProbe:
             httpGet:
               port: {{ .Values.managementPort}}
-              path: /actuator/health
+              path: /actuator/health/readiness
             initialDelaySeconds: 5
             failureThreshold: 10
             periodSeconds: 3
           livenessProbe:
             httpGet:
               port: {{ .Values.managementPort}}
-              path: /actuator/health
+              path: /actuator/health/liveness
             initialDelaySeconds: 90
             failureThreshold: 30
             periodSeconds: 20

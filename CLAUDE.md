@@ -44,6 +44,9 @@
   The git servlet of the viewer waits at most 10 s for it (`HttpRepositoryResolver`), so a list that has to be read
   first fails the git request with a 500. Prometheus: `raoa_album_scan_seconds` (duration, count),
   `raoa_album_scan_albums`, `raoa_album_scan_age_seconds` (-1 = not read yet), `raoa_album_scan_failures_total`.
+- Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
+  list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
+  members are named in `application.properties`; a name that does not exist stops the application at the start.
 - Own Spring properties live only in `@ConfigurationProperties` classes (`Properties` in libs, `ViewerProperties`,
   `CoordinatorProperties`, `JobProperties`, `VideoEncoderProperties`), with typed fields (`Duration`, `DataSize`, enums,
   `File`), not as `@Value` strings. An empty string binds to `File("")`: map it to null in the setter. A `Map` default is
