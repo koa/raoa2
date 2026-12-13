@@ -12,6 +12,7 @@ import {combineLatest, from, lastValueFrom, race} from 'rxjs';
 import {MultiWindowService} from 'ngx-multi-window';
 import {ShowMedia} from '../../interfaces/show-media';
 import {map} from 'rxjs/operators';
+import {LastViewedService} from '../service/last-viewed.service';
 
 
 export type KeywordCombine = 'and' | 'or';
@@ -186,6 +187,7 @@ export class ShowSingleMediaComponent implements OnInit {
                 private titleService: Title,
                 private multiWindowService: MultiWindowService,
                 private sanitizer: DomSanitizer,
+                private lastViewed: LastViewedService,
     ) {
         let hackNavi: any;
         hackNavi = window.navigator;
@@ -357,6 +359,7 @@ export class ShowSingleMediaComponent implements OnInit {
             }
             this.mediaId = mediaId;
             this.metadata = albumEntry;
+            this.lastViewed.set(this.albumId, albumEntry.created);
             this.titleService.setTitle(albumEntry.name);
             const url = this.mediaPath(mediaId);
             this.location.replaceState(url.pathname, url.searchParams.toString());

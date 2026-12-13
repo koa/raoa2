@@ -23,6 +23,7 @@ import {
     SingleAlbumRightPopoverMenuComponent
 } from './single-album-right-popover-menu/single-album-right-popover-menu.component';
 import {MultiWindowService} from 'ngx-multi-window';
+import {LastViewedService} from '../service/last-viewed.service';
 
 
 let instanceCounter = 0;
@@ -61,6 +62,7 @@ export class AlbumPage implements OnInit, OnDestroy {
                 private gestureController: GestureController,
                 private multiWindowService: MultiWindowService,
                 private sanitizer: DomSanitizer,
+                private lastViewed: LastViewedService,
     ) {
         this.filterId = 'filter-' + instanceCounter++;
     }
@@ -228,6 +230,14 @@ export class AlbumPage implements OnInit, OnDestroy {
         }
     }
 
+    /** Shown again after the single view: go to the photo that was seen last. */
+    ionViewWillEnter() {
+        const timestamp = this.lastViewed.take(this.albumId);
+        if (timestamp !== undefined && this.rows.length > 0) {
+            this.scrollToTimestamp(timestamp);
+        }
+    }
+
     async ngOnInit() {
         this.titleService.setTitle('Album laden');
         this.queryMapSubscribe = this.activatedRoute.queryParamMap.subscribe(async params => {
@@ -323,10 +333,16 @@ export class AlbumPage implements OnInit, OnDestroy {
             const blockIndex = foundIndices[1];
             // console.log('scroll to ' + rowIndex + ', ' + blockIndex);
             // const shapeIndex = foundIndices[2];
-            this.scrollToTimerHandler = window.setTimeout(() => {
+            // the rows are rendered a moment after the data: look again until the row exists (at most 3 s)
+            const giveUpAt = Date.now() + 3000;
+            const scrollToRow = () => {
                 const rowElement: HTMLElement = document.getElementById('row-' + rowIndex);
                 if (rowElement === null) {
-                    console.log('row not found', timestamp, rowIndex);
+                    if (Date.now() < giveUpAt) {
+                        this.scrollToTimerHandler = window.setTimeout(scrollToRow, 100);
+                    } else {
+                        console.log('row not found', timestamp, rowIndex);
+                    }
                     return;
                 }
                 const observer = new MutationObserver((mutations => {
@@ -337,14 +353,14 @@ export class AlbumPage implements OnInit, OnDestroy {
                     }
                 }));
                 observer.observe(rowElement, {childList: true});
-                // console.log(rowElement);
                 rowElement.scrollIntoView();
                 const blockElementDirect = document.getElementById('block-' + rowIndex + '-' + blockIndex);
                 if (blockElementDirect) {
                     blockElementDirect.scrollIntoView();
                     observer.disconnect();
                 }
-            }, 100);
+            };
+            this.scrollToTimerHandler = window.setTimeout(scrollToRow, 100);
         }
     }
 
