@@ -174,7 +174,11 @@ public class BareAlbumList implements AlbumList {
 
     private Mono<SortedMap<Instant, UUID>> scanAutoaddIndex() {
         return repositories.get().flatMap(reps -> Flux.fromIterable(reps.entrySet())
-                .flatMap(e -> e.getValue().readAutoadd().map(t -> new AutoaddEntry(t, e.getKey())), 10)
+                .flatMap(e -> e.getValue().readAutoadd().map(t -> new AutoaddEntry(t, e.getKey())).onErrorResume(ex -> {
+                    // one broken album must not disable the autoadd of all others
+                    log.warn("Cannot read autoadd of album " + e.getKey(), ex);
+                    return Flux.empty();
+                }), 10)
                 .collect(Collectors.toMap(AutoaddEntry::getTime, AutoaddEntry::getId, (a, b) -> b, TreeMap::new)));
     }
 

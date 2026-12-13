@@ -349,7 +349,7 @@ public class ElasticSearchDataViewService implements DataViewService {
         return listGroups().filter(g -> g.getVisibleAlbums().contains(albumId)).map(Group::getId)
                 .collect(Collectors.toSet())
                 .flatMapMany(groups -> listUsers().filter(u -> u.isSuperuser() || u.getVisibleAlbums().contains(albumId)
-                        || u.getGroupMembership().stream().anyMatch(groups::contains)));
+                        || u.getGroupMembership().stream().anyMatch(m -> groups.contains(m.getGroup()))));
     }
 
     @Override

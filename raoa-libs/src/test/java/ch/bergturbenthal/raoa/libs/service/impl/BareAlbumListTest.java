@@ -93,4 +93,38 @@ class BareAlbumListTest {
                 .collect(Collectors.joining(","));
         assertTrue(names.contains("raoa.album-scan"), names);
     }
+
+    @Test
+    void importingTheSameFileAgainKeepsItInTheTree() throws Exception {
+        final UUID id = albumList.createAlbum(List.of("2024", "reimport")).block(Duration.ofSeconds(30));
+        final var access = albumList.getAlbum(id).block(Duration.ofSeconds(30));
+        final Path a = Files.write(root.resolve("a.tmp"), "content a".getBytes());
+        final Path b = Files.write(root.resolve("b.tmp"), "content b".getBytes());
+        final var context = ch.bergturbenthal.raoa.libs.service.Updater.CommitContext.builder().message("test")
+                .username("test").email("test@example.com").build();
+
+        final var first = access.createUpdater().block(Duration.ofSeconds(30));
+        first.importFile(a, "a.jpg", true).block(Duration.ofSeconds(30));
+        first.importFile(b, "b.jpg", true).block(Duration.ofSeconds(30));
+        assertTrue(first.commit(context).block(Duration.ofSeconds(30)));
+
+        final Path b2 = Files.write(root.resolve("b2.tmp"), "content b changed".getBytes());
+        final var second = access.createUpdater().block(Duration.ofSeconds(30));
+        second.importFile(a, "a.jpg", true).block(Duration.ofSeconds(30)); // identical: must stay
+        second.importFile(b2, "b.jpg", true).block(Duration.ofSeconds(30)); // changed: replaces
+        assertTrue(second.commit(context).block(Duration.ofSeconds(30)));
+
+        final List<String> names = access.listFiles(org.eclipse.jgit.treewalk.filter.TreeFilter.ALL)
+                .map(ch.bergturbenthal.raoa.libs.service.GitAccess.GitFileEntry::getNameString).sort().collectList()
+                .block(Duration.ofSeconds(30));
+        assertEquals(List.of("a.jpg", "b.jpg"), names.stream().filter(n -> n.endsWith(".jpg")).toList());
+    }
+
+    @Test
+    void autoaddLinesAreReadTolerantly() {
+        assertTrue(BareGitAccess.parseAutoaddLine("2024-05-01").isPresent());
+        assertTrue(BareGitAccess.parseAutoaddLine("2024-05-01T10:15:30").isPresent());
+        assertTrue(BareGitAccess.parseAutoaddLine("2024-05-01T10:15:30+02:00").isPresent());
+        assertTrue(BareGitAccess.parseAutoaddLine("garbage").isEmpty());
+    }
 }

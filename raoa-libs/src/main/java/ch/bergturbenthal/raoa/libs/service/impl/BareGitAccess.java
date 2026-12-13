@@ -62,6 +62,7 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -69,6 +70,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -288,16 +290,30 @@ public class BareGitAccess implements GitAccess {
             } catch (CharacterCodingException e) {
                 throw new RuntimeException("Cannot read date string", e);
             }
-        }).map(CharBuffer::toString).flatMapIterable(s -> Arrays.asList(s.split("\n"))).map(String::trim).map(l -> {
-            if (l.length() <= 12)
-                return LocalDate.from(DateTimeFormatter.ISO_LOCAL_DATE.parse(l)).atTime(LocalTime.NOON)
-                        .atZone(ZoneId.of("UTC")).toInstant();
-            else if (l.length() <= 18) {
-                return LocalDateTime.from(DateTimeFormatter.ISO_LOCAL_DATE_TIME.parse(l)).atZone(ZoneId.of("UTC"))
-                        .toInstant();
+        }).map(CharBuffer::toString).flatMapIterable(s -> Arrays.asList(s.split("\n"))).map(String::trim)
+                .filter(l -> !l.isEmpty()).flatMapIterable(l -> {
+                    final Optional<Instant> parsed = parseAutoaddLine(l);
+                    if (parsed.isEmpty())
+                        log.warn("Ignore unreadable line in .autoadd");
+                    return parsed.stream().collect(Collectors.toList());
+                });
+    }
+
+    /** Date only (noon UTC), local date time (UTC) or date time with offset. */
+    static Optional<Instant> parseAutoaddLine(final String line) {
+        try {
+            if (line.length() <= 12)
+                return Optional.of(LocalDate.from(DateTimeFormatter.ISO_LOCAL_DATE.parse(line)).atTime(LocalTime.NOON)
+                        .atZone(ZoneId.of("UTC")).toInstant());
+            try {
+                return Optional.of(Instant.from(DateTimeFormatter.ISO_OFFSET_DATE_TIME.parse(line)));
+            } catch (DateTimeParseException e) {
+                return Optional.of(LocalDateTime.from(DateTimeFormatter.ISO_LOCAL_DATE_TIME.parse(line))
+                        .atZone(ZoneId.of("UTC")).toInstant());
             }
-            return Instant.from(DateTimeFormatter.ISO_OFFSET_DATE_TIME.parse(l));
-        });
+        } catch (DateTimeException e) {
+            return Optional.empty();
+        }
     }
 
     @Override
@@ -408,8 +424,6 @@ public class BareGitAccess implements GitAccess {
 
             @Override
             public Mono<ObjectId> importFile(final Path file, final String name, boolean replaceIfExists) {
-                if (replaceIfExists)
-                    replacedFiles.add(name);
                 return asyncService.asyncMonoOptional(() -> {
                     try (final ObjectInserter objectInserter = rep.newObjectInserter()) {
                         final ObjectId newFileId = objectInserter.insert(Constants.OBJ_BLOB, Files.size(file),
@@ -421,6 +435,10 @@ public class BareGitAccess implements GitAccess {
                                 return Optional.of(newFileId);
                             }
                             alreadyExistingFiles.put(newFileId, name);
+                            // only when a new entry is added, otherwise the entry in the tree would be dropped
+                            // without replacement (identical file imported again)
+                            if (replaceIfExists)
+                                replacedFiles.add(name);
                             final DirCacheEntry newEntry = new DirCacheEntry(name);
                             newEntry.setFileMode(FileMode.REGULAR_FILE);
                             newEntry.setObjectId(newFileId);

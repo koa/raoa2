@@ -88,7 +88,8 @@ public class QueryContextSupplier {
 
                     @Override
                     public boolean canAccessGroup(final UUID groupId) {
-                        return user.map(user1 -> user1.isSuperuser() || user1.getGroupMembership().contains(groupId))
+                        return user.map(user1 -> user1.isSuperuser()
+                                || user1.getGroupMembership().stream().anyMatch(m -> groupId.equals(m.getGroup())))
                                 .orElse(false);
                     }
                 });
