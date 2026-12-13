@@ -64,16 +64,6 @@ interface ImportStatisticsEntry {
 }
 
 
-const COMMIT_AFTER_UPLOAD_KEY = 'raoa.import.commitAfterUpload';
-
-function readStoredFlag(key: string): boolean {
-    try {
-        return window.localStorage.getItem(key) === 'true';
-    } catch (error) {
-        return false;
-    }
-}
-
 const uploadFileSuffix: Set<string> = new Set<string>(['jpg', 'nef', 'ts', 'mp4', 'mkv']);
 
 
@@ -112,20 +102,19 @@ export class ImportPage implements OnInit, OnDestroy {
     public pendingHiddenUploads = 0;
     public uploading = false;
     public canCreateAlbum = false;
-    private commitAfterUploadValue = readStoredFlag(COMMIT_AFTER_UPLOAD_KEY);
+    /** albums whose files are committed as soon as the upload is done (switch on the album, see the template) */
+    public commitAfterUpload = new Set<string>();
+    private statsRunning = false;
+    private lastStatsUpdate = 0;
+    private statsAgain = false;
     private refreshCommitTimer: number;
     private running = true;
 
-    public get commitAfterUpload(): boolean {
-        return this.commitAfterUploadValue;
-    }
-
-    public set commitAfterUpload(value: boolean) {
-        this.commitAfterUploadValue = value;
-        try {
-            window.localStorage.setItem(COMMIT_AFTER_UPLOAD_KEY, String(value));
-        } catch (error) {
-            // the choice is only a convenience, it just does not survive a reload
+    public setCommitAfterUpload(albumId: string, value: boolean) {
+        if (value) {
+            this.commitAfterUpload.add(albumId);
+        } else {
+            this.commitAfterUpload.delete(albumId);
         }
     }
 
@@ -309,6 +298,8 @@ export class ImportPage implements OnInit, OnDestroy {
                                     suggestedAlbum: result.suggestedAlbum
                                 };
                                 await this.storageService.storeUploadedFileEntry([identifiedFile]);
+                                // the album shows up as soon as its first file is assigned, the counters follow
+                                await this.refreshUploadStats(result.suggestedAlbum);
                             };
                             return postProcess();
                         }
@@ -323,16 +314,39 @@ export class ImportPage implements OnInit, OnDestroy {
                 this.uploadFileProgress.clear();
             });
             await this.updateUploadStats();
-            // the statistics of an album only exist once its first file is uploaded, so the choice has to be
-            // a setting of the whole page and cannot be a switch on the album
-            if (this.commitAfterUpload) {
-                for (const albumData of this.uploadedStatisticsList) {
+            for (const albumData of this.uploadedStatisticsList) {
+                if (this.commitAfterUpload.has(albumData.albumId)) {
                     await this.commit(albumData.albumId);
                 }
             }
         } finally {
             this.ngZone.run(() => this.uploading = false);
             await wait.dismiss();
+        }
+    }
+
+    /**
+     * Updates the statistics during the upload: at once if the album is not shown yet, otherwise at most one run at a
+     * time (the statistics read all stored uploads, so not once per file).
+     */
+    private async refreshUploadStats(albumId: string | undefined) {
+        const known = albumId === undefined || this.uploadedStatisticsList.some(e => e.albumId === albumId);
+        if (this.statsRunning) {
+            this.statsAgain = true;
+            return;
+        }
+        if (known && Date.now() - this.lastStatsUpdate < 3000) {
+            return;
+        }
+        this.statsRunning = true;
+        try {
+            do {
+                this.statsAgain = false;
+                this.lastStatsUpdate = Date.now();
+                await this.updateUploadStats();
+            } while (this.statsAgain);
+        } finally {
+            this.statsRunning = false;
         }
     }
 

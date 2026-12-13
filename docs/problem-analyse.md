@@ -80,9 +80,12 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   neuen Albums gibt es während des Uploads keinen Eintrag und keinen Schalter, und am Ende ist `commitAfterUpload`
   falsch. Nach einem Abbruch gibt es schon hochgeladene Dateien, damit existiert der Eintrag, der Schalter erscheint
   und die Funktion arbeitet. Das deckt sich mit der Beobachtung in `known-issues.md`.
-- **Umgesetzt**: Der Schalter „Nach dem Upload automatisch committen“ gilt jetzt für die ganze Seite (Standard aus,
-  die Wahl wird im Browser gespeichert), der Schalter je Album ist entfernt. Nur im Browser nicht ausprobiert, der
-  Build (`ng build --configuration production`) läuft durch.
+- **Umgesetzt** (zweiter Schritt): Zuerst gab es einen Schalter für die ganze Seite, weil es während des Uploads keine
+  Albumkarte gab. Die eigentliche Ursache war, dass `updateUploadStats()` erst nach dem letzten Upload lief. Jetzt wird
+  die Statistik nach jeder hochgeladenen Datei aufgefrischt (sofort, wenn das Album noch nicht angezeigt wird, sonst
+  höchstens alle 3 Sekunden und nie parallel). Die Albumkarte erscheint mit der ersten zugeordneten Datei, und der
+  Schalter „Nach dem Upload committen“ sitzt wieder je Album (nur während des Uploads sichtbar). Der Schalter für die
+  ganze Seite ist entfernt. Nur gebaut, nicht im Browser ausprobiert.
 - **Zusammenhang mit der Commit-Grösse**: Der Commit fasst alle hochgeladenen Dateien eines Albums zusammen. Ein Limit
   oder ein Commit je Teilmenge (zum Beispiel höchstens 500 Dateien) sitzt am selben Ort (`commit()`).
 
