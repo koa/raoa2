@@ -29,6 +29,9 @@
             <ion-button fill="outline" (click)="initLogin()">Jetzt erneut versuchen</ion-button>
         </ion-card-content>
     </ion-card>
+    <ion-card color="danger" *ngIf="loginError">
+        <ion-card-content>Die Anmeldung konnte nicht gestartet werden: {{loginError}}</ion-card-content>
+    </ion-card>
     <ion-button *ngFor="let provider of providers" expand="block" [id]="'signin-button-' + provider.id"
                 [disabled]="serverUnavailable" (click)="login(provider.id)">
         Anmelden mit {{provider.title}}

@@ -13,6 +13,7 @@ import {LoginProvider} from '../interfaces/app-config';
 })
 export class LoginPage implements OnInit, OnDestroy {
     public message: string;
+    public loginError: string | undefined;
     public providers: LoginProvider[] = [];
     public serverUnavailable = false;
     /** which side does not answer: our own server or google (the discovery document of the login) */
@@ -78,7 +79,25 @@ export class LoginPage implements OnInit, OnDestroy {
     }
 
     async login(providerId: string) {
-        await this.loginService.login(this.redirectTarget, providerId);
+        this.loginError = undefined;
+        try {
+            await this.loginService.login(this.redirectTarget, providerId);
+        } catch (error) {
+            // the library logs nothing by default: show why the provider did not answer
+            console.error('Login with ' + providerId + ' failed', error);
+            this.loginError = LoginPage.describe(error);
+        }
+    }
+
+    private static describe(error: any): string {
+        if (error === 'discovery_document_validation_error') {
+            return 'Die Konfiguration des Anbieters passt nicht (der Aussteller im Discovery-Dokument weicht von der ' +
+                'konfigurierten Adresse ab oder eine Adresse ist ungültig).';
+        }
+        if (error?.status === 0) {
+            return 'Der Anbieter ist nicht erreichbar oder erlaubt den Zugriff vom Browser nicht (CORS).';
+        }
+        return typeof error === 'string' ? error : (error?.message ?? JSON.stringify(error));
     }
 
     public openNavigationMenu(): Promise<void> {
