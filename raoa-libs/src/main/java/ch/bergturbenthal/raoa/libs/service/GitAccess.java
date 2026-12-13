@@ -25,6 +25,12 @@ public interface GitAccess {
 
     Flux<Instant> readAutoadd();
 
+    /**
+     * Forgets the cached state of the master branch (it is kept for a few seconds), the next read looks at the disk.
+     */
+    default void forgetCachedState() {
+    }
+
     Mono<Boolean> updateAutoadd(Collection<Instant> autoaddTimes, Updater.CommitContext context);
 
     Mono<Updater> createUpdater();

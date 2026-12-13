@@ -64,6 +64,10 @@ import java.util.stream.Stream;
 public class BareAlbumList implements AlbumList {
     public static final Duration MAX_REPOSITORY_CACHE_TIME = Duration.ofMinutes(5);
     public static final Duration MAX_AUTOINDEX_CACHE_TIME = Duration.ofMinutes(5);
+    /** A file without album reads the autoadd index again if it is older than this. */
+    public static final Duration AUTOADD_REFRESH_ON_MISS = Duration.ofSeconds(15);
+    /** How long such a file waits for the new index. */
+    public static final Duration AUTOADD_REFRESH_WAIT = Duration.ofSeconds(30);
     /** How often the directories are compared with the last scan. */
     public static final Duration DIRECTORY_CHECK_INTERVAL = Duration.ofSeconds(5);
     /** How long a request waits for the list that is read after a change of the directories. */
@@ -83,6 +87,8 @@ public class BareAlbumList implements AlbumList {
     /** The albums of the last scan by directory: only new directories have to be opened (see scanRepositories). */
     private volatile Map<Path, KnownRepository> knownRepositories = Map.of();
     /** Set if the next scan may reuse {@link #knownRepositories}: the periodic scan reads everything again. */
+    /** see {@link #AUTOADD_REFRESH_ON_MISS}, changeable for tests */
+    volatile Duration autoaddRefreshOnMiss = AUTOADD_REFRESH_ON_MISS;
     private final AtomicBoolean incrementalScan = new AtomicBoolean();
     private final AtomicLong nextDirectoryCheck = new AtomicLong(System.nanoTime());
     /*
@@ -400,8 +406,30 @@ public class BareAlbumList implements AlbumList {
                         .getMetadata().map(AlbumMeta::getAlbumId).doOnNext(signal -> resetCache()));
     }
 
-    private Mono<UUID> albumOf(final Instant timestamp) {
-        return autoaddIndex.get().map(i -> i.headMap(timestamp)).filter(t -> !t.isEmpty()).map(t -> t.get(t.lastKey()));
+    /**
+     * The album whose autoadd time is the latest one before the timestamp. The index is read by every pod on its own
+     * (see docs/ereignisse-zwischen-pods.md), so an autoadd that was set on another pod is not in it yet. A file
+     * without album therefore reads the index once again, if the one at hand is not just fresh.
+     */
+    Mono<UUID> albumOf(final Instant timestamp) {
+        return autoaddIndex.get().flatMap(index -> Mono.justOrEmpty(albumIn(index, timestamp)))
+                .switchIfEmpty(Mono.defer(() -> {
+                    final Duration age = autoaddIndex.age();
+                    if (age == null || age.compareTo(autoaddRefreshOnMiss) < 0) {
+                        return Mono.empty();
+                    }
+                    log.info("No album for {} in an autoadd index of {} s, read it again", timestamp, age.toSeconds());
+                    // every album keeps its master branch cached for some seconds: look at the disk again
+                    knownRepositories.values().forEach(k -> k.getAccess().forgetCachedState());
+                    return autoaddIndex.getFresh().timeout(AUTOADD_REFRESH_WAIT)
+                            .flatMap(index -> Mono.justOrEmpty(albumIn(index, timestamp)))
+                            .onErrorResume(e -> Mono.empty());
+                }));
+    }
+
+    private static Optional<UUID> albumIn(final SortedMap<Instant, UUID> index, final Instant timestamp) {
+        final SortedMap<Instant, UUID> before = index.headMap(timestamp);
+        return before.isEmpty() ? Optional.empty() : Optional.of(before.get(before.lastKey()));
     }
 
     @Value

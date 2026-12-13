@@ -282,6 +282,12 @@ public class BareGitAccess implements GitAccess {
     }
 
     @Override
+    public void forgetCachedState() {
+        cachedMasterRef.set(null);
+        cachedMasterTree.set(null);
+    }
+
+    @Override
     public Flux<Instant> readAutoadd() {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
         return readObject(".autoadd").map(ObjectLoader::getBytes).map(ByteBuffer::wrap).map(b1 -> {

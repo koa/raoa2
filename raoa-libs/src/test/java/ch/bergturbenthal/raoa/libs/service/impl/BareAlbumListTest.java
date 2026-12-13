@@ -147,4 +147,26 @@ class BareAlbumListTest {
         assertTrue(found.contains(created), found.toString());
         assertEquals(before + 1, found.size());
     }
+
+    @Test
+    void anAutoaddOfAnotherPodIsFoundWhenAFileHasNoAlbum() {
+        final UUID id = albumList.createAlbum(List.of("2024", "trip")).block(Duration.ofSeconds(30));
+        // second instance, like another viewer pod: it reads the autoadd index before the autoadd is set
+        final BareAlbumList other = new BareAlbumList(
+                new Properties(root.toFile(), new File(root.toFile(), "thumbnails"), new File(root.toFile(), "import")),
+                new SimpleMeterRegistry(), new ExecutorAsyncService(executor, Optional.empty()));
+        final java.time.Instant photo = java.time.Instant.parse("2024-06-01T12:00:00Z");
+        assertNull(other.albumOf(photo).block(Duration.ofSeconds(30)));
+
+        final var context = ch.bergturbenthal.raoa.libs.service.Updater.CommitContext.builder().message("autoadd")
+                .username("test").email("test@example.com").build();
+        assertTrue(albumList.getAlbum(id).block(Duration.ofSeconds(30))
+                .updateAutoadd(List.of(java.time.Instant.parse("2024-06-01T00:00:00Z")), context)
+                .block(Duration.ofSeconds(30)));
+
+        // an index that was just read is not read again for every file without album
+        assertNull(other.albumOf(photo).block(Duration.ofSeconds(30)));
+        other.autoaddRefreshOnMiss = Duration.ZERO;
+        assertEquals(id, other.albumOf(photo).block(Duration.ofSeconds(30)));
+    }
 }
