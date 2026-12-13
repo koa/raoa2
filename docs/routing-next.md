@@ -1,6 +1,6 @@
 # Entwurf: Routing, Umschaltung und Anmeldung des neuen Clients (`/next`)
 
-Stand: Entwurf, nichts davon ist gebaut oder kompiliert. Grundlage: Code des Angular-Clients
+Stand: Routen (§3, §4, §8) sind umgesetzt und getestet (`src/pages/app/routing.rs`, `params.rs`), der Rest ist Entwurf. Grundlage: Code des Angular-Clients
 (`raoa-viewer-client`), des Rust-Clients (`raoa-viewer-client-rust`), des Viewers (`ViewController`,
 `ResourceServerConfig`) und des Router-Forks `/sandbox/yew-nested-router` (0.9.0, Yew 0.23). Der Prototyp dazu liegt
 als Artefakt vor (Desktop und Handy). Das Funktionsinventar steht in `ui-funktionen.md`.
@@ -18,12 +18,11 @@ als Artefakt vor (Desktop und Handy). Das Funktionsinventar steht in `ui-funktio
 
 ## 2. Leitlinien
 
-1. **Pfade des alten Clients bleiben gültig.** Wo eine Seite weiterbesteht, gilt derselbe Pfad unter `/next`. Links, die
-   heute per Mail oder Chat verteilt sind (`/album/:id/media/:m`), funktionieren nach dem Abschalten des alten Clients
-   weiter. Die Umschaltung ist dadurch fast nur ein Präfixwechsel.
-2. **Die Query-Namen des alten Clients bleiben.** Der Angular-Client legt seinen Filter schon in die URL
-   (`keyword`, `c`, `tf`, `tu`, `tr`, `t`, siehe §4). Der neue Client liest und schreibt genau diese Namen. Dann
-   überlebt der Filter auch das Umschalten.
+1. **Die Pfade dürfen vom alten Client abweichen.** Sie folgen dem Routenbaum des neuen Clients. Alte Links
+   (`/album/:id/media/:m`) werden nicht umgeschrieben; wer den alten Client abschaltet, nimmt das in Kauf. Die
+   Umschaltung (§7) bildet deshalb Seite für Seite ab, nicht per Präfix.
+2. **Die Query-Namen des Filters bleiben die des alten Clients** (`keyword`, `c`, `tf`, `tu`, `tr`, `t`, siehe §4),
+   auch im neuen Client. So überlebt der Filter das Umschalten.
 3. **Der Router kennt `/next` nicht.** Der Basispfad kommt über die Router-Eigenschaft `base` (oder `<base href>`), die
    `Target`-Enums enthalten ihn nicht. Beim Abschalten des alten Clients wird die Basis leer.
 4. **Es gibt keine Login-Route.** Ist die Sitzung abgelaufen, liegt das Anmeldefenster über der aktuellen Seite
@@ -32,15 +31,15 @@ als Artefakt vor (Desktop und Handy). Das Funktionsinventar steht in `ui-funktio
 
 ## 3. Adressen
 
-Basis: `/next` (später leer). Spalte „alt“ ist die Adresse im Angular-Client.
+Basis: `/next` (später leer). Umgesetzt in `AppRoute`.
 
-| Neu | Seite | Alt | Rolle |
+| Neu | Seite | Alt (Angular) | Rolle |
 |---|---|---|---|
-| `/` | leitet auf `/album` | `/` | alle |
-| `/album` | Albumliste (`?q=`, `?offline`) | `/album` | registriert |
-| `/album/:id` | Foto-Raster mit Filter | `/album/:id` | registriert |
-| `/album/:id/media/:entry` | Einzelansicht | `/album/:id/media/:m` | registriert |
-| `/album/:id/manage` | Album verwalten | `/album/:id/manage` | Admin |
+| `/` | zeigt die Albumliste | `/` | alle |
+| `/albums` | Albumliste (`?q=`, `?offline`) | `/album` | registriert |
+| `/albums/:id` | Foto-Raster mit Filter, `?select` | `/album/:id` | registriert |
+| `/albums/:id/entry/:entry` | Einzelansicht, trägt den Filter, `?info` | `/album/:id/media/:m` | registriert |
+| `/albums/:id/manage` | Album verwalten | `/album/:id/manage` | Admin |
 | `/overview` | Übersicht | `/welcome` | angemeldet |
 | `/admin` | Verwaltung (Einstieg) | – (neu) | Admin |
 | `/admin/requests` | Anträge | `/process-pending-requests` | Admin |
@@ -49,15 +48,16 @@ Basis: `/next` (später leer). Spalte „alt“ ist die Adresse im Angular-Clien
 | `/import` | Import | `/import` | Editor |
 | `/sync` | Sync-Skript | `/sync` | Admin |
 | `/presentation` | Präsentationsfenster | `/presentation` | registriert |
-| `/svps/competition/:id`, `…/day/:d`, `…/startlist/:id` | FNCH | gleich | registriert |
-| `/auth/callback` | Rückkehr vom Provider (keine Seite) | `/login` | – |
+| `/auth/callback` | Rückkehr vom Provider (keine Seite, noch nicht gebaut) | `/login` | – |
 
-Umbenannt sind nur Seiten, deren Struktur sich ändert (Übersicht, Verwaltung). Die alten Adressen bleiben als
-**Aliase**: Beim Start prüft eine Funktion `canonicalize(pfad, query)` die Adresse vor dem Router und schreibt sie mit
-`replaceState` um (`/welcome` zu `/overview` und so weiter). So bleiben alte Links auch nach dem Abschalten gültig.
+Noch nicht in `AppRoute`: die FNCH-Seiten (`/svps/...`). Ihre Struktur im alten Client ist zu klären. Die Seiten
+ausser Albumliste, Raster und Einzelansicht zeigen vorläufig nur einen Hinweis.
 
-Eine Adresse, die nicht passt, landet nicht stumm in der Albumliste: Der Router zeigt eine Seite „Adresse unbekannt“
-mit Weg zur Albumliste. (Der Rust-Client fällt heute auf den Standard zurück.)
+**Keine Aliase.** Die Adresse hat einen Pfad; der Router parst genau diesen. Eine abschliessende `/` (`/albums/`)
+parst der Router 0.9 nicht mehr. Dafür genügt vor dem Router ein Schritt, der sie entfernt (`replaceState`).
+
+Eine Adresse, die nicht passt, landet heute noch stumm in der Albumliste (`default` des Routers). Geplant: eine
+Seite „Adresse unbekannt“ mit Weg zur Albumliste.
 
 ## 4. Query-Vertrag
 
@@ -95,7 +95,7 @@ Grenze ist noch offen.
 | Seite öffnen (Album, Einzelansicht, Verwaltung), „Aufwärts“, Navigationspunkt | push |
 | Filter ändern, Auswahl ändern, Suchtext, Info-Panel | replace |
 | Vor oder Zurück im Einzelbild | replace (Zurück führt aus dem Album, nicht durch 20 Bilder) |
-| `canonicalize` (alte Adresse) und Rückkehr vom Provider | replace |
+| Abschliessenden Schrägstrich entfernen und Rückkehr vom Provider | replace |
 
 „Aufwärts“ steht in der Kopfzeile (am Handy als Pfeil, am Desktop als Brotkrumen). Es nimmt `AppRoute::parent()`:
 Einzelansicht zum Raster mit dem gleichen Filter, Raster zur Albumliste, Antrag zur Verwaltung.
@@ -175,9 +175,8 @@ alt:  wenn raoa.ui == "next"      → location.replace("/next" + pfad + query + 
 neu:  wenn raoa.ui == "classic"   → location.replace(pfadOhnePrefix + query + hash)
 ```
 
-Für Pfade und Query ist die Abbildung die Identität (§2), nur die Aliase aus §3 laufen rückwärts
-(`/overview` zu `/welcome`, `/admin/users/:id` zu `/manage-users/user/:id`, …). Das Gegenstück zu `canonicalize` ist
-ein kleiner `toClassic(pfad)` im neuen Client.
+Die Query bleibt gleich (§2). Die Pfade bildet eine kleine Tabelle `toClassic`/`toNext` ab, Spalte „Alt“ in §3
+(`/albums/:id/entry/:e` zu `/album/:id/media/:e`, `/overview` zu `/welcome`, …). Die Tabelle liegt im neuen Client.
 
 **Bedienung:** Ein Eintrag „Oberfläche: klassisch / neu“ in der Übersicht beider Clients setzt den Wert und lädt die
 gleiche Seite im anderen Client. Zum Ausprobieren ohne Menü reicht `?ui=classic` oder `?ui=next` an einer Adresse
@@ -209,74 +208,40 @@ Ob beide den Offline-Bestand teilen sollen, ist offen (ein gemeinsamer Bestand s
 Datenformate aneinander).
 
 **Abschalten des alten Clients:** `Router base` leeren, Trunk `public_url = "/"`, `/next/**` leitet dauerhaft auf
-`/**` um, die Weiche entfällt, Aliase aus §3 bleiben.
+`/**` um, die Weiche entfällt.
 
 ## 8. Rust-Skizze der Ziele
 
-Syntax nach den Tests des Forks (`tests/example1.rs`, `yew-nested-router-macros/src/test.rs`): `rename`, `index`,
-`nested`, `default`, `query`, `params`. Nicht kompiliert. Ob ein `index`-Eintrag Felder tragen darf, ist
-ungetestet. Der Basispfad kommt aus `base`.
+Umgesetzt in `src/pages/app/routing.rs` und `params.rs` (Auszug):
 
 ```rust
-use yew_nested_router::prelude::*;
-
-#[derive(Clone, Debug, PartialEq, Eq, Target)]
 pub enum AppRoute {
-    #[target(index)]
-    Home,
-    Album { #[target(nested, default)] view: AlbumsRoute },
-    Overview,
-    Admin { #[target(nested, default)] page: AdminRoute },
-    Import,
-    Sync,
-    Presentation,
-    Svps { #[target(nested)] view: SvpsRoute },
-    Auth { #[target(nested)] step: AuthRoute },
+    #[target(index)] Home,
+    #[target(rename = "albums")] Albums { #[target(query = "q")] search: Option<String>,
+                                          #[target(query = "offline")] only_offline: Option<bool> },
+    #[target(rename = "albums")] Album { id: String, #[target(nested)] view: AlbumRoute },
+    Overview, Admin { #[target(nested)] page: AdminRoute }, Import, Sync, Presentation,
 }
-
-#[derive(Clone, Debug, PartialEq, Eq, Target)]
-pub enum AlbumsRoute {
-    #[target(index)]
-    List {
-        #[target(query = "q")] search: Option<String>,
-        #[target(query = "offline")] only_offline: Option<bool>,
-    },
-    Detail {
-        id: String,
-        #[target(nested, default)] view: AlbumRoute,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Target)]
 pub enum AlbumRoute {
-    #[target(index)]
-    Grid {
-        #[target(params)] filter: FilterParams,
-        #[target(query = "select")] select: Option<IdList>,
-    },
-    Media {
-        entry: String,
-        #[target(params)] filter: FilterParams,
-        #[target(query = "info")] info: Option<bool>,
-    },
+    #[target(index)] Grid { #[target(params)] filter: FilterParams,
+                            #[target(query = "select")] select: Option<IdList> },
+    #[target(rename = "entry")] Entry { id: String, #[target(params)] filter: FilterParams,
+                                        #[target(query = "info")] info: Option<bool> },
     Manage,
 }
-
 /// die Query des alten Clients, Namen unverändert
-#[derive(Clone, Debug, Default, PartialEq, Eq, TargetParamSet)]
-pub struct FilterParams {
-    #[target(query = "keyword")] keywords: Option<KeywordList>, // kommagetrennt, wie bisher
-    #[target(query = "c")]       combine: Option<Combine>,      // a | o
-    #[target(query = "tf")]      from: Option<i64>,
-    #[target(query = "tu")]      until: Option<i64>,
-    #[target(query = "tr")]      reduce: Option<u32>,
-    #[target(query = "t")]       media: Option<MediaKind>,      // p | v
-}
+#[derive(Default, TargetParamSet)]
+pub struct FilterParams { keywords: Option<KeywordList>, combine: Option<Combine>, from: Option<i64>,
+                          until: Option<i64>, reduce: Option<u32>, media: Option<MediaKind> }
 ```
+
+Zwei Varianten mit `rename = "albums"` (Liste und Album) funktionieren: der Router wählt nach Segmentzahl.
+`index`-Einträge mit Query-Feldern funktionieren ebenfalls. Der Basispfad kommt aus `base`.
 
 `KeywordList`, `IdList`, `Combine` und `MediaKind` sind kleine Typen mit `SimpleParameterValue`. Die eingebauten
 `Box<[T]>`-Parameter schreiben wiederholte Namen (`keyword=a&keyword=b`), der alte Client erwartet Komma. Deshalb
-eigener Typ.
+eigene Typen. Jedes Element ist wie im alten Client einmal prozentcodiert (`encodeURI`), zusätzlich zur Codierung der
+Adresse; `%2520` in einer Adresse des alten Clients ist ein Leerzeichen.
 
 ```rust
 impl AppRoute {
@@ -285,14 +250,13 @@ impl AppRoute {
 }
 ```
 
-Tests (wie in `routing.rs` schon vorhanden): Rundlauf `parse_path(render_path(x)) == x` für jede Zeile aus §3, die
-Query-Namen aus §4 Zeichen für Zeichen gegen Beispieladressen des alten Clients, `parent()` für jede Seite,
-`canonicalize` für jeden Alias.
+Tests (13, alle grün): Rundlauf Adresse ↔ Route für jede Zeile aus §3, Filter und Auswahl, eine Adresse des alten
+Clients Zeichen für Zeichen, unbekannte Adressen, `parent()`.
 
 ## 9. Reihenfolge
 
-1. Yew und `patternfly-yew` auf die neuen Versionen, Fork als Abhängigkeit (nur Abhängigkeiten und Rahmen).
-2. Routing aus §8 mit den Tests aus §8, Aliase, `parent()`.
+1. Yew und `patternfly-yew` auf die neuen Versionen, Fork als Abhängigkeit (**erledigt**).
+2. Routing aus §8 mit Tests, `parent()` (**erledigt**; Filter und Auswahl sind noch nicht an die Oberfläche gebunden).
 3. Anmeldefenster ohne Route und Rückkehr (zuerst mit Google, hinter der Provider-Schnittstelle).
 4. `/next` im Viewer, Weiche, Service Worker, Trunk-Basis, Umschalter.
 5. Backend für mehrere Aussteller (§6) und ein zweiter Provider.
@@ -305,4 +269,4 @@ Query-Namen aus §4 Zeichen für Zeichen gegen Beispieladressen des alten Client
 - Einheit von `tf`/`tu` im alten Client prüfen (§4).
 - Datenbank- und Cache-Namen der beiden Clients (§7).
 - Verhalten des Angular-Workers bei Navigationen nach `/next/` (§7).
-- Ob `index`-Einträge mit Query-Feldern im Fork funktionieren (§8).
+- Struktur der FNCH-Seiten (`/svps/...`) und ihre Adressen.
