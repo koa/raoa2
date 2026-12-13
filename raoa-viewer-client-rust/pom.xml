@@ -58,10 +58,12 @@
                         <phase>initialize</phase>
                         <configuration>
                             <workingDirectory>${project.basedir}</workingDirectory>
-                            <executable>cargo</executable>
+                            <!-- the ci restores ~/.cargo/bin from its cache without the install records of cargo,
+                                 so `cargo install trunk` fails with "binary already exists" -->
+                            <executable>sh</executable>
                             <arguments>
-                                <argument>install</argument>
-                                <argument>trunk</argument>
+                                <argument>-c</argument>
+                                <argument>command -v trunk || cargo install trunk</argument>
                             </arguments>
                         </configuration>
                     </execution>
