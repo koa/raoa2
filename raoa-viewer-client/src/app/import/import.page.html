@@ -26,6 +26,17 @@
                             [value]="progress.value"></ion-progress-bar>
                 </div>
             </div>
+            <ion-card *ngIf="filesWithoutAlbum.length>0" color="warning">
+                <ion-card-header>
+                    <ion-card-title>{{filesWithoutAlbum.length}} Dateien ohne Album</ion-card-title>
+                    <ion-card-subtitle>Kein Album hat eine passende Autoadd-Zeit. Album anlegen oder Autoadd setzen
+                        und das Verzeichnis nochmals wählen.
+                    </ion-card-subtitle>
+                </ion-card-header>
+                <ion-card-content>
+                    <div *ngFor="let name of filesWithoutAlbum">{{name}}</div>
+                </ion-card-content>
+            </ion-card>
             <ion-card *ngFor="let statEntry of uploadedStatisticsList">
                 <ion-card-header>
                     <ion-card-title>{{statEntry.albumName}}</ion-card-title>

@@ -15,6 +15,11 @@ export class MainMenuComponent implements OnInit {
     ) {
     }
 
+    /** Wechselt zur neuen Oberfläche (/next); das Skript dazu steht in index.html */
+    switchToNextUi() {
+        (window as any).raoaUi?.switchTo('next');
+    }
+
     async ngOnInit() {
         const userPermissions = await this.dataService.userPermission();
         this.ngZone.run(() => this.userPermissions = userPermissions);

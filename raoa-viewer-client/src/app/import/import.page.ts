@@ -30,7 +30,8 @@ import {formatISO, parseISO} from 'date-fns';
 interface UploadResult {
     byteCount: number;
     fileId: string;
-    suggestedAlbum: string;
+    /** missing if no album matches the time of the photo */
+    suggestedAlbum?: string;
 }
 
 interface ImportResult {
@@ -101,6 +102,8 @@ export class ImportPage implements OnInit, OnDestroy {
     public uploadedStatisticsList: ImportStatisticsEntry[] = [];
     public pendingHiddenUploads = 0;
     public uploading = false;
+    /** files of the last upload for which the server found no album */
+    public filesWithoutAlbum: string[] = [];
     public canCreateAlbum = false;
     /** albums whose files are committed as soon as the upload is done (switch on the album, see the template) */
     public commitAfterUpload = new Set<string>();
@@ -219,7 +222,10 @@ export class ImportPage implements OnInit, OnDestroy {
         const wait = await this.loadingController.create({message: 'Analysiere', duration: 120000});
         await wait.present();
         try {
-            this.ngZone.run(() => this.uploading = true);
+            this.ngZone.run(() => {
+                this.uploading = true;
+                this.filesWithoutAlbum = [];
+            });
             await this.updateUploadStats();
             const filesToUpload: [FileSystemFileHandle, FileSystemDirectoryHandle][] = [];
             await this.processDirectory(directoryHandle, filesToUpload);
@@ -282,10 +288,16 @@ export class ImportPage implements OnInit, OnDestroy {
                                     }
                                 }, error => reject(error));
                         });
-                        if (data.size === result.byteCount) {
+                        if (result && data.size === result.byteCount) {
                             const postProcess = async () => {
                                 uploadedSize += data.size;
                                 this.ngZone.run(() => this.uploadOverallProgress = uploadedSize / totalSize);
+                                if (!result.suggestedAlbum) {
+                                    // not stored: the next upload of this directory offers the file again, once an
+                                    // album with a matching autoadd time exists
+                                    this.ngZone.run(() => this.filesWithoutAlbum.push(data.name));
+                                    return;
+                                }
                                 const filename = data.name;
                                 const identifiedFile: UploadedFileEntry = {
                                     fileId: result.fileId,

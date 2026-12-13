@@ -20,6 +20,71 @@
 
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#1976d2">
+
+  <!-- Standard der Oberfläche für Anwender ohne eigene Wahl (raoa.viewer.new-ui): setzt window.raoaDefaultUi -->
+  <script src="/ui-default.js"></script>
+  <script>
+        // Umschaltung zwischen klassischer (/) und neuer (/next/) Oberfläche, siehe docs/routing-next.md §7.
+        // Der Block steht gleich in index.html des klassischen Clients (raoa-viewer-client/src/index.html).
+        (function () {
+            var PAGE = 'classic';
+            var KEY = 'raoa.ui';
+            var seg = '([^/]+)';
+            function toNext(p) {
+                var m;
+                p = p.replace(/\/+$/, '');
+                if (p === '' || p === '/album') return '/next/albums';
+                if ((m = new RegExp('^/album/' + seg + '$').exec(p))) return '/next/albums/' + m[1];
+                if ((m = new RegExp('^/album/' + seg + '/media/' + seg + '$').exec(p))) return '/next/albums/' + m[1] + '/entry/' + m[2];
+                return null; // die Seite gibt es im neuen Client noch nicht
+            }
+            function toClassic(p) {
+                var m;
+                p = p.replace(/^\/next/, '').replace(/\/+$/, '');
+                if (p === '' || p === '/albums') return '/album';
+                if ((m = new RegExp('^/albums/' + seg + '$').exec(p))) return '/album/' + m[1];
+                if ((m = new RegExp('^/albums/' + seg + '/entry/' + seg + '$').exec(p))) return '/album/' + m[1] + '/media/' + m[2];
+                if ((m = new RegExp('^/albums/' + seg + '/manage$').exec(p))) return '/album/' + m[1] + '/manage';
+                if (p === '/overview' || p === '/admin') return '/welcome';
+                if (p === '/admin/requests') return '/process-pending-requests';
+                if (p === '/admin/users') return '/manage-users';
+                if ((m = new RegExp('^/admin/users/' + seg + '$').exec(p))) return '/manage-users/user/' + m[1];
+                if (p === '/admin/groups') return '/manage-teams';
+                if ((m = new RegExp('^/admin/groups/' + seg + '$').exec(p))) return '/manage-teams/' + m[1];
+                if (p === '/import' || p === '/sync' || p === '/presentation') return p;
+                return '/album';
+            }
+            function switchTo(ui) {
+                try { localStorage.setItem(KEY, ui); } catch (e) { }
+                var path = ui === 'next' ? (toNext(location.pathname) || '/next/albums') : toClassic(location.pathname);
+                location.href = path + location.search + location.hash;
+            }
+            window.raoaUi = {toNext: toNext, toClassic: toClassic, switchTo: switchTo};
+            try {
+                var query = new URLSearchParams(location.search);
+                var asked = query.get('ui');
+                if (asked === 'classic' || asked === 'next') {
+                    localStorage.setItem(KEY, asked);
+                    query.delete('ui');
+                    var rest = query.toString();
+                    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+                }
+                var wanted = localStorage.getItem(KEY) || (PAGE === 'classic' ? window.raoaDefaultUi : null);
+                var inNext = location.pathname === '/next' || location.pathname.indexOf('/next/') === 0;
+                if (PAGE === 'classic' && inNext) {
+                    // der Service Worker des klassischen Clients hat seine Seite für eine Adresse unter /next/ geliefert
+                    if (location.search.indexOf('ngsw-bypass') < 0) {
+                        location.replace(location.pathname + (location.search ? location.search + '&' : '?') + 'ngsw-bypass=true' + location.hash);
+                    }
+                } else if (PAGE === 'classic' && wanted === 'next') {
+                    var target = toNext(location.pathname);
+                    if (target) location.replace(target + location.search + location.hash);
+                } else if (PAGE === 'next' && wanted === 'classic') {
+                    location.replace(toClassic(location.pathname) + location.search + location.hash);
+                }
+            } catch (e) { }
+        })();
+  </script>
 </head>
 
 <body>
