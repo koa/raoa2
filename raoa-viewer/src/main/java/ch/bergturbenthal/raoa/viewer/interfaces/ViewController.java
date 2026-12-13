@@ -57,10 +57,10 @@ public class ViewController {
     public ClientConfig clientProperties() {
         final List<LoginProvider> providers = new ArrayList<>();
         final String googleClientId = viewerProperties.getClientProperties().getGoogleClientId();
-        providers.add(new LoginProvider("google", "Google", "https://accounts.google.com", googleClientId));
+        providers.add(new LoginProvider("google", "Google", "google", "https://accounts.google.com", googleClientId));
         for (final ViewerProperties.AuthProvider provider : viewerProperties.getAuthProviders()) {
-            providers.add(new LoginProvider(providerId(provider.getIssuer()), titleOf(provider), provider.getIssuer(),
-                    provider.getAudience()));
+            providers.add(new LoginProvider(providerId(provider.getIssuer()), titleOf(provider), "oidc",
+                    provider.getIssuer(), provider.getAudience()));
         }
         return new ClientConfig(googleClientId, providers);
     }
@@ -87,6 +87,8 @@ public class ViewController {
     public static class LoginProvider {
         String id;
         String title;
+        /** how the client signs in: google (Google Identity Services) or oidc (redirect with the authorization code) */
+        String kind;
         String issuer;
         String clientId;
     }

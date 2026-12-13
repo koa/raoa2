@@ -14,6 +14,7 @@ class LoginProvidersConfigTest {
         assertEquals("g-id", config.getGoogleClientId());
         assertEquals(1, config.getLoginProviders().size());
         assertEquals("google", config.getLoginProviders().get(0).getId());
+        assertEquals("google", config.getLoginProviders().get(0).getKind());
     }
 
     @Test
@@ -34,6 +35,7 @@ class LoginProvidersConfigTest {
         assertEquals("login.example.org", providers.get(1).getTitle());
         assertEquals("pocket-client", providers.get(1).getClientId());
         assertEquals("Other", providers.get(2).getTitle());
+        assertEquals("oidc", providers.get(2).getKind());
         assertEquals("https://other.example.org/realm", providers.get(2).getIssuer());
     }
 }

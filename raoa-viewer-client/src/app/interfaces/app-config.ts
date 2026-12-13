@@ -1,6 +1,8 @@
 export interface LoginProvider {
   id: string;
   title: string;
+  /** google or oidc (the Rust client needs it) */
+  kind?: string;
   issuer: string;
   clientId: string;
 }
