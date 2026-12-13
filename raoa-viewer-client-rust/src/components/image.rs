@@ -6,7 +6,7 @@ use log::info;
 use std::{rc::Rc, sync::Arc};
 use tokio::sync::Mutex;
 use web_sys::HtmlElement;
-use yew::{html, platform::spawn_local, Component, Context, Html, NodeRef, Properties};
+use yew::{html, platform::spawn_local, Callback, Component, Context, Html, MouseEvent, NodeRef, Properties};
 use yew_nested_router::components::Link;
 
 #[derive(Properties, PartialEq, Clone, Debug)]
@@ -16,6 +16,11 @@ pub struct ImageProps {
     pub rendered: bool,
     #[prop_or_default]
     pub target: Option<AppRoute>,
+    /// `Some` in the selection mode: whether this entry is selected. A click toggles instead of opening the entry.
+    #[prop_or_default]
+    pub selected: Option<bool>,
+    #[prop_or_default]
+    pub on_toggle: Option<Callback<()>>,
 }
 
 pub struct Image {
@@ -76,9 +81,9 @@ impl Component for Image {
         }
     }
 
-    fn changed(&mut self, ctx: &Context<Self>, _old_props: &Self::Properties) -> bool {
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
         let props = ctx.props();
-        let mut modified = false;
+        let mut modified = props.selected != old_props.selected;
         if self.entry != props.entry {
             self.entry = props.entry.clone();
             self.blob_url = None;
@@ -106,13 +111,31 @@ impl Component for Image {
                 html!(<img {src}/>)
             }
         };
-        let content = match self.target.as_ref() {
+        let selection = ctx.props().selected;
+        let content = match self.target.as_ref().filter(|_| selection.is_none()) {
             None => content,
             Some(target) => html!(<Link<AppRoute> to={target.clone()}>{content}</Link<AppRoute>>),
         };
 
         let div_ref = self.div_ref.clone();
-        html!(<div class="image-entry" {style} ref={div_ref}>{content}</div>)
+        match selection {
+            None => html!(<div class="image-entry" {style} ref={div_ref}>{content}</div>),
+            Some(selected) => {
+                let on_toggle = ctx.props().on_toggle.clone();
+                let onclick = Callback::from(move |_: MouseEvent| {
+                    if let Some(on_toggle) = &on_toggle {
+                        on_toggle.emit(());
+                    }
+                });
+                let class = if selected { "image-entry selectable selected" } else { "image-entry selectable" };
+                html! {
+                    <div {class} {style} ref={div_ref} {onclick} role="checkbox" aria-checked={selected.to_string()}>
+                        {content}
+                        <span class="check" aria-hidden="true">{if selected { "✓" } else { "" }}</span>
+                    </div>
+                }
+            }
+        }
     }
 
     fn rendered(&mut self, ctx: &Context<Self>, _first_render: bool) {

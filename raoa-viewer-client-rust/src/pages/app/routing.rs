@@ -194,8 +194,8 @@ impl AppRoute {
         match self {
             AppRoute::Home | AppRoute::Albums { .. } => html! {<AlbumList/>},
             AppRoute::Album { id: album_id, view } => match view {
-                AlbumRoute::Grid { focus, filter, .. } => {
-                    html! {<SingleAlbum id={album_id} {focus} {filter} top={top} height={height} scroll_top={scroll_top}/>}
+                AlbumRoute::Grid { focus, filter, select } => {
+                    html! {<SingleAlbum id={album_id} {focus} {filter} {select} top={top} height={height} scroll_top={scroll_top}/>}
                 }
                 AlbumRoute::Entry {
                     id: entry_id,

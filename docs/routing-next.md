@@ -85,7 +85,7 @@ Filterparameter weiter, damit Vor und Zurück im selben Ausschnitt bleiben und �
 
 Grenze: Eine Auswahl von Tausenden Einträgen passt nicht in eine Adresse. Vorschlag: `select` nimmt höchstens 50
 Einträge auf. Grössere Auswahlen bleiben im `history.state` (überlebt Neuladen, aber keinen geteilten Link). Die
-Grenze ist noch offen.
+Grenze ist noch offen. Umgesetzt: bis 50 Einträge stehen in der Adresse, bei mehr bleibt nur `select=` (Modus an) und die Auswahl lebt in der Seite.
 
 ## 5. Verlauf und Anmeldung
 

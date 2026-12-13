@@ -331,3 +331,40 @@ body {
   align-items: center;
   gap: 0.4rem;
 }
+
+.select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.image-entry.selectable {
+  position: relative;
+  cursor: pointer;
+}
+
+.image-entry.selectable .check {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.3rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  color: white;
+  text-align: center;
+  line-height: 1.2rem;
+  font-weight: 700;
+}
+
+.image-entry.selectable.selected {
+  outline: 4px solid #0066cc;
+  outline-offset: -4px;
+}
+
+.image-entry.selectable.selected .check {
+  background: #0066cc;
+}

@@ -5,7 +5,7 @@ use crate::{
     filter::{facets, Facets},
     pages::{
         app::{
-            params::FilterParams,
+            params::{FilterParams, IdList},
             routing::{AlbumRoute, AppRoute},
         },
         single_album::layout::{Item, Layout, HEIGHT_SCALE},
@@ -15,7 +15,7 @@ use chrono::Locale;
 use gloo::events::EventListener;
 use log::error;
 use patternfly_yew::prelude::{Progress, Spinner};
-use std::{cmp::Ordering, ops::Range, rc::Rc};
+use std::{cmp::Ordering, collections::HashSet, ops::Range, rc::Rc};
 use std::time::Duration;
 use tokio_stream::StreamExt;
 use yew::{platform::time::sleep, Callback};
@@ -36,6 +36,9 @@ pub struct SingleAlbum {
     entries: EntryList,
     filter: FilterParams,
     facets: Rc<Facets>,
+    /// the selection mode and what is selected; the address carries it only while it is short
+    select_mode: bool,
+    selected: Rc<HashSet<String>>,
     layout: Layout,
     /// the items that are rendered, the rest is replaced by spacers
     range: Range<usize>,
@@ -69,6 +72,12 @@ pub enum SingleAlbumMessage {
     Recheck,
     /// no scrolling since the generation was counted: remember the position in the address
     ScrollSettled(u32),
+    /// the selection mode on or off
+    SelectMode(bool),
+    Toggle(String),
+    /// everything that the filter shows
+    SelectAll,
+    SelectNone,
 }
 #[derive(PartialEq, Properties)]
 pub struct SingleAlbumProps {
@@ -81,12 +90,17 @@ pub struct SingleAlbumProps {
     pub focus: Option<String>,
     #[prop_or_default]
     pub filter: FilterParams,
+    /// selection mode (`select` in the address)
+    #[prop_or_default]
+    pub select: Option<IdList>,
 }
 
 mod layout;
 
 /// Number of items to render as long as the list cannot be measured yet.
 const FALLBACK_ITEMS: usize = 40;
+/// More selected entries do not fit into an address (see docs/routing-next.md §4).
+const MAX_SELECT_IN_URL: usize = 50;
 
 impl SingleAlbum {
     /// Calculates the items to render from the position of the list on the screen.
@@ -183,6 +197,38 @@ impl SingleAlbum {
             });
         }
     }
+    /// Writes the selection mode into the address (`replace`). The ids are listed only up to `MAX_SELECT_IN_URL`;
+    /// a longer selection lives in the page only.
+    fn write_select(&self, ctx: &Context<Self>) {
+        let Some((router, _)) = ctx
+            .link()
+            .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
+        else {
+            return;
+        };
+        if let Some(AppRoute::Album {
+            id,
+            view: AlbumRoute::Grid { filter, focus, .. },
+        }) = router.active_target.clone()
+        {
+            let select = self.select_mode.then(|| {
+                let mut ids: Vec<String> = self.selected.iter().cloned().collect();
+                ids.sort();
+                if ids.len() > MAX_SELECT_IN_URL {
+                    ids.clear();
+                }
+                IdList(ids)
+            });
+            router.replace(AppRoute::Album {
+                id,
+                view: AlbumRoute::Grid {
+                    filter,
+                    select,
+                    focus,
+                },
+            });
+        }
+    }
     /// Applies the filter to everything the album has and lays out the result.
     fn refilter(&mut self) {
         self.facets = Rc::new(facets(&self.filter, &self.all_entries));
@@ -226,6 +272,14 @@ impl Component for SingleAlbum {
             entries: Rc::new(Box::new([])),
             filter: props.filter.clone(),
             facets: Default::default(),
+            select_mode: props.select.is_some(),
+            selected: Rc::new(
+                props
+                    .select
+                    .as_ref()
+                    .map(|ids| ids.0.iter().cloned().collect())
+                    .unwrap_or_default(),
+            ),
             layout: Layout::default(),
             range: 0..0,
             processing: Default::default(),
@@ -271,6 +325,31 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::Recheck => self.recheck(),
+            SingleAlbumMessage::SelectMode(on) => {
+                self.select_mode = on;
+                self.selected = Default::default();
+                self.write_select(ctx);
+                true
+            }
+            SingleAlbumMessage::Toggle(id) => {
+                let mut selected = (*self.selected).clone();
+                if !selected.remove(&id) {
+                    selected.insert(id);
+                }
+                self.selected = Rc::new(selected);
+                self.write_select(ctx);
+                true
+            }
+            SingleAlbumMessage::SelectAll => {
+                self.selected = Rc::new(self.entries.iter().map(|e| e.entry_id.to_string()).collect());
+                self.write_select(ctx);
+                true
+            }
+            SingleAlbumMessage::SelectNone => {
+                self.selected = Default::default();
+                self.write_select(ctx);
+                true
+            }
             SingleAlbumMessage::ScrollSettled(generation) => {
                 if generation == self.scroll_generation {
                     self.write_focus(ctx);
@@ -281,6 +360,18 @@ impl Component for SingleAlbum {
     }
 
     fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        let mode = ctx.props().select.is_some();
+        if mode != self.select_mode {
+            // the address was changed from outside (back button)
+            self.select_mode = mode;
+            self.selected = Rc::new(
+                ctx.props()
+                    .select
+                    .as_ref()
+                    .map(|ids| ids.0.iter().cloned().collect())
+                    .unwrap_or_default(),
+            );
+        }
         if ctx.props().filter != self.filter {
             self.filter = ctx.props().filter.clone();
             self.refilter();
@@ -316,6 +407,23 @@ impl Component for SingleAlbum {
     }
 
     fn view(&self, _ctx: &Context<Self>) -> Html {
+        let link = _ctx.link();
+        let select_bar = if self.select_mode {
+            html! {
+                <div class="select-bar">
+                    <span>{format!("{} ausgewählt", self.selected.len())}</span>
+                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectAll)}>{format!("Alle ({})", self.entries.len())}</button>
+                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectNone)}>{"Keine"}</button>
+                    <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))}>{"Fertig"}</button>
+                </div>
+            }
+        } else {
+            html! {
+                <div class="select-bar">
+                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))}>{"Auswählen"}</button>
+                </div>
+            }
+        };
         let indicator = match &self.processing {
             ProcessingState::None => html! {},
             ProcessingState::FetchingInfinite => html! {<Spinner/>},
@@ -338,12 +446,15 @@ impl Component for SingleAlbum {
                 let images: Rc<[AlbumEntry]> = self.entries[*start..*end].into();
                 let key = images[0].entry_id.to_string();
                 let height = *height;
-                html! {<li {key}><ImageRow {images} {height} filter={self.filter.clone()}/></li>}
+                let selected = self.select_mode.then(|| self.selected.clone());
+                let on_toggle = _ctx.link().callback(SingleAlbumMessage::Toggle);
+                html! {<li {key}><ImageRow {images} {height} filter={self.filter.clone()} {selected} {on_toggle}/></li>}
             }
         });
         html! {
             <div>
                 {indicator}
+                {select_bar}
                 <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
                     {before}
@@ -423,10 +534,21 @@ struct ImageRowProps {
     height: u32,
     /// the links to the single view carry the filter
     filter: FilterParams,
+    /// `Some` in the selection mode
+    selected: Option<Rc<HashSet<String>>>,
+    on_toggle: Callback<String>,
 }
 
 #[function_component]
-fn ImageRow(ImageRowProps { images, height, filter }: &ImageRowProps) -> Html {
+fn ImageRow(
+    ImageRowProps {
+        images,
+        height,
+        filter,
+        selected,
+        on_toggle,
+    }: &ImageRowProps,
+) -> Html {
     // a short row (end of a day) is narrower than the list, with the height of a full row
     let sum: f64 = images
         .iter()
@@ -441,7 +563,13 @@ fn ImageRow(ImageRowProps { images, height, filter }: &ImageRowProps) -> Html {
     html!(<div class="image-row" {style}>{
         for images.iter().cloned().map(|entry|{
             let target=AppRoute::entry(entry.album_id.to_string(), entry.entry_id.to_string(), filter.clone());
-            html!(<Image {entry} rendered=true {target}/>)
+            let is_selected = selected.as_ref().map(|set| set.contains(&*entry.entry_id));
+            let on_toggle = {
+                let on_toggle = on_toggle.clone();
+                let id = entry.entry_id.to_string();
+                Callback::from(move |_| on_toggle.emit(id.clone()))
+            };
+            html!(<Image {entry} rendered=true {target} selected={is_selected} on_toggle={Some(on_toggle)}/>)
         })
     }</div>)
 }
