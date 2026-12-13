@@ -162,4 +162,14 @@ class RefreshingCacheTest {
         cache.get().block();
         assertEquals(2, loads.get());
     }
+
+    @Test
+    void hasLoadedOnceStaysTrueAfterAnInvalidation() {
+        final RefreshingCache<String> cache = cache();
+        assertFalse(cache.hasLoadedOnce());
+        cache.get().block();
+        cache.invalidate();
+        assertFalse(cache.hasValue());
+        assertTrue(cache.hasLoadedOnce());
+    }
 }

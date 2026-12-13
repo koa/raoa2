@@ -27,6 +27,8 @@ public class RefreshingCache<T> {
 
     private T value;
     private boolean loaded;
+    /** true as soon as a load has worked once, also after {@link #invalidate()} */
+    private boolean everLoaded;
     private long loadedAt;
     /** nanoTime before which a failed load is not tried again in the background, null if the last load worked */
     private Long nextAttemptAt;
@@ -95,6 +97,11 @@ public class RefreshingCache<T> {
         return loaded;
     }
 
+    /** true as soon as a load has worked once: unlike {@link #hasValue()} it stays true after an invalidation */
+    public synchronized boolean hasLoadedOnce() {
+        return everLoaded;
+    }
+
     /** true if there is a value that is older than the maximum age (a reload is due or runs) */
     public synchronized boolean isStale() {
         return loaded && isOlderThanMaxAge();
@@ -135,6 +142,7 @@ public class RefreshingCache<T> {
     }
 
     private synchronized void stored(final T result, final long startGeneration) {
+        everLoaded = true;
         if (startGeneration == generation) {
             value = result;
             loaded = true;

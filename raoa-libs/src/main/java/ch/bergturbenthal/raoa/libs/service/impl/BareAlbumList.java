@@ -118,11 +118,14 @@ public class BareAlbumList implements AlbumList {
 
     @Override
     public boolean isReady() {
-        if (!repositories.hasValue()) {
+        // not hasValue(): that is false while the list is read again after resetCache(), and the pod would leave the
+        // load
+        // balancing at every new album
+        if (!repositories.hasLoadedOnce()) {
             // no request would start another try if the first one failed, but the readiness probe asks again and again
             repositories.refresh();
         }
-        return repositories.hasValue();
+        return repositories.hasLoadedOnce();
     }
 
     private static void listSubdirs(final Path dir, final Consumer<Path> fluxSink) throws IOException {

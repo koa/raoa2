@@ -61,6 +61,8 @@ class BareAlbumListTest {
                 .block(Duration.ofSeconds(30));
         assertTrue(found.containsAll(created), found.toString());
         assertTrue(albumList.isReady());
+        albumList.resetCache();
+        assertTrue(albumList.isReady(), "ready also while the list is read again");
 
         assertNotNull(albumList.getAlbum(created.get(0)).block(Duration.ofSeconds(30)));
         assertNull(albumList.getAlbum(UUID.randomUUID()).block(Duration.ofSeconds(30)));
