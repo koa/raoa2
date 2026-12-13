@@ -23,10 +23,6 @@ import org.springframework.data.elasticsearch.core.mapping.SimpleElasticsearchMa
 import org.springframework.data.elasticsearch.repository.config.EnableElasticsearchRepositories;
 import org.springframework.data.elasticsearch.repository.config.EnableReactiveElasticsearchRepositories;
 
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-import java.security.KeyManagementException;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,17 +35,6 @@ import java.util.stream.Stream;
 @ComponentScan(basePackageClasses = ElasticSearchDataViewService.class)
 @EnableConfigurationProperties({ ElasticsearchProperties.class })
 public class RaoaElasticConfiguration {
-
-    static {
-        try {
-            SSLContext sslContext = SSLContext.getInstance("TLS");
-            sslContext.init(null, new TrustManager[] { new DummyX509TrustManager() }, null);
-            SSLContext.setDefault(sslContext);
-        } catch (NoSuchAlgorithmException | KeyManagementException e) {
-            log.error("Cannot override TLS settings");
-            e.printStackTrace();
-        }
-    }
 
     @Bean
     public ElasticsearchCustomConversions elasticsearchCustomConversions() {

@@ -107,6 +107,9 @@
 - Das Helm-Chart setzt `spring.security.oauth2.resourceserver.jwt.audiences` auf die Google-Client-ID: nur Tokens für
   diese App werden akzeptiert (ohne das gilt jedes Google-ID-Token). Git-Push (`ReceivePack`) erlaubt weder Löschen
   von Refs noch Non-Fast-Forward.
+- Elasticsearch (ECK, selbstsigniertes Zertifikat) wird über den Init-Container `import-ca-certs` vertraut (Viewer,
+  Koordinator, Jobs): er legt ein `cacerts` mit der ES-CA in `/opt/java/openjdk/lib/security`. Ein JVM-weites
+  Trust-All gibt es nicht mehr; neue Pods mit ES-Zugriff brauchen denselben Init-Container.
 - Login im Profil `local` (`LocalJwtConfig`, per `@Import` eingebunden, da `@ComponentScan` das Root-Paket nicht
   scannt): RSA-Schlüsselpaar nach `${RAOA_DIR}/jwt-{public,private}.pem` erzeugen und ein RS256-JWT signieren mit
   `iss=https://accounts.google.com`, `sub=<raoa.superuser>`, `exp`, `name`, `email`, `email_verified=true` (fehlt
