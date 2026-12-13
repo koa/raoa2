@@ -108,23 +108,39 @@ Login oder Google an der Stelle, wo das Ziel stehen sollte. „Zurück“ führt
 
 ### Ablauf im neuen Client
 
+**Umgesetzt (Google):** Der Datenzugriff fragt nicht mehr selbst bei Google an. Braucht eine Abfrage eine Sitzung und
+es gibt keine gültige (gespeichertes Token fehlt oder ist abgelaufen), setzt `DataAccess` den Zustand
+`LoginState::Required` und wartet. Das Anmeldefenster (`components/login.rs`) liegt über der Seite, Adresse und
+Verlauf bleiben unverändert. Es zeigt pro Provider aus `/config` (`login::providers`) einen Anmeldeknopf; bei Google
+ist das der Knopf von Google Identity Services, der ein ID-Token liefert. Nach der Anmeldung speichert
+`update_token` das Token (`localStorage["jwt"]`) und setzt den Zustand zurück; die wartenden Abfragen laufen weiter.
+„Ohne Anmeldung weiter“ schliesst das Fenster, ohne es bei jeder Abfrage wieder zu öffnen (nur noch gespeicherte
+Daten); der Knopf „Anmelden“ in der Kopfzeile öffnet es wieder. Kommt die Seite aus dem Browser-Cache zurück
+(`pageshow`) oder meldet sich ein anderer Tab an (`storage`), wird das gespeicherte Token neu geprüft.
+
+**Vorbereitet (Weiterleitung, noch kein Provider):**
+
 ```
 Token ungültig oder fehlt
   → Seite bleibt, Adresse bleibt
   → Anmeldefenster mit den Providern aus /config über der Seite
   → Provider wählen: state (Nonce) + Ziel-URL in sessionStorage, Weiterleitung
-  → Provider schickt zurück auf  /next/auth/callback?code=…&state=…
+  → Provider schickt zurück auf  /auth/callback/<provider>?code=…&state=…
   → Code gegen Token tauschen (PKCE), Token speichern
   → history.replaceState auf die gemerkte Ziel-URL  → Seite lädt dort neu
 ```
 
+Die Route `AppRoute::Auth` (`/auth/callback/:provider`, Query `code`, `state`, `error`) und die Seite
+`pages/app/auth_callback.rs` gibt es schon; sie zeigt heute nur einen Hinweis. Ein Provider mit Weiterleitung
+braucht eine weitere `LoginMethod` und einen Knopf in `ProviderButton`.
+
 Das Ziel steht nicht in der Rückkehradresse, sondern wird über die `state`-Nonce in `sessionStorage` gefunden. So
 bleibt die Adresse am Provider kurz, und es lässt sich nichts über sie einschleusen. Die Rückkehradresse ist je
-Provider fest zu registrieren: `/next/auth/callback` heute, später `/auth/callback`. Beide eintragen, solange beide
-Clients leben (der alte Client nutzt `/login`).
+Provider fest zu registrieren: `/next/auth/callback/<provider>` heute, später `/auth/callback/<provider>`. Beide
+eintragen, solange beide Clients leben (der alte Client nutzt `/login`).
 
-Ein Token läuft im laufenden Betrieb ab: Das Fenster erscheint, sobald eine Abfrage mit 401 antwortet oder die
-Gültigkeit abläuft. Nicht gespeicherte Änderungen (Stichworte) liegen lokal und gehen dabei nicht verloren.
+Ein Token läuft im laufenden Betrieb ab: Das Fenster erscheint bei der nächsten Abfrage nach dem Ablauf. (Eine Antwort
+401 des Servers öffnet es noch nicht.) Nicht gespeicherte Änderungen (Stichworte) liegen lokal und gehen dabei nicht verloren.
 
 ## 6. Mehrere Login-Provider
 
@@ -257,7 +273,7 @@ Clients Zeichen für Zeichen, unbekannte Adressen, `parent()`.
 
 1. Yew und `patternfly-yew` auf die neuen Versionen, Fork als Abhängigkeit (**erledigt**).
 2. Routing aus §8 mit Tests, `parent()` (**erledigt**; Filter und Auswahl sind noch nicht an die Oberfläche gebunden).
-3. Anmeldefenster ohne Route und Rückkehr (zuerst mit Google, hinter der Provider-Schnittstelle).
+3. Anmeldefenster ohne Route (**erledigt** mit Google hinter der Provider-Schnittstelle, `/auth/callback/:provider` vorbereitet; Rückkehr per Weiterleitung fehlt, bis ein Provider sie braucht).
 4. `/next` im Viewer, Weiche, Service Worker, Trunk-Basis, Umschalter.
 5. Backend für mehrere Aussteller (§6) und ein zweiter Provider.
 6. Oberfläche und Funktionen gemäss `ui-funktionen.md` §6.

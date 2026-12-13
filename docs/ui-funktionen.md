@@ -180,18 +180,18 @@ Folgerung: Der Vertrag, den ein neuer Server mindestens erfüllen muss, besteht 
 Subscription. Die vier ungenutzten Operationen und die oben genannten Felder können zunächst entfallen oder bleiben
 nur aus Kompatibilitätsgründen. Ob andere Clients (Skripte, mobile Apps) sie nutzen, ist unbekannt.
 
-## 6. Stand des Rust-Clients (`raoa-viewer-client-rust`) [Code gelesen, nicht ausgeführt]
+## 6. Stand des Rust-Clients (`raoa-viewer-client-rust`) [Code gelesen; Raster und Anmeldung im Browser geprüft]
 
-Yew 0.21, `patternfly-yew` 0.6.3, `yew-nested-router` 0.7.2, rund 2 800 Zeilen. Routen: `/albums`,
-`/albums/:id`, `/albums/:id/:entry`. Die Spalte „Rust“ gilt nach Durchsicht der Quellen und gezielter Suche.
+Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). Routen: siehe `routing-next.md` §3
+(Albumliste, Raster, Einzelansicht sind Seiten, die übrigen Platzhalter). Die Spalte „Rust“ gilt nach Durchsicht der Quellen und gezielter Suche.
 
 | Funktion (Abschnitt oben) | Rust |
 |---|---|
-| Google-Login, Token-Prüfung (2.1) | teilweise: Login und Gültigkeitsprüfung, Ablauf im laufenden Betrieb und Rückkehr ungelöst |
+| Google-Login, Token-Prüfung (2.1) | ja: Anmeldefenster über der Seite (ohne Route), Ablauf des Tokens, „Ohne Anmeldung weiter“, Abmelden; weitere Provider vorbereitet |
 | Zugang beantragen, Anträge, Tokens, Rollen (2.1, 2.8) | fehlt (nur `UserPermissions` als Abfrage vorhanden) |
 | Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
 | Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | fehlt |
-| Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (Zeilen, Blöcke, Viewport-Prüfung) |
+| Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (nur die sichtbaren Reihen im DOM, flüssig mit 20 000 Fotos im Test) |
 | Filter (Typ, Tag, Datum, Reduktion), Auswahl, Stichworte ändern, Diashow, Zoom des Rasters (2.3) | fehlt |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige, kein Ändern) |
