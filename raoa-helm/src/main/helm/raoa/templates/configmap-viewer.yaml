@@ -12,8 +12,9 @@ data:
   security.oauth2.resource.jwk.key-set-uri: https://www.googleapis.com/oauth2/v3/certs
   spring.security.oauth2.resourceserver.jwt.jwk-set-uri: https://www.googleapis.com/oauth2/v3/certs
   {{- with .Values.security.authProviders }}
-  # a list does not fit into flat keys (no brackets in ConfigMap keys): as YAML file next to them
-  application.yaml: |
+  # a list does not fit into flat keys (no brackets in ConfigMap keys): as YAML file next to them. Spring Cloud
+  # Kubernetes reads a file only if its name is the application name (SPRING_APPLICATION_NAME) or a profile.
+  {{ include "raoa.fullname" $ }}-viewer.yaml: |
     raoa:
       viewer:
         auth-providers:
