@@ -77,7 +77,22 @@ public class MultiIssuerJwtDecoder implements JwtDecoder {
         if (decoder == null) {
             throw new BadJwtException("Unknown issuer " + issuer);
         }
-        return decoder.get().decode(token);
+        try {
+            return decoder.get().decode(token);
+        } catch (JwtException e) {
+            // the answer to the client only says "invalid token": say in the log which token (no secrets) was refused
+            log.warn("Token of {} refused ({}): {}", issuer, describeHeader(token), e.getMessage());
+            throw e;
+        }
+    }
+
+    private static String describeHeader(final String token) {
+        try {
+            final var header = JWTParser.parse(token).getHeader();
+            return "alg=" + header.getAlgorithm() + ", kid=" + header.toJSONObject().get("kid");
+        } catch (ParseException | RuntimeException e) {
+            return "header unreadable";
+        }
     }
 
     /** Creates the decoder on first use (the provider may be unreachable at the start) and keeps it once it works. */

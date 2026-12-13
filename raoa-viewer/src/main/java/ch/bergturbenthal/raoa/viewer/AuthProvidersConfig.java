@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
  */
 @Configuration
 @Profile("!local")
+@lombok.extern.slf4j.Slf4j
 public class AuthProvidersConfig {
     private static final String GOOGLE_ISSUER = "accounts.google.com";
     private static final String GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs";
@@ -38,6 +39,9 @@ public class AuthProvidersConfig {
                 throw new IllegalStateException("Identity provider configured twice: " + provider.getIssuer());
             }
             decoders.put(issuer, MultiIssuerJwtDecoder.lazy(() -> {
+                log.info("Set up the decoder for {}, keys from {}", provider.getIssuer(),
+                        provider.getJwkSetUri() == null || provider.getJwkSetUri().isBlank() ? "the discovery document"
+                                : provider.getJwkSetUri());
                 final NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder builder = provider.getJwkSetUri() == null
                         || provider.getJwkSetUri().isBlank() ? NimbusJwtDecoder.withIssuerLocation(provider.getIssuer())
                                 : NimbusJwtDecoder.withJwkSetUri(provider.getJwkSetUri());
