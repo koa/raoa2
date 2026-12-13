@@ -126,13 +126,7 @@ data:
                   - mountPath: /opt/java/openjdk/lib/security
                     name: security
                 resources:
-                  {{- $processorResources := deepCopy .Values.processorResources }}
-                  {{- if .Values.videoEncoder.deviceResource }}
-                  {{- $limits := default dict $processorResources.limits }}
-                  {{- $_ := set $limits .Values.videoEncoder.deviceResource 1 }}
-                  {{- $_ := set $processorResources "limits" $limits }}
-                  {{- end }}
-                  {{- toYaml $processorResources | nindent 18 }}
+                  {{- toYaml .Values.processorResources | nindent 18 }}
             initContainers:
             - name: import-ca-certs
               image: eclipse-temurin:17-jre
