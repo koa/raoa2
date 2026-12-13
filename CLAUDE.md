@@ -86,8 +86,10 @@
   Cargo.lock, muss bei jedem Hochziehen von `wasm-bindgen` mitgehen) und `/sandbox/.cargo/bin` im PATH vor `/usr/local/cargo/bin` setzen. Bauen mit
   `TERM=vt52 trunk build --release` (der `clear`-Hook braucht TERM). Für `cargo check`/`cargo test` allein vorher einmal
   `cd node && npm run build` (erzeugt `target/classes/resources/debug/swiper.js`, das die Bindings brauchen).
-  `yew-nested-router` kommt vorläufig als `[patch.crates-io]` von `../../yew-nested-router` (Fork mit
-  Query-Parametern, Yew 0.23); das muss ein Git-Verweis werden, sobald der Fork veröffentlicht ist.
+  `yew-nested-router` kommt vorläufig als `[patch.crates-io]` von `github.com/koa/yew-nested-router` (Fork mit
+  Query-Parametern, Yew 0.23, fester `rev`; auch `patternfly-yew` nutzt ihn dadurch). Cargo darf github.com in der
+  Sandbox nicht selbst erreichen, das `git`-Programm schon: `CARGO_NET_GIT_FETCH_WITH_CLI=true` setzen. Sobald der Fork
+  auf crates.io liegt, den Patch entfernen.
 - npm-Pakete mit Scope (`@patternfly/...`) scheitern in der Sandbox mit `ECONNRESET`: der Proxy lässt `registry.npmjs.org`
   nur für `node` durch und lehnt den kodierten Schrägstrich `@scope%2fname` ab, den npm benutzt. Abhilfe: ein kleiner
   Node-Weiterleiter auf `127.0.0.1`, der `%2f` zu `/` dekodiert und an `registry.npmjs.org` weiterreicht;

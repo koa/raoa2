@@ -353,7 +353,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2180,7 +2180,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2516,7 +2516,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3409,6 +3409,7 @@ dependencies = [
 [[package]]
 name = "yew-nested-router"
 version = "0.9.0"
+source = "git+https://github.com/koa/yew-nested-router.git?rev=a313d17d4c01b026f7f91211844b707a1e27cda2#a313d17d4c01b026f7f91211844b707a1e27cda2"
 dependencies = [
  "gloo-events 0.3.1",
  "gloo-utils 0.3.1",
@@ -3427,6 +3428,7 @@ dependencies = [
 [[package]]
 name = "yew-nested-router-macros"
 version = "0.8.0"
+source = "git+https://github.com/koa/yew-nested-router.git?rev=a313d17d4c01b026f7f91211844b707a1e27cda2#a313d17d4c01b026f7f91211844b707a1e27cda2"
 dependencies = [
  "convert_case 0.6.0",
  "darling",

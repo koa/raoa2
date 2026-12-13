@@ -55,5 +55,5 @@ convert_case = "0.12.0"
 debug = true
 
 [patch.crates-io]
-# Fork mit Query-Parametern (Commit "read and write query parameters in the router"), noch nicht veröffentlicht.
-yew-nested-router = { path = "../../yew-nested-router" }
+# Fork mit Query-Parametern, noch nicht veröffentlicht. Hält auch die Version von patternfly-yew auf demselben Router.
+yew-nested-router = { git = "https://github.com/koa/yew-nested-router.git", rev = "a313d17d4c01b026f7f91211844b707a1e27cda2" }
