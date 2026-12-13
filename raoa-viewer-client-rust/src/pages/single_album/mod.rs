@@ -4,30 +4,33 @@ use crate::{
     error::FrontendError,
     pages::{
         app::routing::AppRoute,
-        single_album::row_iterator::{BlockIteratorTrait, RowIteratorTrait},
+        single_album::layout::{Item, Layout, HEIGHT_SCALE},
     },
 };
-use chrono::{DateTime, Datelike, Local, Locale, NaiveDate};
-use itertools::Itertools;
+use chrono::Locale;
+use gloo::events::EventListener;
 use log::error;
 use patternfly_yew::prelude::{Progress, Spinner};
-use std::{cmp::Ordering, rc::Rc};
+use std::{cmp::Ordering, ops::Range, rc::Rc};
 use tokio_stream::StreamExt;
 use web_sys::{window, HtmlElement};
 use yew::{
-    function_component, html, html::Scope, platform::spawn_local, use_effect_with, use_node_ref,
-    use_state_eq, Component, Context, Html, NodeRef, Properties,
+    function_component, html, html::Scope, platform::spawn_local, Component, Context, Html,
+    NodeRef, Properties,
 };
 
 type EntryList = Rc<Box<[AlbumEntry]>>;
 
-#[derive(Debug)]
 pub struct SingleAlbum {
     id: Box<str>,
     entries: EntryList,
+    layout: Layout,
+    /// the items that are rendered, the rest is replaced by spacers
+    range: Range<usize>,
     processing: ProcessingState,
-    div_ref: NodeRef,
+    list_ref: NodeRef,
     scroll_top: i32,
+    _resize: Option<EventListener>,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -44,6 +47,8 @@ pub enum SingleAlbumMessage {
     EntryList(EntryList),
     UpdateProgress(f64),
     DataError(DataAccessError),
+    /// the window was resized or the list moved: check which items are visible
+    Recheck,
 }
 #[derive(PartialEq, Properties)]
 pub struct SingleAlbumProps {
@@ -53,34 +58,61 @@ pub struct SingleAlbumProps {
     pub scroll_top: i32,
 }
 
-mod row_iterator;
-mod sections {
-    use crate::pages::single_album::row_iterator::ImageBlock;
-    use yew::Html;
+mod layout;
 
-    pub struct Section {
-        header: Html,
-        blocks: Box<[ImageBlock]>,
+/// Number of items to render as long as the list cannot be measured yet.
+const FALLBACK_ITEMS: usize = 40;
+
+impl SingleAlbum {
+    /// Calculates the items to render from the position of the list on the screen.
+    /// Returns whether the range changed.
+    fn recheck(&mut self) -> bool {
+        let range = self.visible_range();
+        if range == self.range {
+            false
+        } else {
+            self.range = range;
+            true
+        }
+    }
+    fn visible_range(&self) -> Range<usize> {
+        let measured = self.list_ref.cast::<HtmlElement>().and_then(|list| {
+            let width = list.client_width() as f64;
+            let view_height = window()?.inner_height().ok()?.as_f64()?;
+            (width > 0.0).then(|| (width, list.get_bounding_client_rect().top(), view_height))
+        });
+        match measured {
+            Some((width, top, view_height)) => self.layout.visible(width, top, view_height),
+            None => 0..self.layout.items().len().min(FALLBACK_ITEMS),
+        }
     }
 }
+
 impl Component for SingleAlbum {
     type Message = SingleAlbumMessage;
     type Properties = SingleAlbumProps;
 
     fn create(ctx: &Context<Self>) -> Self {
         let props = ctx.props();
-        let div_ref = Default::default();
+        let link = ctx.link().clone();
+        let resize = window().map(|w| {
+            EventListener::new(&w, "resize", move |_| {
+                link.send_message(SingleAlbumMessage::Recheck)
+            })
+        });
         Self {
             id: props.id.clone().into_boxed_str(),
             entries: Rc::new(Box::new([])),
+            layout: Layout::default(),
+            range: 0..0,
             processing: Default::default(),
-            div_ref,
+            list_ref: Default::default(),
             scroll_top: props.scroll_top,
+            _resize: resize,
         }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
-        //info!("Msg: {msg:?}");
         match msg {
             SingleAlbumMessage::StartProgress => {
                 self.processing = ProcessingState::FetchingInfinite;
@@ -96,11 +128,12 @@ impl Component for SingleAlbum {
                 ProcessingState::Error(_) => false,
             },
             SingleAlbumMessage::EntryList(entries) => {
-                let equals = self.entries == entries;
-                if equals {
+                if self.entries == entries {
                     false
                 } else {
+                    self.layout = Layout::new(&entries);
                     self.entries = entries;
+                    self.recheck();
                     true
                 }
             }
@@ -112,21 +145,22 @@ impl Component for SingleAlbum {
                 self.processing = ProcessingState::Error(e);
                 true
             }
+            SingleAlbumMessage::Recheck => self.recheck(),
         }
     }
 
     fn changed(&mut self, ctx: &Context<Self>, _old_props: &Self::Properties) -> bool {
-        let props = ctx.props();
-        //info!("Updated scroll top: {}", props.scroll_top);
-        if self.scroll_top != props.scroll_top {
-            self.scroll_top = props.scroll_top;
-            true
+        let scroll_top = ctx.props().scroll_top;
+        if self.scroll_top != scroll_top {
+            self.scroll_top = scroll_top;
+            // only a change of the visible items needs a new rendering, not every scrolled pixel
+            self.recheck()
         } else {
             false
         }
     }
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
+    fn view(&self, _ctx: &Context<Self>) -> Html {
         let indicator = match &self.processing {
             ProcessingState::None => html! {},
             ProcessingState::FetchingInfinite => html! {<Spinner/>},
@@ -135,38 +169,30 @@ impl Component for SingleAlbum {
             }
             ProcessingState::Error(error) => error.render_error_message(),
         };
-        let div_ref = self.div_ref.clone();
-        let scroll_top = self.scroll_top;
+        let end = self.layout.items().len();
+        let range = self.range.start.min(end)..self.range.end.min(end);
+        let before = spacer("before", self.layout.extent(0..range.start));
+        let after = spacer("after", self.layout.extent(range.end..end));
+        let items = self.layout.items()[range].iter().map(|item| match item {
+            Item::Header(date) => html! {
+                <li key={format!("day-{date}")} class="day-header">
+                    {date.format_localized("%A, %-d %B, %C%y", Locale::de_CH).to_string()}
+                </li>
+            },
+            Item::Row { start, end, height } => {
+                let images: Rc<[AlbumEntry]> = self.entries[*start..*end].into();
+                let key = images[0].entry_id.to_string();
+                let height = *height;
+                html! {<li {key}><ImageRow {images} {height}/></li>}
+            }
+        });
         html! {
-            <div ref={div_ref}>
+            <div>
                 {indicator}
-                <ol class="image-blocks">
-                {
-                    for self.entries.iter().cloned().chunk_by( |album| {
-                        album.created.as_ref().map(|date| {
-                            let dt: DateTime<Local> = (*date.as_ref()).into();
-                            (dt.year(), dt.month(), dt.day())
-                        })
-                    })
-                    .into_iter().flat_map(|(key, entries)|
-                    {
-                        key
-                        .and_then(|(year,month,day)|NaiveDate::from_ymd_opt(year, month, day))
-                        .map(|date|{
-                            html!{
-                                                <li>{date.format_localized("%A, %-d %B, %C%y",Locale::de_CH).to_string()}</li>
-                                            }
-                         }).into_iter().chain(
-                        entries.calculate_rows(6.0).calculate_blocks(40.0).map(|row| {
-                        let entries=row;
-                        html!{
-                            <li>
-                                <ImageBlock {entries} {scroll_top}/>
-                            </li>
-                        }
-                    }))
-                 })
-                }
+                <ol class="image-blocks" ref={self.list_ref.clone()}>
+                    {before}
+                    {for items}
+                    {after}
                 </ol>
             </div>
         }
@@ -183,7 +209,28 @@ impl Component for SingleAlbum {
                 scope.send_message(SingleAlbumMessage::FinishProgress);
             });
         }
+        // Progress indicator and window size move the list: recheck, ends when the range is stable
+        if self.visible_range() != self.range {
+            ctx.link().send_message(SingleAlbumMessage::Recheck);
+        }
     }
+}
+
+/// Placeholder for the items that are not rendered, exactly as high as they would be.
+fn spacer(key: &'static str, (fraction, headers): (f64, u32)) -> Html {
+    if fraction <= 0.0 && headers == 0 {
+        return html! {};
+    }
+    let style = if fraction > 0.0 {
+        format!(
+            "aspect-ratio: {HEIGHT_SCALE}/{:.0}; padding-top: {}px;",
+            fraction * HEIGHT_SCALE,
+            headers as f64 * layout::HEADER_PX
+        )
+    } else {
+        format!("height: {}px;", headers as f64 * layout::HEADER_PX)
+    };
+    html! {<li {key} class="spacer" aria-hidden="true" {style}></li>}
 }
 
 async fn fetch_album_content(scope: &Scope<SingleAlbum>, id: &str) -> Result<(), FrontendError> {
@@ -196,7 +243,7 @@ async fn fetch_album_content(scope: &Scope<SingleAlbum>, id: &str) -> Result<(),
         match msg {
             DataFetchMessage::Data(mut data) => {
                 data.sort_by(|e1, e2| {
-                    let create_compare = Option::cmp(&e1.created, &e1.created);
+                    let create_compare = Option::cmp(&e1.created, &e2.created);
                     if create_compare != Ordering::Equal {
                         return create_compare;
                     }
@@ -216,88 +263,18 @@ async fn fetch_album_content(scope: &Scope<SingleAlbum>, id: &str) -> Result<(),
 }
 #[derive(Properties, PartialEq)]
 struct ImageRowProps {
-    entries: row_iterator::ImageRow,
-    scroll_top: i32,
+    images: Rc<[AlbumEntry]>,
+    /// in `1 / HEIGHT_SCALE` of the width
+    height: u32,
 }
 
 #[function_component]
-fn ImageRow(
-    ImageRowProps {
-        entries,
-        scroll_top,
-    }: &ImageRowProps,
-) -> Html {
-    let with_ratio: u32 = (entries.height() * 1000.0) as u32;
-    let style = format!("aspect-ratio: 1000/{with_ratio};");
-    let window = window().unwrap();
-    let height = window.inner_height().unwrap().as_f64().unwrap();
-    let div_ref = use_node_ref();
-
-    let rendered = use_state_eq(|| false);
-
-    {
-        let div_ref = div_ref.clone();
-        let rendered = rendered.clone();
-
-        use_effect_with((div_ref, *scroll_top), move |(div_ref, scroll_top)| {
-            let div = div_ref
-                .cast::<HtmlElement>()
-                .expect("div_ref not attached to div element");
-            let rect = div.get_bounding_client_rect();
-            let visible = rect.bottom() >= -height && rect.top() <= 2.0 * height;
-            //info!("Visible: {visible}");
-            rendered.set(visible);
-        });
-    }
-    let entries = if *rendered { Some(entries) } else { None };
-
-    html!(<div class="image-row" {style} ref={div_ref}>{
-        for entries.iter().flat_map(|row| row.images().iter()).cloned().map(|entry|{
+fn ImageRow(ImageRowProps { images, height }: &ImageRowProps) -> Html {
+    let style = format!("aspect-ratio: {HEIGHT_SCALE}/{height};");
+    html!(<div class="image-row" {style}>{
+        for images.iter().cloned().map(|entry|{
             let target=AppRoute::entry(entry.album_id.to_string(), entry.entry_id.to_string(), Default::default());
-            html!(<Image {entry} rendered={*rendered} {target}/>)
+            html!(<Image {entry} rendered=true {target}/>)
         })
     }</div>)
-}
-#[derive(Properties, PartialEq)]
-struct ImageBlockProps {
-    entries: row_iterator::ImageBlock,
-    scroll_top: i32,
-}
-#[function_component]
-fn ImageBlock(
-    ImageBlockProps {
-        entries,
-        scroll_top,
-    }: &ImageBlockProps,
-) -> Html {
-    let height = entries.rows().iter().map(|r| r.height()).sum::<f64>() * 1000.0;
-    let style = format!("aspect-ratio: 1000/{height};");
-
-    let window = window().unwrap();
-    let height = window.inner_height().unwrap().as_f64().unwrap();
-    let div_ref = use_node_ref();
-
-    let rendered = use_state_eq(|| false);
-
-    {
-        let div_ref = div_ref.clone();
-        let rendered = rendered.clone();
-
-        use_effect_with((div_ref, *scroll_top), move |(div_ref, scroll_top)| {
-            let div = div_ref
-                .cast::<HtmlElement>()
-                .expect("div_ref not attached to div element");
-            let rect = div.get_bounding_client_rect();
-            let visible = rect.bottom() >= -height && rect.top() <= 2.0 * height;
-            rendered.set(visible);
-        });
-    }
-    let entries = if *rendered { Some(entries) } else { None };
-
-    html!(<div class="image-block" {style} ref={div_ref}>
-           <ol class="image-rows">{
-        for entries.iter().flat_map(|b| b.rows().iter()).cloned().map(|entries|{
-            html!(<li><ImageRow {entries} {scroll_top}/></li>)
-        })
-    }</ol></div>)
 }

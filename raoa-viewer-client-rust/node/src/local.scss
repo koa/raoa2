@@ -148,3 +148,28 @@ div.overlay {
   }
 }
 
+
+ol.image-blocks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+}
+
+ol.image-blocks > li {
+  margin: 0;
+  padding: 0;
+}
+
+ol.image-blocks > li.day-header {
+  height: 40px;
+  line-height: 40px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+ol.image-blocks > li.spacer {
+  box-sizing: content-box;
+  width: 100%;
+}
