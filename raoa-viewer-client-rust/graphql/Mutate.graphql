@@ -1,0 +1,13 @@
+mutation Mutate($updates: [MutationData!]!) {
+    mutate(updates: $updates) {
+        errors {
+            albumId
+            albumEntryId
+            message
+        }
+        modifiedEntries {
+            id
+            keywords
+        }
+    }
+}

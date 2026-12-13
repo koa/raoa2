@@ -368,3 +368,10 @@ body {
 .image-entry.selectable.selected .check {
   background: #0066cc;
 }
+
+.tag-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}

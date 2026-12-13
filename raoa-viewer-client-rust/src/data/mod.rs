@@ -32,9 +32,9 @@ use crate::{
             fetch_blob,
             graphql::{
                 model::{
-                    album_content, all_album_versions, get_album_details,
+                    album_content, all_album_versions, get_album_details, mutate,
                     get_album_details::GetAlbumDetailsAlbumByIdLabels, AlbumContent,
-                    AllAlbumVersions, GetAlbumDetails,
+                    AllAlbumVersions, GetAlbumDetails, Mutate,
                 },
                 query, GraphqlAccessError,
             },
@@ -433,6 +433,68 @@ impl DataAccess {
         // the sign-in has stored the token before it ended the request
         self.stored_session().await
     }
+    /// Adds or removes a tag on entries of an album (online only, no queue of pending changes) and keeps the local
+    /// copy in step. Returns the entries with their new tags.
+    pub async fn change_keyword(
+        &self,
+        album_id: &str,
+        entries: Vec<AlbumEntry>,
+        keyword: &str,
+        add: bool,
+    ) -> Result<Vec<AlbumEntry>, DataAccessError> {
+        let token = self
+            .valid_token_str()
+            .await
+            .ok_or(DataAccessError::NotSignedIn)?;
+        let updates = entries
+            .iter()
+            .map(|entry| {
+                let album_id = album_id.to_string();
+                let album_entry_id = entry.entry_id.to_string();
+                let keyword = keyword.to_string();
+                if add {
+                    mutate::MutationData {
+                        add_keyword_mutation: Some(mutate::AddKeywordMutation {
+                            album_id,
+                            album_entry_id,
+                            keyword,
+                        }),
+                        remove_keyword_mutation: None,
+                    }
+                } else {
+                    mutate::MutationData {
+                        add_keyword_mutation: None,
+                        remove_keyword_mutation: Some(mutate::RemoveKeywordMutation {
+                            album_id,
+                            album_entry_id,
+                            keyword,
+                        }),
+                    }
+                }
+            })
+            .collect();
+        let response = query::<Mutate>(&token, mutate::Variables { updates })
+            .await
+            .map_err(DataAccessError::GraphqlMutate)?;
+        if let Some(error) = response.mutate.errors.first() {
+            return Err(DataAccessError::Refused(error.message.clone()));
+        }
+        let modified = response.mutate.modified_entries;
+        let changed: Vec<AlbumEntry> = entries
+            .into_iter()
+            .filter_map(|mut entry| {
+                let new = modified.iter().find(|m| m.id == *entry.entry_id)?;
+                entry.keywords = new.keywords.iter().map(|k| k.clone().into_boxed_str()).collect();
+                Some(entry)
+            })
+            .collect();
+        self.storage()
+            .await
+            .store_album_entries(changed.clone())
+            .await
+            .map_err(DataAccessError::StoreAlbum)?;
+        Ok(changed)
+    }
     pub fn fetch_album_content_interactive(
         self: Rc<Self>,
         id: &str,
@@ -627,6 +689,12 @@ pub enum DataAccessError {
     GraphqlGetAlbumDetails(GraphqlAccessError<GetAlbumDetails>),
     #[error("Error fetch album enries: {0}")]
     GraphqlAlbumContent(GraphqlAccessError<AlbumContent>),
+    #[error("Error changing tags: {0}")]
+    GraphqlMutate(GraphqlAccessError<Mutate>),
+    #[error("Not signed in")]
+    NotSignedIn,
+    #[error("Server refused the change: {0}")]
+    Refused(String),
 }
 
 impl DataAccessError {
@@ -651,6 +719,18 @@ impl DataAccessError {
             DataAccessError::GraphqlAlbumContent(error) => (
                 "Fehler beim Laden der Daten vom Server".into(),
                 error.to_string().into(),
+            ),
+            DataAccessError::GraphqlMutate(error) => (
+                "Fehler beim Ändern der Stichworte".into(),
+                error.to_string().into(),
+            ),
+            DataAccessError::NotSignedIn => (
+                "Nicht angemeldet".into(),
+                "Zum Ändern musst du angemeldet sein.".into(),
+            ),
+            DataAccessError::Refused(message) => (
+                "Der Server hat die Änderung abgelehnt".into(),
+                message.clone().into(),
             ),
             DataAccessError::StoreAlbum(error) => (
                 "Fehler beim Speichern der lokalen Daten".into(),

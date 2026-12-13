@@ -39,6 +39,10 @@ pub struct SingleAlbum {
     /// the selection mode and what is selected; the address carries it only while it is short
     select_mode: bool,
     selected: Rc<HashSet<String>>,
+    /// a change of tags is on its way to the server
+    busy: bool,
+    edit_error: Option<DataAccessError>,
+    tag_input: NodeRef,
     layout: Layout,
     /// the items that are rendered, the rest is replaced by spacers
     range: Range<usize>,
@@ -78,6 +82,9 @@ pub enum SingleAlbumMessage {
     /// everything that the filter shows
     SelectAll,
     SelectNone,
+    /// add (`true`) or remove a tag on all selected entries
+    ChangeTag(String, bool),
+    TagsChanged(Result<Vec<AlbumEntry>, DataAccessError>),
 }
 #[derive(PartialEq, Properties)]
 pub struct SingleAlbumProps {
@@ -280,6 +287,9 @@ impl Component for SingleAlbum {
                     .map(|ids| ids.0.iter().cloned().collect())
                     .unwrap_or_default(),
             ),
+            busy: false,
+            edit_error: None,
+            tag_input: Default::default(),
             layout: Layout::default(),
             range: 0..0,
             processing: Default::default(),
@@ -345,6 +355,53 @@ impl Component for SingleAlbum {
                 self.write_select(ctx);
                 true
             }
+            SingleAlbumMessage::ChangeTag(keyword, add) => {
+                let keyword = keyword.trim().to_string();
+                if keyword.is_empty() || self.busy || self.selected.is_empty() {
+                    return false;
+                }
+                let Some((access, _)) = ctx
+                    .link()
+                    .context::<Rc<DataAccess>>(Default::default())
+                else {
+                    return false;
+                };
+                let entries: Vec<AlbumEntry> = self
+                    .all_entries
+                    .iter()
+                    .filter(|e| self.selected.contains(&*e.entry_id))
+                    .cloned()
+                    .collect();
+                let album = self.id.to_string();
+                let scope = ctx.link().clone();
+                self.busy = true;
+                self.edit_error = None;
+                spawn_local(async move {
+                    let result = access.change_keyword(&album, entries, &keyword, add).await;
+                    scope.send_message(SingleAlbumMessage::TagsChanged(result));
+                });
+                true
+            }
+            SingleAlbumMessage::TagsChanged(result) => {
+                self.busy = false;
+                match result {
+                    Ok(changed) => {
+                        let mut all: Vec<AlbumEntry> = self.all_entries.to_vec();
+                        for entry in all.iter_mut() {
+                            if let Some(new) = changed.iter().find(|c| c.entry_id == entry.entry_id) {
+                                entry.keywords = new.keywords.clone();
+                            }
+                        }
+                        self.all_entries = Rc::new(all.into_boxed_slice());
+                        self.refilter();
+                        if let Some(input) = self.tag_input.cast::<web_sys::HtmlInputElement>() {
+                            input.set_value("");
+                        }
+                    }
+                    Err(error) => self.edit_error = Some(error),
+                }
+                true
+            }
             SingleAlbumMessage::SelectNone => {
                 self.selected = Default::default();
                 self.write_select(ctx);
@@ -408,6 +465,49 @@ impl Component for SingleAlbum {
 
     fn view(&self, _ctx: &Context<Self>) -> Html {
         let link = _ctx.link();
+        let tag_editor = if self.select_mode && !self.selected.is_empty() {
+            let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+            for entry in self.all_entries.iter().filter(|e| self.selected.contains(&*e.entry_id)) {
+                for keyword in entry.keywords.iter() {
+                    *counts.entry(keyword).or_default() += 1;
+                }
+            }
+            let total = self.selected.len();
+            let chips = counts.into_iter().map(|(keyword, count)| {
+                let name = keyword.to_string();
+                let onclick = link.callback(move |_| SingleAlbumMessage::ChangeTag(name.clone(), false));
+                html! {
+                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" {onclick} disabled={self.busy}
+                        title="Von allen ausgewählten entfernen">{format!("{keyword} ({count}/{total}) ×")}</button>
+                }
+            });
+            let input_ref = self.tag_input.clone();
+            let onsubmit = {
+                let input_ref = input_ref.clone();
+                link.batch_callback(move |e: web_sys::SubmitEvent| {
+                    e.prevent_default();
+                    input_ref
+                        .cast::<web_sys::HtmlInputElement>()
+                        .map(|input| SingleAlbumMessage::ChangeTag(input.value(), true))
+                })
+            };
+            let error = self.edit_error.as_ref().map(|e| e.render_error_message());
+            html! {
+                <div class="tag-editor">
+                    <form {onsubmit} class="filter-group">
+                        <input type="text" ref={input_ref} placeholder="Stichwort für alle ausgewählten" list="album-keywords" disabled={self.busy}/>
+                        <datalist id="album-keywords">
+                            {for self.facets.keywords.iter().map(|(k, _)| html!{<option value={k.clone()}/>})}
+                        </datalist>
+                        <button type="submit" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={self.busy}>{"Hinzufügen"}</button>
+                    </form>
+                    <div class="filter-group">{for chips}</div>
+                    {error}
+                </div>
+            }
+        } else {
+            html! {}
+        };
         let select_bar = if self.select_mode {
             html! {
                 <div class="select-bar">
@@ -455,6 +555,7 @@ impl Component for SingleAlbum {
             <div>
                 {indicator}
                 {select_bar}
+                {tag_editor}
                 <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
                     {before}
