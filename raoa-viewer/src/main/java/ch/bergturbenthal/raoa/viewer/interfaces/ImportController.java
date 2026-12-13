@@ -78,8 +78,15 @@ public class ImportController {
                     .map(detectedAlbum -> UploadedFile.builder().fileId(fileId).uploadedUser(user.getId())
                             .filename(filename).uploadTime(Instant.now()).suggestedAlbum(detectedAlbum).build())
                     .flatMap(uploadedFileRepository::save)
-                    .map(file -> new UploadResult(fileId, byteCount, file.getSuggestedAlbum())).map(body -> {
-                        final Instant startSaveInstant = startSave.get();
+                    .map(file -> new UploadResult(fileId, byteCount, file.getSuggestedAlbum()))
+                    .switchIfEmpty(Mono.fromSupplier(() -> {
+                        // no album for this file (yet): a normal answer without album, the client offers it again
+                        // later, so the copy on the server is not needed
+                        log.info("No album found for {}", filename);
+                        tempFile.delete();
+                        return new UploadResult(fileId, byteCount, null);
+                    })).map(body -> {
+                        final Instant startSaveInstant = startSave.get() != null ? startSave.get() : Instant.now();
                         final Duration prepareTime = Duration.between(startImport, startStore);
                         final Duration transferTime = Duration.between(startStore, startDetect);
                         final Duration detectTime = Duration.between(startDetect, startSaveInstant);
@@ -91,7 +98,10 @@ public class ImportController {
                                                 + createTiming(detectTime, "detect", "detect Album") + ", "
                                                 + createTiming(saveEntryTime, "save", "Save Result"))
                                 .body(body);
-                    }).doOnError(ex -> log.warn("Cannot import file {}", filename, ex));
+                    }).doOnError(ex -> {
+                        log.warn("Cannot import file {}", filename, ex);
+                        tempFile.delete();
+                    });
         } catch (IOException ex) {
             log.warn("Cannot create file " + tempFile, ex);
             tempFile.delete();
