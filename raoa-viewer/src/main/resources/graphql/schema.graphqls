@@ -24,6 +24,9 @@ type Mutation{
     requestAccess(comment: String): RequestAccessResult
     removeRequest(id: AuthenticationKey!): Boolean
     createUser(id: AuthenticationKey!): User
+    "Links the login of a pending request to an existing user (a second login, for example of another identity provider)"
+    assignRequestToUser(id: AuthenticationKey!, userId: ID!): AuthenticationChangeResult!
+    removeAuthentication(userId: ID!, id: AuthenticationKey!): AuthenticationChangeResult!
     removeUser(id: ID!): Boolean
     setCanManageUserFlag(userId: ID, enabled: Boolean): User
     setAlbumVisibility(userId: ID!, albumId: ID!, visible: Boolean!): User
@@ -289,6 +292,14 @@ type AlbumEntry {
 
 enum AuthenticationState {
     UNKNOWN, AUTHENTICATED, AUTHORIZATION_REQUESTED, AUTHORIZED
+}
+
+type AuthenticationChangeResult{
+    user: User
+    error: AuthenticationChangeError
+}
+enum AuthenticationChangeError{
+    NOT_ALLOWED, REQUEST_NOT_FOUND, USER_NOT_FOUND, ALREADY_ASSIGNED, NOT_ASSIGNED, LAST_AUTHENTICATION
 }
 
 type RequestAccessResult{

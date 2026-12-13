@@ -35,6 +35,12 @@ public class ViewController {
         return "redirect:/next/";
     }
 
+    /** Spring's resource handler refuses the empty path of /next/, so the index is named here. */
+    @GetMapping("/next/")
+    public String nextRoot() {
+        return "forward:/next/index.html";
+    }
+
     /** The UI for users who have not chosen one yet: the start script of the classic client reads it. */
     @GetMapping("/ui-default.js")
     public ResponseEntity<String> defaultUi() {

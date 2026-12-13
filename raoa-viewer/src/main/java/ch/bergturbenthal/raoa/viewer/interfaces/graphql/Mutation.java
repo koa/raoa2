@@ -18,6 +18,8 @@ import ch.bergturbenthal.raoa.libs.service.impl.XmpWrapper;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AddKeywordMutation;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AlbumEntryUpdate;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AlbumUpdate;
+import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AuthenticationChangeResult;
+import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AuthenticationChangeResult.AuthenticationChangeError;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.CommitData;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.CredentialUpgrade;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.GroupUpdate;
@@ -202,6 +204,85 @@ public class Mutation {
                          * SignalType.ON_NEXT, SignalType.ON_ERROR)
                          */ ).then(Mono.just(user)))
                         .map(u -> new UserReference(u.getId(), u.getUserData(), queryContext)));
+    }
+
+    /**
+     * Links the login of a pending access request (for example the one of a second identity provider) to an existing
+     * user, so that the user gets the same rights with both logins. The request is removed afterwards.
+     */
+    @MutationMapping
+    public Mono<AuthenticationChangeResult> assignRequestToUser(@Argument("id") final AuthenticationId authenticationId,
+            @Argument final UUID userId) {
+        return queryContextSupplier.createContext().flatMap(queryContext -> {
+            if (!queryContext.canUserManageUsers()) {
+                return Mono.just(AuthenticationChangeResult.failed(AuthenticationChangeError.NOT_ALLOWED));
+            }
+            return dataViewService.getPendingRequest(authenticationId).flatMap(request -> dataViewService
+                    .findUserForAuthentication(authenticationId).hasElements().flatMap(assigned -> {
+                        if (assigned) {
+                            return Mono.just(
+                                    AuthenticationChangeResult.failed(AuthenticationChangeError.ALREADY_ASSIGNED));
+                        }
+                        return userManager.loadUser(userId).flatMap(existing -> userManager
+                                .context(
+                                        userId,
+                                        user -> user
+                                                .toBuilder()
+                                                .authentications(
+                                                        withAuthentication(user.getAuthentications(), authenticationId))
+                                                .build(),
+                                        createCommitContext(queryContext, "assign login to user " + userId))
+                                .flatMap(user -> Flux
+                                        .merge(dataViewService.removePendingAccessRequest(authenticationId),
+                                                dataViewService.updateUserData())
+                                        .then(Mono.just(AuthenticationChangeResult.ok(
+                                                new UserReference(user.getId(), user.getUserData(), queryContext))))))
+                                .defaultIfEmpty(
+                                        AuthenticationChangeResult.failed(AuthenticationChangeError.USER_NOT_FOUND));
+                    })).defaultIfEmpty(AuthenticationChangeResult.failed(AuthenticationChangeError.REQUEST_NOT_FOUND));
+        }).defaultIfEmpty(AuthenticationChangeResult.failed(AuthenticationChangeError.NOT_ALLOWED));
+    }
+
+    /** Removes one login of a user, for example one that was linked by mistake. The last login cannot be removed. */
+    @MutationMapping
+    public Mono<AuthenticationChangeResult> removeAuthentication(@Argument final UUID userId,
+            @Argument("id") final AuthenticationId authenticationId) {
+        return queryContextSupplier.createContext().flatMap(queryContext -> {
+            if (!queryContext.canUserManageUsers()) {
+                return Mono.just(AuthenticationChangeResult.failed(AuthenticationChangeError.NOT_ALLOWED));
+            }
+            return userManager.loadUser(userId).flatMap(existing -> {
+                final Set<AuthenticationId> logins = existing.getAuthentications();
+                if (logins == null || !logins.contains(authenticationId)) {
+                    return Mono.just(AuthenticationChangeResult.failed(AuthenticationChangeError.NOT_ASSIGNED));
+                }
+                if (logins.size() <= 1) {
+                    return Mono.just(AuthenticationChangeResult.failed(AuthenticationChangeError.LAST_AUTHENTICATION));
+                }
+                return userManager
+                        .context(userId,
+                                user -> user.toBuilder()
+                                        .authentications(
+                                                withoutAuthentication(user.getAuthentications(), authenticationId))
+                                        .build(),
+                                createCommitContext(queryContext, "remove login of user " + userId))
+                        .flatMap(user -> dataViewService.updateUserData().then(Mono.just(AuthenticationChangeResult
+                                .ok(new UserReference(user.getId(), user.getUserData(), queryContext)))));
+            }).defaultIfEmpty(AuthenticationChangeResult.failed(AuthenticationChangeError.USER_NOT_FOUND));
+        }).defaultIfEmpty(AuthenticationChangeResult.failed(AuthenticationChangeError.NOT_ALLOWED));
+    }
+
+    static Set<AuthenticationId> withAuthentication(final Set<AuthenticationId> logins, final AuthenticationId added) {
+        final Set<AuthenticationId> result = new HashSet<>(logins == null ? Set.of() : logins);
+        result.add(added);
+        return result;
+    }
+
+    static Set<AuthenticationId> withoutAuthentication(final Set<AuthenticationId> logins,
+            final AuthenticationId removed) {
+        final Set<AuthenticationId> result = new HashSet<>(logins == null ? Set.of() : logins);
+        result.remove(removed);
+        return result;
     }
 
     @MutationMapping
