@@ -1,0 +1,3 @@
+mutation RemoveRequest($authority: String, $id: String) {
+    removeRequest(id: {authority: $authority, id: $id})
+}

@@ -433,6 +433,20 @@ impl DataAccess {
         // the sign-in has stored the token before it ended the request
         self.stored_session().await
     }
+    /// Any graphql query or mutation of the administration pages. Errors come back as text.
+    pub async fn graphql<Q>(&self, variables: Q::Variables) -> Result<Q::ResponseData, DataAccessError>
+    where
+        Q: graphql_client::GraphQLQuery,
+        Q::Variables: Clone,
+    {
+        let token = self
+            .valid_token_str()
+            .await
+            .ok_or(DataAccessError::NotSignedIn)?;
+        query::<Q>(&token, variables)
+            .await
+            .map_err(|e| DataAccessError::Server(e.to_string()))
+    }
     /// The tag changes of an album that wait for "Speichern".
     pub async fn pending_keywords(&self, album_id: &str) -> Result<Vec<PendingKeyword>, DataAccessError> {
         self.storage()
@@ -732,6 +746,8 @@ pub enum DataAccessError {
     GraphqlMutate(GraphqlAccessError<Mutate>),
     #[error("Not signed in")]
     NotSignedIn,
+    #[error("Error from the server: {0}")]
+    Server(String),
     #[error("Server refused the change: {0}")]
     Refused(String),
 }
@@ -762,6 +778,10 @@ impl DataAccessError {
             DataAccessError::GraphqlMutate(error) => (
                 "Fehler beim Ändern der Stichworte".into(),
                 error.to_string().into(),
+            ),
+            DataAccessError::Server(message) => (
+                "Fehler vom Server".into(),
+                message.clone().into(),
             ),
             DataAccessError::NotSignedIn => (
                 "Nicht angemeldet".into(),

@@ -1,0 +1,10 @@
+query AdminListUsers {
+    listUsers {
+        id
+        info {
+            name
+            email
+            picture
+        }
+    }
+}

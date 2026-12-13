@@ -4,7 +4,7 @@ use crate::{
         params::{FilterParams, IdList},
     },
     components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
-    pages::{album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
+    pages::{admin::requests::Requests, album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
 };
 use yew::{html, Html};
 use yew_nested_router::{prelude::Target as _, Target};
@@ -207,7 +207,10 @@ impl AppRoute {
                 AlbumRoute::Manage => not_yet("Album verwalten"),
             },
             AppRoute::Overview => not_yet("Übersicht"),
-            AppRoute::Admin { .. } => not_yet("Verwaltung"),
+            AppRoute::Admin { page } => match page {
+                AdminRoute::Requests => html! {<Requests/>},
+                _ => not_yet("Verwaltung"),
+            },
             AppRoute::Import => not_yet("Import"),
             AppRoute::Sync => not_yet("Sync"),
             AppRoute::Presentation => not_yet("Präsentation"),
