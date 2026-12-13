@@ -88,6 +88,13 @@
   `cd node && npm run build` (erzeugt `target/classes/resources/debug/swiper.js`, das die Bindings brauchen).
   `yew-nested-router` kommt vorläufig als `[patch.crates-io]` von `../../yew-nested-router` (Fork mit
   Query-Parametern, Yew 0.23); das muss ein Git-Verweis werden, sobald der Fork veröffentlicht ist.
+- npm-Pakete mit Scope (`@patternfly/...`) scheitern in der Sandbox mit `ECONNRESET`: der Proxy lässt `registry.npmjs.org`
+  nur für `node` durch und lehnt den kodierten Schrägstrich `@scope%2fname` ab, den npm benutzt. Abhilfe: ein kleiner
+  Node-Weiterleiter auf `127.0.0.1`, der `%2f` zu `/` dekodiert und an `registry.npmjs.org` weiterreicht;
+  dann `npm install … --registry http://127.0.0.1:<port> --replace-registry-host=never --ignore-scripts`
+  (sonst schreibt npm die Weiterleiter-Adresse in `package-lock.json`).
+- Der Rust-Client braucht das PatternFly-CSS in der Hauptversion von `patternfly-yew` (0.10: PatternFly 6, Klassen
+  `pf-v6-…`); sonst ist die Seite ungestylt und der Hauptbereich scrollt nicht. Beide Versionen zusammen heben.
 - Danach `mvn -DskipTests -Dskip.installnodenpm -Dskip.npm -Dexec.skip=true -pl raoa-viewer-client,raoa-viewer-client-rust install`,
   dann die übrigen Module mit `install` und `raoa-viewer` mit `compile`/`test`.
 

@@ -4,11 +4,11 @@
 @import "../node_modules/swiper/modules/zoom.scss";
 @import "./local.scss";
 
-.pf-v5-c-masthead .pf-v5-c-toolbar {
-  --pf-v5-c-toolbar--PaddingBottom: 0.2em;
-  --pf-v5-c-toolbar--PaddingTop: 0.2em;
+.pf-v6-c-masthead .pf-v6-c-toolbar {
+  --pf-v6-c-toolbar--PaddingBlockEnd: 0.2em;
+  --pf-v6-c-toolbar--PaddingBlockStart: 0.2em;
 }
 
-.pf-v5-c-masthead__content {
+.pf-v6-c-masthead__content {
   min-height: 0;
 }

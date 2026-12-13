@@ -7,13 +7,13 @@
   },
   "dependencies": {
     "@fortawesome/fontawesome-free": "^6.3.0",
-    "@patternfly/patternfly": "^5.0.4",
+    "@patternfly/patternfly": "^6.7.0",
     "swiper": "^11.1.5"
   },
   "devDependencies": {
-    "rollup": "^2.61.1",
     "@rollup/plugin-node-resolve": "^13.1.1",
     "@rollup/plugin-replace": "^3.0.0",
+    "rollup": "^2.61.1",
     "rollup-plugin-terser": "^7.0.2"
   }
 }
