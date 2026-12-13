@@ -416,3 +416,25 @@ body {
 .admin-empty {
   padding: 1rem;
 }
+
+.admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-list li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.check-list ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.check-row {
+  display: block;
+  padding: 0.35rem 0;
+}

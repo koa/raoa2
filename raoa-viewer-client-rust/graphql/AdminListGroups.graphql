@@ -1,0 +1,18 @@
+query AdminListGroups {
+    listGroups {
+        id
+        name
+        canAccess {
+            id
+        }
+        members {
+            user {
+                id
+            }
+        }
+        labels {
+            labelName
+            labelValue
+        }
+    }
+}

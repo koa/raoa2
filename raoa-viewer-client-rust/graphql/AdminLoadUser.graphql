@@ -1,0 +1,27 @@
+query AdminLoadUser($userId: ID!) {
+    userById(id: $userId) {
+        id
+        canManageUsers
+        isEditor
+        info {
+            name
+            email
+            picture
+        }
+        groups {
+            group {
+                id
+            }
+        }
+        canAccessDirect {
+            id
+        }
+    }
+    listGroups {
+        id
+        name
+    }
+    currentUser {
+        id
+    }
+}

@@ -1,0 +1,5 @@
+mutation AdminCreateGroup($name: String!) {
+    createGroup(name: $name) {
+        id
+    }
+}

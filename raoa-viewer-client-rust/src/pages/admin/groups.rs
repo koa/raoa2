@@ -1,0 +1,333 @@
+use crate::{
+    components::check_list::CheckList,
+    data::{
+        server_api::graphql::model::{
+            admin_create_group, admin_list_albums, admin_list_groups, admin_list_users, admin_load_group,
+            admin_update_credentials, admin_update_group, AdminCreateGroup, AdminListAlbums, AdminListGroups,
+            AdminListUsers, AdminLoadGroup, AdminUpdateCredentials, AdminUpdateGroup,
+        },
+        DataAccess, DataAccessError,
+    },
+    pages::app::routing::{AdminRoute, AppRoute},
+};
+use std::{collections::HashSet, rc::Rc};
+use web_sys::HtmlInputElement;
+use yew::{
+    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
+    InputEvent, Properties, SubmitEvent, TargetCast, use_node_ref,
+};
+use yew_nested_router::components::Link;
+
+/// The label that carries the id of a group at the Swiss Equestrian federation (FNCH).
+pub const FNCH_COMPETITOR_ID: &str = "fnch-competitor-id";
+
+/// The groups with a search field and a form to create one.
+#[function_component]
+pub fn GroupList() -> Html {
+    let access = use_context::<Rc<DataAccess>>();
+    let state = use_state(|| None::<Result<Vec<admin_list_groups::AdminListGroupsListGroups>, DataAccessError>>);
+    let search = use_state(String::new);
+    let reload = use_state(|| 0u32);
+    let message = use_state(|| None::<String>);
+    let name_input = use_node_ref();
+    {
+        let (access, state) = (access.clone(), state.clone());
+        use_effect_with((*reload, access.is_some()), move |_| {
+            if let Some(access) = access {
+                spawn_local(async move {
+                    let result = access
+                        .graphql::<AdminListGroups>(admin_list_groups::Variables {})
+                        .await
+                        .map(|d| {
+                            let mut groups = d.list_groups;
+                            groups.sort_by_key(|g| g.name.to_lowercase());
+                            groups
+                        });
+                    state.set(Some(result));
+                });
+            }
+        });
+    }
+    let oninput = {
+        let search = search.clone();
+        Callback::from(move |e: InputEvent| search.set(e.target_unchecked_into::<HtmlInputElement>().value().to_lowercase()))
+    };
+    let create = {
+        let (access, reload, message, name_input) = (access.clone(), reload.clone(), message.clone(), name_input.clone());
+        Callback::from(move |e: SubmitEvent| {
+            e.prevent_default();
+            let Some(input) = name_input.cast::<HtmlInputElement>() else { return };
+            let name = input.value().trim().to_string();
+            let Some(access) = access.clone() else { return };
+            if name.is_empty() {
+                return;
+            }
+            let (reload, message) = (reload.clone(), message.clone());
+            spawn_local(async move {
+                match access.graphql::<AdminCreateGroup>(admin_create_group::Variables { name }).await {
+                    Ok(_) => {
+                        input.set_value("");
+                        reload.set(*reload + 1);
+                    }
+                    Err(e) => message.set(Some(e.to_string())),
+                }
+            });
+        })
+    };
+    let groups = match &*state {
+        None => return html! {<p class="admin-empty">{"Lade Gruppen …"}</p>},
+        Some(Err(error)) => return error.render_error_message(),
+        Some(Ok(groups)) => groups,
+    };
+    let rows = groups.iter().filter(|g| search.is_empty() || g.name.to_lowercase().contains(search.as_str())).map(|group| {
+        let to = AppRoute::Admin { page: AdminRoute::Group { id: group.id.clone() } };
+        let fnch = group.labels.iter().find(|l| l.label_name == FNCH_COMPETITOR_ID).map(|l| l.label_value.clone());
+        html! {
+            <li key={group.id.clone()}>
+                <Link<AppRoute> {to}>
+                    <strong>{group.name.clone()}</strong><br/>
+                    {format!("{} Mitglieder, {} Alben", group.members.len(), group.can_access.len())}
+                    {fnch.map(|id| format!(", FNCH ID {id}"))}
+                </Link<AppRoute>>
+            </li>
+        }
+    });
+    html! {
+        <div class="admin-page">
+            <form class="filter-group" onsubmit={create}>
+                <input type="text" ref={name_input} placeholder="Neue Gruppe: Name" aria-label="Name der neuen Gruppe"/>
+                <button type="submit" class="pf-v6-c-button pf-m-primary pf-m-small">{"Gruppe erstellen"}</button>
+            </form>
+            {(*message).clone().map(|text| html!{<div class="admin-message" role="status">{text}</div>})}
+            <input type="search" placeholder="Gruppen suchen" {oninput} aria-label="Gruppen suchen"/>
+            <ul class="admin-list">{for rows}</ul>
+        </div>
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct GroupData {
+    id: String,
+    name: String,
+    fnch: String,
+    users: HashSet<String>,
+    albums: HashSet<String>,
+    all_users: Rc<Vec<(String, String)>>,
+    all_albums: Rc<Vec<(String, String)>>,
+}
+
+async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAccessError> {
+    let group = access
+        .graphql::<AdminLoadGroup>(admin_load_group::Variables { id: id.to_string() })
+        .await?
+        .group_by_id
+        .ok_or_else(|| DataAccessError::Server(format!("Gruppe {id} nicht gefunden")))?;
+    let users = access.graphql::<AdminListUsers>(admin_list_users::Variables {}).await?.list_users;
+    let albums = access.graphql::<AdminListAlbums>(admin_list_albums::Variables {}).await?.list_albums;
+    let mut all_users: Vec<(String, String)> = users
+        .into_iter()
+        .map(|u| {
+            let name = u.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| u.id.clone());
+            (u.id, name)
+        })
+        .collect();
+    all_users.sort_by_key(|u| u.1.to_lowercase());
+    let mut all_albums: Vec<(String, String)> = albums
+        .into_iter()
+        .filter(|a| a.album_time.is_some())
+        .map(|a| {
+            let name = a.name.clone().unwrap_or_else(|| a.id.clone());
+            (a.id, name)
+        })
+        .collect();
+    all_albums.sort_by_key(|a| a.1.to_lowercase());
+    Ok(GroupData {
+        fnch: group
+            .labels
+            .iter()
+            .find(|l| l.label_name == FNCH_COMPETITOR_ID)
+            .map(|l| l.label_value.clone())
+            .unwrap_or_default(),
+        users: group.members.iter().map(|m| m.user.id.clone()).collect(),
+        albums: group.can_access.iter().map(|a| a.id.clone()).collect(),
+        id: group.id,
+        name: group.name,
+        all_users: Rc::new(all_users),
+        all_albums: Rc::new(all_albums),
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Details,
+    Users,
+    Albums,
+}
+
+#[derive(Properties, PartialEq)]
+pub struct GroupEditProps {
+    pub id: String,
+}
+
+/// One group: name, FNCH id, members and albums; saved with one button.
+#[function_component]
+pub fn GroupEdit(props: &GroupEditProps) -> Html {
+    let access = use_context::<Rc<DataAccess>>();
+    let reload = use_state(|| 0u32);
+    let original = use_state(|| None::<Result<GroupData, DataAccessError>>);
+    let draft = use_state(|| None::<GroupData>);
+    let tab = use_state(|| Tab::Details);
+    let message = use_state(|| None::<String>);
+    {
+        let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
+        use_effect_with((*reload, props.id.clone(), access.is_some()), move |_| {
+            if let Some(access) = access {
+                spawn_local(async move {
+                    let result = load_group(&access, &id).await;
+                    draft.set(result.as_ref().ok().cloned());
+                    original.set(Some(result));
+                });
+            }
+        });
+    }
+    let (Some(access), Some(Ok(before)), Some(edit)) = (access, (*original).clone(), (*draft).clone()) else {
+        return match &*original {
+            Some(Err(error)) => error.render_error_message(),
+            _ => html! {<p class="admin-empty">{"Lade Gruppe …"}</p>},
+        };
+    };
+    let toggle = |select: fn(&mut GroupData) -> &mut HashSet<String>| {
+        let draft = draft.clone();
+        Callback::from(move |id: String| {
+            if let Some(mut data) = (*draft).clone() {
+                let set = select(&mut data);
+                if !set.remove(&id) {
+                    set.insert(id);
+                }
+                draft.set(Some(data));
+            }
+        })
+    };
+    let text = |apply: fn(&mut GroupData, String)| {
+        let draft = draft.clone();
+        Callback::from(move |e: InputEvent| {
+            let value = e.target_unchecked_into::<HtmlInputElement>().value();
+            if let Some(mut data) = (*draft).clone() {
+                apply(&mut data, value);
+                draft.set(Some(data));
+            }
+        })
+    };
+    let changed = edit.name != before.name
+        || edit.fnch != before.fnch
+        || edit.users != before.users
+        || edit.albums != before.albums;
+    let save = {
+        let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());
+        Callback::from(move |_| {
+            let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());
+            spawn_local(async move {
+                let result: Result<(), DataAccessError> = async {
+                    let memberships: Vec<_> = edit
+                        .users
+                        .symmetric_difference(&before.users)
+                        .map(|user| admin_update_credentials::SingleGroupMembershipUpdate {
+                            user_id: user.clone(),
+                            group_id: edit.id.clone(),
+                            from: None,
+                            until: None,
+                            is_member: edit.users.contains(user),
+                        })
+                        .collect();
+                    let visibility: Vec<_> = edit
+                        .albums
+                        .symmetric_difference(&before.albums)
+                        .map(|album| admin_update_credentials::SingleGroupVisibilityUpdate {
+                            group_id: edit.id.clone(),
+                            album_id: album.clone(),
+                            is_member: edit.albums.contains(album),
+                        })
+                        .collect();
+                    if !memberships.is_empty() || !visibility.is_empty() {
+                        access
+                            .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
+                                update: admin_update_credentials::CredentialUpgrade {
+                                    user_updates: Vec::new(),
+                                    group_updates: visibility,
+                                    group_membership_updates: memberships,
+                                },
+                            })
+                            .await?;
+                    }
+                    if edit.name != before.name || edit.fnch != before.fnch {
+                        let fnch = edit.fnch.trim().to_string();
+                        let (new_labels, remove_labels) = if fnch.is_empty() {
+                            (Vec::new(), vec![FNCH_COMPETITOR_ID.to_string()])
+                        } else {
+                            (
+                                vec![admin_update_group::LabelInput {
+                                    label_name: FNCH_COMPETITOR_ID.to_string(),
+                                    label_value: fnch,
+                                }],
+                                Vec::new(),
+                            )
+                        };
+                        access
+                            .graphql::<AdminUpdateGroup>(admin_update_group::Variables {
+                                id: edit.id.clone(),
+                                update: admin_update_group::GroupUpdate {
+                                    new_name: Some(edit.name.clone()),
+                                    new_labels,
+                                    remove_labels,
+                                },
+                            })
+                            .await?;
+                    }
+                    Ok(())
+                }
+                .await;
+                match result {
+                    Ok(()) => {
+                        message.set(Some("Gespeichert".into()));
+                        reload.set(*reload + 1);
+                    }
+                    Err(e) => message.set(Some(e.to_string())),
+                }
+            });
+        })
+    };
+    let discard = {
+        let (draft, before) = (draft.clone(), before.clone());
+        Callback::from(move |_| draft.set(Some(before.clone())))
+    };
+    let tab_button = |label: &str, value: Tab| {
+        let tab = tab.clone();
+        let class = if *tab == value { "pf-v6-c-button pf-m-primary pf-m-small" } else { "pf-v6-c-button pf-m-secondary pf-m-small" };
+        html! {<button type="button" {class} onclick={Callback::from(move |_| tab.set(value))}>{label.to_string()}</button>}
+    };
+    let body = match *tab {
+        Tab::Details => html! {
+            <div class="admin-card">
+                <label>{"Name "}<input type="text" value={edit.name.clone()} oninput={text(|d, v| d.name = v)}/></label>
+                <label>{"FNCH Teilnehmer-ID "}<input type="text" value={edit.fnch.clone()} oninput={text(|d, v| d.fnch = v)}/></label>
+            </div>
+        },
+        Tab::Users => html! {<CheckList items={edit.all_users.clone()} selected={Rc::new(edit.users.clone())} on_toggle={toggle(|d| &mut d.users)}/>},
+        Tab::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+    };
+    html! {
+        <div class="admin-page">
+            <div class="filter-group">
+                {tab_button("Details", Tab::Details)}
+                {tab_button(&format!("Nutzer ({})", edit.users.len()), Tab::Users)}
+                {tab_button(&format!("Alben ({})", edit.albums.len()), Tab::Albums)}
+            </div>
+            {body}
+            {(*message).clone().map(|text| html!{<div class="admin-message" role="status">{text}</div>})}
+            <div class="filter-group">
+                <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={!changed} onclick={save}>{"Speichern"}</button>
+                <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" disabled={!changed} onclick={discard}>{"Verwerfen"}</button>
+            </div>
+        </div>
+    }
+}

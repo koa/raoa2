@@ -1,0 +1,11 @@
+query OverviewCurrentUser {
+    currentUser {
+        id
+        canManageUsers
+        info {
+            name
+            email
+            picture
+        }
+    }
+}

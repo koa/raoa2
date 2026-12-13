@@ -1,0 +1,3 @@
+mutation AdminRemoveUser($id: ID!) {
+    removeUser(id: $id)
+}

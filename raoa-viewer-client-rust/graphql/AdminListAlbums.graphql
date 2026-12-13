@@ -1,0 +1,7 @@
+query AdminListAlbums {
+    listAlbums {
+        id
+        name
+        albumTime
+    }
+}

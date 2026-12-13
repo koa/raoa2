@@ -1,0 +1,18 @@
+query AdminLoadGroup($id: ID!) {
+    groupById(id: $id) {
+        id
+        name
+        members {
+            user {
+                id
+            }
+        }
+        canAccess {
+            id
+        }
+        labels {
+            labelName
+            labelValue
+        }
+    }
+}
