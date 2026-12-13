@@ -102,6 +102,12 @@ div.overlay {
   bottom: 0;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
+  /* the overlay lies over the photo: touches and the zoom must reach the swiper below, only the buttons take them */
+  pointer-events: none;
+
+  & button {
+    pointer-events: auto;
+  }
 
   & > .left {
     grid-column: 1;

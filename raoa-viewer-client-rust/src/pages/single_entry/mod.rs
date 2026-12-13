@@ -98,7 +98,7 @@ impl Component for SingleEntry {
                 false
             }
             SingleEntryMessage::OnSlideChange(_) => {
-                // css-mode never sends the transition end events, only slidechange
+                // after the transition: the slides get their new neighbours and the middle one is shown again
                 if let Some(swiper) = &self.swiper {
                     let replacement = match swiper.active_index() {
                         0 => Some(self.prev_entry.as_ref()),
@@ -219,7 +219,7 @@ impl Component for SingleEntry {
             .unwrap_or_default();
         html! {
             <div class="image" ref={video_root_ref}>
-                <swiper-container ref={image_slider_ref} init="true" css-mode="true">
+                <swiper-container ref={image_slider_ref} init="true">
                     <swiper-slide>{render_entry(&self.prev_entry)}</swiper-slide>
                     <swiper-slide>
                         <div class="swiper-zoom-container">
@@ -263,7 +263,7 @@ impl Component for SingleEntry {
                 }));
 
                 node.add_event_listener_with_callback(
-                    "swiperslidechange",
+                    "swiperslidechangetransitionend",
                     listener.as_ref().unchecked_ref(),
                 )
                 .unwrap();

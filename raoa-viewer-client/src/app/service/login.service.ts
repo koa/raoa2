@@ -119,7 +119,8 @@ export class LoginService {
             // such applications.
             // dummyClientSecret: 'secret',
 
-            responseType: 'token id_token code',
+            // Google gets the hybrid flow as always; other providers (OIDC standard) only know the code flow with PKCE
+            responseType: google ? 'token id_token code' : 'code',
 
             // set the scope for the permissions the client should request
             // The first four are defined by OIDC.
