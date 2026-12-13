@@ -10,7 +10,10 @@
         error: RPC failed; curl 92 HTTP/2 stream 7 was not closed cleanly: INTERNAL_ERROR (err 2)
         fatal: early EOF
         fatal: fetch-pack: invalid index-pack output
-- **[OFFEN – Messung in Produktion nötig; Coordinator-Scheduler-Blockade behoben (70e6c58), Wirkung ungeprüft; vermutlich dieselbe Ursache wie der git-Abbruch oben, ebenfalls behoben und ungeprüft]** - Beim Importieren von neuen Fotos startet die Applikation zäh und bricht immer wieder ab, bis einige viewer gestartet sind. Dann läuft es gut.
+- **[TEILWEISE: Ursachen gefunden und behoben, Wirkung in Produktion ungeprüft]** - Beim Importieren von neuen Fotos startet die Applikation zäh und bricht immer wieder ab, bis einige viewer gestartet sind. Dann läuft es gut.
+  - Gefunden: (1) Der Autoadd-Index (Foto zu Album) wurde wie die Albumliste alle 5 Minuten blockierend neu gelesen, pro Pod. Wer in dem Fenster hochlud, wartete auf den Scan. (2) Ein Foto ohne passendes Album bekam HTTP 200 mit leerem Body, der Client warf einen TypeError und der ganze Import brach ab. (3) Nichts macht den Autoadd-Index nach einer Änderung ungültig, jeder der 3 bis 5 Pods sieht sie erst nach bis zu 5 Minuten. Das erklärt auch, warum das Setzen von autoadd unzuverlässig wirkt, und mein Cache-Umbau (alte Liste weiter liefern) hätte das für den Index verschlimmert.
+  - Geändert: Ein Foto ohne Album liest den Index einmal neu (frühestens 15 s nach dem letzten Lesen, mit frischem Master-Branch). Der Server antwortet mit einem Ergebnis ohne Album, der Client zeigt „Dateien ohne Album“ an und lädt die übrigen weiter. Coordinator-Scheduler-Blockade ist behoben (70e6c58).
+  - Offen: Der Autoadd-Index bleibt pro Pod bis zu 5 Minuten alt, wenn kein Foto ohne Album nachfragt (siehe `docs/ereignisse-zwischen-pods.md`, Punkt 2: Messaging würde das lösen). Das Hochskalieren bei einem einzelnen, ausgelasteten Pod (HPA 20 % von 250 m CPU) ist nicht angefasst.
 # Frontend-Probleme
 - **[ERLEDIGT 0073f45, im Browser getestet]** - Wenn der raoa-server nicht erreichbar ist, wird nur der google-login button angezeigt, aber er funktioniert nicht.
 - **[ERLEDIGT, im Browser getestet]** - Beim Anlegen von neuen alben für den Import wird das autoadd-date normalerweise nicht übernommen. Man muss später nochmals editieren

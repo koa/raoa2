@@ -43,6 +43,11 @@ Cache, Import).
 - **Folge**: Ein Upload, der auf einen anderen Pod als die Änderung trifft, findet kein Album (HTTP 200 mit leerem
   Body, Fehler im Client). Das ist die Ursache für „autoadd setzen läuft unzuverlässig“. Bei 3 bis 5 Pods entscheidet
   der Zufall.
+- **Gemildert** [Code]: Findet ein Foto kein Album und ist der Index älter als 15 s, liest der Pod ihn einmal neu
+  (`BareAlbumList.albumOf`, wartet höchstens 30 s) und verwirft dafür den 20-s-Cache des Master-Branches aller Alben
+  (`GitAccess.forgetCachedState`, ohne das sähe er die Änderung erst nach bis zu 20 s, siehe 3). Fotos ohne Album
+  lösen so höchstens alle 15 s einen Scan aus. Der Server antwortet für solche Dateien mit einem Ergebnis ohne Album
+  und der Client zeigt sie als „Dateien ohne Album“ an.
 - **Mit Messaging**: Ereignis `autoadd-changed {albumId}`. Jeder Viewer liest nur dieses Album neu und führt es in den
   Index nach.
 

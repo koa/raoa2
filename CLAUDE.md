@@ -47,6 +47,8 @@
   Albums that another process created (the viewer, seen by the coordinator) are found within seconds: at most every 5 s
   a request compares the directory names with the last scan (cheap, no repository is opened) and reads only the new
   directories. A repository whose metadata cannot be read is skipped (warning) until the next full scan.
+- An upload without a matching album reads the autoadd index again (at most every 15 s, `BareAlbumList.albumOf`) and
+  `ImportController` answers it with an `UploadResult` without album (no empty 200); the import page lists such files.
 - `docs/ereignisse-zwischen-pods.md` lists every event that one pod has to tell another and that is passed on only by
   polling or cache expiry today (new album, autoadd, new album version, commit jobs, users); keep it in step when such a
   cache or poll is added or changed, it is the requirement list for a later messaging solution.
@@ -88,7 +90,8 @@
   von github.com laden: `cargo install wasm-bindgen-cli --version 0.2.130 --locked --root /sandbox/.cargo` (Version aus
   Cargo.lock, muss bei jedem Hochziehen von `wasm-bindgen` mitgehen) und `/sandbox/.cargo/bin` im PATH vor `/usr/local/cargo/bin` setzen. Bauen mit
   `TERM=vt52 trunk build --release` (der `clear`-Hook braucht TERM). Für `cargo check`/`cargo test` allein vorher einmal
-  `cd node && npm run build` (erzeugt `target/classes/resources/debug/swiper.js`, das die Bindings brauchen).
+  `cd node && npm run build` (erzeugt `target/classes/resources/debug/swiper.js`, das die Bindings brauchen). Trunk schreibt nach
+  `target/classes/resources/next/` (der Viewer liefert den neuen Client unter `/next/`, der alte liegt in `resources/`).
   `yew-nested-router` kommt vorläufig als `[patch.crates-io]` von `github.com/koa/yew-nested-router` (Fork mit
   Query-Parametern, Yew 0.23, fester `rev`; auch `patternfly-yew` nutzt ihn dadurch). Cargo darf github.com in der
   Sandbox nicht selbst erreichen, das `git`-Programm schon: `CARGO_NET_GIT_FETCH_WITH_CLI=true` setzen. Sobald der Fork

@@ -183,40 +183,37 @@ Anmeldung für einen Provider ohne `email` oder ohne `name` im Token auskommen m
 
 **Wert:** `localStorage["raoa.ui"]` mit `classic` oder `next`. Gilt pro Browser, nicht pro Konto.
 
-**Weiche:** Beide Einstiegsseiten (`index.html` alt, `index-yew.html` neu) enthalten vor allem anderen ein kleines
-Skript:
+**Stand: umgesetzt.** Beide Einstiegsseiten (`raoa-viewer-client/src/index.html`, `raoa-viewer-client-rust/index-yew.html`)
+enthalten vor allem anderen dasselbe kleine Skript (`PAGE` = `classic` oder `next`):
 
-```
-alt:  wenn raoa.ui == "next"      → location.replace("/next" + pfad + query + hash)
-neu:  wenn raoa.ui == "classic"   → location.replace(pfadOhnePrefix + query + hash)
-```
+- Gewählt wird nach `?ui=classic|next` (wird gespeichert und aus der Adresse entfernt), sonst nach dem gespeicherten
+  `raoa.ui`, sonst nach dem Standard des Servers (`window.raoaDefaultUi`).
+- Der alte Client leitet nach `/next/…` weiter, wenn die Seite im neuen Client existiert (`toNext`: Alben, Album,
+  Eintrag). Alles andere (Verwaltung, Sync, Import, …) bleibt klassisch, auch bei gespeichertem `next`.
+- Der neue Client kennt alle Seiten und leitet über `toClassic` zurück (`/albums/:id/entry/:e` zu
+  `/album/:id/media/:e`, `/overview` zu `/welcome`, …). Die Query bleibt dabei erhalten (§2).
+- `window.raoaUi.switchTo('classic'|'next')` setzt den Wert und lädt die gleiche Seite im anderen Client. Bedienung:
+  Menüeintrag „Neue Oberfläche ausprobieren“ im alten Client, Verweis „Klassische Oberfläche“ in der Kopfzeile des
+  neuen (`AppRoute::classic_url()`, mit den Filterparametern).
 
-Die Query bleibt gleich (§2). Die Pfade bildet eine kleine Tabelle `toClassic`/`toNext` ab, Spalte „Alt“ in §3
-(`/albums/:id/entry/:e` zu `/album/:id/media/:e`, `/overview` zu `/welcome`, …). Die Tabelle liegt im neuen Client.
-
-**Bedienung:** Ein Eintrag „Oberfläche: klassisch / neu“ in der Übersicht beider Clients setzt den Wert und lädt die
-gleiche Seite im anderen Client. Zum Ausprobieren ohne Menü reicht `?ui=classic` oder `?ui=next` an einer Adresse
-(wird gelesen, gespeichert und entfernt).
-
-**Standard ohne Wahl:** Der Viewer hat schon einen Schalter, `viewerProperties.isNewUi()` in `ViewController`. Heute
-wählt er serverweit zwischen `index.html` und `index-yew.html`. Neu bestimmt er nur noch den Standard für Anwender
-ohne gespeicherten Wert (der Controller schreibt ihn als `<meta name="default-ui">` in die Weiche). Zum Abschalten des
-alten Clients wird der Standard `next` und später der alte Client entfernt.
+**Standard ohne Wahl:** `viewer.new-ui` (`ViewerProperties.isNewUi()`, Standard `false`) bestimmt nur noch den Standard
+für Anwender ohne gespeicherten Wert. Der Viewer liefert ihn als `/ui-default.js` (`window.raoaDefaultUi`, no-cache).
+Zum Abschalten des alten Clients wird der Standard `next` und später der alte Client entfernt.
 
 **Viewer:**
 
-- `ViewController.index()` liefert `index-yew.html` auch für `/next/**` (heute fehlt `/albums` in der Pfadliste, ein
-  Neuladen dort läuft ins Leere). Spring-Muster: `/next/**` als Weiterleitung auf die Datei, Ressourcen
-  (`.wasm`, `.js`) davon ausgenommen.
-- Trunk: `public_url = "/next/"` statt `"/"`.
+- `ViewController.index()` liefert immer die klassische `index.html` (jetzt auch `/process-pending-requests` und
+  `/presentation`); `/next` leitet auf `/next/`.
+- `NextClientConfig` / `NextClientResolver` liefern `classpath:/resources/next/` unter `/next/**`: Dateien wie sie
+  sind, jede andere Adresse ohne Dateiendung als `index.html` (Neuladen von `/next/albums/…` geht), fehlende Dateien
+  (`.wasm`, `.js`) bleiben 404.
+- Trunk: `public_url = "/next/"`, `dist = target/classes/resources/next`; das Umbenennen auf `index-yew.html` im
+  `pom.xml` entfällt.
 
-**Service Worker und Manifest:** Beide Clients registrieren heute einen Worker mit Geltungsbereich `/`
-(Angular `ngsw`, Rust `sw-yew.js`). Ein Ursprung kann pro Bereich nur einen haben. Der neue Worker liegt unter
-`/next/` (Datei `/next/sw.js`, Bereich `/next/`) und das Manifest bekommt `start_url` und `scope` `/next/`. Der
-Browser ordnet jede Seite dem Worker mit dem längsten passenden Bereich zu: `/next/…` bekommt den neuen, alles andere
-den alten. Zu prüfen: Der Angular-Worker darf Navigationen nach `/next/…` nicht auf seine `index.html` umleiten
-(Seiten unter `/next/` gehören dem neuen Worker, aber die erste Navigation läuft über den Worker, der den Bereich
-`/` hat, falls noch keiner unter `/next/` registriert ist).
+**Service Worker und Manifest:** Der Rust-Worker ist unter `/next/sw-yew.js` mit Bereich `/next/` registriert,
+das Manifest hat `start_url`, `id` und `scope` `/next/`. Der Angular-Worker (Bereich `/`) leitet Navigationen nach
+`/next/…` nicht mehr auf seine `index.html` um (`navigationUrls` in `ngsw-config.json` schliesst `/next` aus). Trifft
+eine Navigation trotzdem auf ihn, lädt die Weiche einmal mit `ngsw-bypass=true` neu.
 
 **Daten im Browser:** Beide Clients nutzen IndexedDB und die Cache API auf demselben Ursprung. Die Namen der
 Datenbanken und Caches müssen verschieden sein, sonst überschreiben sie sich. Ich habe die Namen nicht verglichen.
@@ -274,7 +271,7 @@ Clients Zeichen für Zeichen, unbekannte Adressen, `parent()`.
 1. Yew und `patternfly-yew` auf die neuen Versionen, Fork als Abhängigkeit (**erledigt**).
 2. Routing aus §8 mit Tests, `parent()` (**erledigt**; Filter und Auswahl sind noch nicht an die Oberfläche gebunden).
 3. Anmeldefenster ohne Route (**erledigt** mit Google hinter der Provider-Schnittstelle, `/auth/callback/:provider` vorbereitet; Rückkehr per Weiterleitung fehlt, bis ein Provider sie braucht).
-4. `/next` im Viewer, Weiche, Service Worker, Trunk-Basis, Umschalter.
+4. `/next` im Viewer, Weiche, Service Worker, Trunk-Basis, Umschalter (**erledigt**, im Browser mit einem Nachbau des Viewers geprüft; Test in der Dev-Umgebung steht aus).
 5. Backend für mehrere Aussteller (§6) und ein zweiter Provider.
 6. Oberfläche und Funktionen gemäss `ui-funktionen.md` §6.
 
@@ -284,5 +281,5 @@ Clients Zeichen für Zeichen, unbekannte Adressen, `parent()`.
 - Grenze für `select` in der Adresse (§4).
 - Einheit von `tf`/`tu` im alten Client prüfen (§4).
 - Datenbank- und Cache-Namen der beiden Clients (§7).
-- Verhalten des Angular-Workers bei Navigationen nach `/next/` (§7).
+- Verhalten des Angular-Workers bei Navigationen nach `/next/` in der Dev-Umgebung mit bereits installiertem Worker (§7).
 - Struktur der FNCH-Seiten (`/svps/...`) und ihre Adressen.
