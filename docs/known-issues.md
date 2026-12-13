@@ -1,5 +1,8 @@
 # Up- und Downscaling probleme beim viewer
-- **[OFFEN – Ursache vermutlich Ingress/Proxy, Messung in Produktion nötig]** - Der git-download bricht manchmal mitten drin ab
+- **[TEILWEISE: eine Ursache gefunden und behoben, Wirkung in Produktion ungeprüft; der Abbruch mitten im Transfer (Meldung unten) ist damit nicht erklärt]** - Der git-download bricht manchmal mitten drin ab
+  - Gefunden (Produktion, 545 Alben, Sync-Skript): Der Git-Server wartet höchstens 10 s auf die Liste aller Alben. Diese wurde alle 5 Minuten verworfen und von der Platte neu gelesen (geschätzt 20 bis 30 s), pro Viewer-Pod. Wer in dem Fenster fragte, bekam einen 500 (`Timeout on blocking read for 10000000000 NANOSECONDS`, `HttpRepositoryResolver`). Zwei Alben schlugen so fehl, die zwei Fehler im Log lagen 10 s auseinander.
+  - Geändert: Die alte Liste wird weiter geliefert, während die neue im Hintergrund gelesen wird. Ein neu gestarteter Pod wird erst ready, wenn die Liste gelesen ist. Prometheus: `raoa_album_scan_seconds`, `raoa_album_scan_albums`, `raoa_album_scan_age_seconds`, `raoa_album_scan_failures_total`.
+  - Offen: Ob die Meldung unten (`curl 92 … INTERNAL_ERROR`, nach „Counting objects“) dieselbe Ursache hat, ist nicht geklärt, der Text ist älter. Der Cilium-Gateway ist als Ursache weder belegt noch ausgeschlossen.
 
         Cloning into bare repository 'Frauenfeld 2026.git'...
         remote: Counting objects: 15669, done
@@ -7,7 +10,7 @@
         error: RPC failed; curl 92 HTTP/2 stream 7 was not closed cleanly: INTERNAL_ERROR (err 2)
         fatal: early EOF
         fatal: fetch-pack: invalid index-pack output
-- **[OFFEN – Messung in Produktion nötig; Coordinator-Scheduler-Blockade behoben (70e6c58), Wirkung ungeprüft]** - Beim Importieren von neuen Fotos startet die Applikation zäh und bricht immer wieder ab, bis einige viewer gestartet sind. Dann läuft es gut.
+- **[OFFEN – Messung in Produktion nötig; Coordinator-Scheduler-Blockade behoben (70e6c58), Wirkung ungeprüft; vermutlich dieselbe Ursache wie der git-Abbruch oben, ebenfalls behoben und ungeprüft]** - Beim Importieren von neuen Fotos startet die Applikation zäh und bricht immer wieder ab, bis einige viewer gestartet sind. Dann läuft es gut.
 # Frontend-Probleme
 - **[ERLEDIGT 0073f45, im Browser getestet]** - Wenn der raoa-server nicht erreichbar ist, wird nur der google-login button angezeigt, aber er funktioniert nicht.
 - **[ERLEDIGT, im Browser getestet]** - Beim Anlegen von neuen alben für den Import wird das autoadd-date normalerweise nicht übernommen. Man muss später nochmals editieren
