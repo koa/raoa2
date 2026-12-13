@@ -41,6 +41,9 @@ public class HttpRepositoryResolver
 
     private static ReceivePack createFor(final Repository db, final String user, String email) {
         final ReceivePack rp = new ReceivePack(db);
+        // the repositories are the only copy of the data: no deleting of refs, no rewriting of the history
+        rp.setAllowDeletes(false);
+        rp.setAllowNonFastForwards(false);
         rp.setRefLogIdent(new PersonIdent(user, email));
         return rp;
     }

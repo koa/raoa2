@@ -11,4 +11,6 @@ data:
   raoa.viewer.client-properties.google-client-id: {{.Values.security.googleClientId}}
   security.oauth2.resource.jwk.key-set-uri: https://www.googleapis.com/oauth2/v3/certs
   spring.security.oauth2.resourceserver.jwt.jwk-set-uri: https://www.googleapis.com/oauth2/v3/certs
+  # only tokens issued for our own client id are accepted (otherwise any Google ID token would be)
+  spring.security.oauth2.resourceserver.jwt.audiences: {{.Values.security.googleClientId}}
   #security.oauth2.resource.token-info-uri: https://www.googleapis.com/oauth2/v3/tokeninfo

@@ -104,6 +104,9 @@
   (`artifacts.elastic.co` per node laden). ES ab 8.16 startet in der Sandbox nicht (seccomp), der 8.18-Client
   braucht aber das `_shards`-Feld der PIT-Antwort ab 8.16: ES 8.15.5 auf Port 9201 plus Node-Proxy auf 9200, der
   das Feld ergänzt. Java kann nur IPv4-Sockets öffnen: `-Djava.net.preferIPv4Stack=true` (Zielumgebung ist Dual-Stack).
+- Das Helm-Chart setzt `spring.security.oauth2.resourceserver.jwt.audiences` auf die Google-Client-ID: nur Tokens für
+  diese App werden akzeptiert (ohne das gilt jedes Google-ID-Token). Git-Push (`ReceivePack`) erlaubt weder Löschen
+  von Refs noch Non-Fast-Forward.
 - Login im Profil `local` (`LocalJwtConfig`, per `@Import` eingebunden, da `@ComponentScan` das Root-Paket nicht
   scannt): RSA-Schlüsselpaar nach `${RAOA_DIR}/jwt-{public,private}.pem` erzeugen und ein RS256-JWT signieren mit
   `iss=https://accounts.google.com`, `sub=<raoa.superuser>`, `exp`, `name`, `email`, `email_verified=true` (fehlt
