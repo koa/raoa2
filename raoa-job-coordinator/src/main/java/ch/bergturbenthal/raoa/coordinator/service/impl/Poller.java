@@ -97,7 +97,7 @@ public class Poller {
 
     private Tuple2<Integer, Map<String, Quantity>> batchSizeByFilename(final String nameString) {
         final String lowerFilename = nameString.toLowerCase(Locale.ROOT);
-        if (lowerFilename.endsWith(".jpg"))
+        if (lowerFilename.endsWith(".jpg") || lowerFilename.endsWith(".jpeg"))
             return Tuples.of(1000, Map.of());
         if (lowerFilename.endsWith(".nef"))
             return Tuples.of(100, Map.of());

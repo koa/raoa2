@@ -170,7 +170,7 @@ public class DefaultProcessor implements Processor {
                                         .map(PathFilter::create).collect(Collectors.toUnmodifiableList())))
                                 .flatMap(contentFile -> {
                                     final String filename = contentFile.getNameString();
-                                    final String metadataFilename = filename + ".xml";
+                                    final String metadataFilename = filename + ".xmp";
                                     return Mono.zip(readFileEntryToTemp(ga, contentFile)
                                             .flatMap(entry -> asyncService.asyncMono(() -> {
                                                 BodyContentHandler handler = new BodyContentHandler();

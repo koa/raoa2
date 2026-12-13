@@ -174,7 +174,6 @@ coordinatorResources:
 coordinatorSettings:
   raoa.coordinator.concurrentProcessingImages: "10"
   raoa.coordinator.concurrentProcessingAlbums: "2"
-  raoa.coordinator.processTimeout: "10m"
 
 nodeSelector: { }
 
