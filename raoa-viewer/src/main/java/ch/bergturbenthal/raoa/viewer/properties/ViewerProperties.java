@@ -25,6 +25,8 @@ public class ViewerProperties {
     public static class AuthProvider {
         /** value of the claim "iss" in the tokens, for example https://login.example.org */
         private String issuer;
+        /** name on the login button; empty: the host name of the issuer */
+        private String title;
         /** where the keys come from; empty: found through the discovery document of the issuer */
         private String jwkSetUri;
         /** client id of the viewer at this provider, only tokens for it are accepted (empty: no check) */

@@ -14,6 +14,9 @@ data:
   {{- range $i, $provider := .Values.security.authProviders }}
   "raoa.viewer.auth-providers[{{ $i }}].issuer": {{ $provider.issuer | quote }}
   "raoa.viewer.auth-providers[{{ $i }}].audience": {{ $provider.audience | quote }}
+  {{- if $provider.title }}
+  "raoa.viewer.auth-providers[{{ $i }}].title": {{ $provider.title | quote }}
+  {{- end }}
   {{- if $provider.jwkSetUri }}
   "raoa.viewer.auth-providers[{{ $i }}].jwk-set-uri": {{ $provider.jwkSetUri | quote }}
   {{- end }}

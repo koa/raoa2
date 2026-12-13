@@ -53,6 +53,7 @@ security:
   # audience = client id of the viewer at that provider; jwkSetUri is optional (found through the issuer otherwise)
   authProviders: []
   #  - issuer: https://login.example.org
+  #    title: PocketID   # name on the login button (optional)
   #    audience: client id
   #    jwkSetUri: https://login.example.org/.well-known/jwks.json
 monitoring:

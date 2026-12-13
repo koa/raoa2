@@ -1,6 +1,9 @@
 package ch.bergturbenthal.raoa.viewer.interfaces;
 
 import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -51,7 +54,40 @@ public class ViewController {
 
     @RequestMapping("/config")
     @ResponseBody
-    public ViewerProperties.ClientProperties clientProperties() {
-        return viewerProperties.getClientProperties();
+    public ClientConfig clientProperties() {
+        final List<LoginProvider> providers = new ArrayList<>();
+        final String googleClientId = viewerProperties.getClientProperties().getGoogleClientId();
+        providers.add(new LoginProvider("google", "Google", "https://accounts.google.com", googleClientId));
+        for (final ViewerProperties.AuthProvider provider : viewerProperties.getAuthProviders()) {
+            providers.add(new LoginProvider(providerId(provider.getIssuer()), titleOf(provider), provider.getIssuer(),
+                    provider.getAudience()));
+        }
+        return new ClientConfig(googleClientId, providers);
+    }
+
+    static String providerId(final String issuer) {
+        return issuer.replaceFirst("^https?://", "").replaceAll("[^A-Za-z0-9]+", "-").replaceAll("^-|-$", "");
+    }
+
+    private static String titleOf(final ViewerProperties.AuthProvider provider) {
+        if (provider.getTitle() != null && !provider.getTitle().isBlank()) {
+            return provider.getTitle();
+        }
+        return provider.getIssuer().replaceFirst("^https?://", "").replaceFirst("/.*$", "");
+    }
+
+    /** googleClientId stays for the older clients, loginProviders lists every identity provider the user can choose. */
+    @Value
+    public static class ClientConfig {
+        String googleClientId;
+        List<LoginProvider> loginProviders;
+    }
+
+    @Value
+    public static class LoginProvider {
+        String id;
+        String title;
+        String issuer;
+        String clientId;
     }
 }

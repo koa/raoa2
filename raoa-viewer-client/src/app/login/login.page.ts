@@ -3,6 +3,7 @@ import {LoginService} from '../service/login.service';
 import {Subscription} from 'rxjs';
 import {ActivatedRoute, Router} from '@angular/router';
 import {MenuController} from '@ionic/angular';
+import {LoginProvider} from '../interfaces/app-config';
 
 
 @Component({
@@ -12,6 +13,7 @@ import {MenuController} from '@ionic/angular';
 })
 export class LoginPage implements OnInit, OnDestroy {
     public message: string;
+    public providers: LoginProvider[] = [];
     public serverUnavailable = false;
     /** which side does not answer: our own server or google (the discovery document of the login) */
     public unavailableIsGoogle = false;
@@ -40,6 +42,7 @@ export class LoginPage implements OnInit, OnDestroy {
         }
         let redirectTarget: string | undefined;
         try {
+            this.providers = await this.loginService.providers();
             redirectTarget = await this.loginService.initoAuth();
             this.serverUnavailable = false;
         } catch (error) {
@@ -74,8 +77,8 @@ export class LoginPage implements OnInit, OnDestroy {
         }
     }
 
-    async login() {
-        await this.loginService.login(this.redirectTarget);
+    async login(providerId: string) {
+        await this.loginService.login(this.redirectTarget, providerId);
     }
 
     public openNavigationMenu(): Promise<void> {

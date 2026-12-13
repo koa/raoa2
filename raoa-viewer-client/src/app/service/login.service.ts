@@ -1,5 +1,6 @@
 import {Injectable, NgZone} from '@angular/core';
 import {AppConfigService} from './app-config.service';
+import {LoginProvider} from '../interfaces/app-config';
 import {Router} from '@angular/router';
 import {Location, LocationStrategy} from '@angular/common';
 import {AuthConfig, OAuthService} from 'angular-oauth2-oidc';
@@ -39,6 +40,8 @@ interface JwtTokenContent {
 }
 
 
+const PROVIDER_KEY = 'raoa.loginProvider';
+
 @Injectable({
     providedIn: 'root'
 })
@@ -64,18 +67,44 @@ export class LoginService {
         // this.oAuthService.events.subscribe(event => console.log(event));
     }
 
-    public login(redirectTarget?: string) {
+    /** the identity providers to choose from (Google alone at a server without a list) */
+    public async providers(): Promise<LoginProvider[]> {
+        const config = await this.configService.loadAppConfig();
+        if (config.loginProviders && config.loginProviders.length > 0) {
+            return config.loginProviders;
+        }
+        return [{id: 'google', title: 'Google', issuer: 'https://accounts.google.com', clientId: config.googleClientId}];
+    }
+
+    /** Starts the login at the chosen provider. The choice is remembered, the redirect comes back to a fresh page. */
+    public async login(redirectTarget?: string, providerId?: string) {
+        if (providerId) {
+            window.localStorage.setItem(PROVIDER_KEY, providerId);
+        }
+        await this.configure(await this.selectedProvider());
+        await this.oAuthService.loadDiscoveryDocument();
         this.oAuthService.initCodeFlow(redirectTarget);
         // this.oAuthService.initLoginFlow(redirectTarget);
     }
 
+    private async selectedProvider(): Promise<LoginProvider> {
+        const providers = await this.providers();
+        const stored = window.localStorage.getItem(PROVIDER_KEY);
+        return providers.find(p => p.id === stored) ?? providers[0];
+    }
+
     public async initoAuth() {
         // console.log('init oAuth');
-        const appConfigPromise = await this.configService.loadAppConfig();
-        const clientId = appConfigPromise.googleClientId;
+        await this.configure(await this.selectedProvider());
+        return await this.tryLogin();
+    }
+
+    private configure(provider: LoginProvider) {
+        const clientId = provider.clientId;
+        const google = provider.id === 'google';
         const authCodeFlowConfig: AuthConfig = {
             // Url of the Identity Provider
-            issuer: 'https://accounts.google.com',
+            issuer: provider.issuer,
 
             // URL of the SPA to redirect the user to after login
             redirectUri: window.location.origin + '/login',
@@ -103,13 +132,16 @@ export class LoginService {
             showDebugInformation: false,
             sessionChecksEnabled: false,
 
-            customQueryParams: {
+            // only Google knows these two
+            customQueryParams: google ? {
                 access_type: 'offline', prompt: 'consent'
-            }
+            } : {}
         };
         this.oAuthService.configure(authCodeFlowConfig);
         this.oAuthService.tokenValidationHandler = new JwksValidationHandler();
+    }
 
+    private async tryLogin() {
         let state;
         await this.oAuthService.loadDiscoveryDocumentAndTryLogin({
             onTokenReceived: context => {
