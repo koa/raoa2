@@ -1,7 +1,7 @@
 @import "../node_modules/@patternfly/patternfly/patternfly.scss";
 @import "../node_modules/@patternfly/patternfly/patternfly-addons.scss";
-@import "../node_modules/swiper/swiper.scss";
-@import "../node_modules/swiper/modules/zoom.scss";
+@import "../node_modules/swiper/swiper";
+@import "../node_modules/swiper/modules/zoom";
 @import "./local.scss";
 
 .pf-v6-c-masthead .pf-v6-c-toolbar {
