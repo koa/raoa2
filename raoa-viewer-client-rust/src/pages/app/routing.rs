@@ -1,10 +1,7 @@
 use crate::{
     pages::app::params::{FilterParams, IdList},
-    components::{album_header::AlbumHeader, entry_header::EntryHeader},
+    components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
     pages::{album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
-};
-use patternfly_yew::prelude::{
-    Breadcrumb, BreadcrumbRouterItem, Toolbar, ToolbarContent, ToolbarElementModifier, ToolbarItem,
 };
 use yew::{html, Html};
 use yew_nested_router::Target;
@@ -111,7 +108,8 @@ impl AppRoute {
             AppRoute::Albums { .. } => None,
             AppRoute::Album { id, view } => Some(match view {
                 AlbumRoute::Entry { filter, .. } => AppRoute::album(id.clone(), filter.clone()),
-                AlbumRoute::Grid { .. } | AlbumRoute::Manage => AppRoute::albums(),
+                AlbumRoute::Manage => AppRoute::album(id.clone(), FilterParams::default()),
+                AlbumRoute::Grid { .. } => AppRoute::albums(),
             }),
             AppRoute::Admin { page } => match page {
                 AdminRoute::Overview => None,
@@ -153,47 +151,41 @@ impl AppRoute {
         }
     }
     pub fn switch_header(self, login_button: Html) -> Html {
-        let breadcrumbs = match self {
-            AppRoute::Album { id: album_id, view } => {
-                let album = AppRoute::album(album_id.clone(), FilterParams::default());
-                match view {
-                    AlbumRoute::Entry { id, filter, info } => {
-                        let to = AppRoute::Album {
-                            id: album_id.clone(),
-                            view: AlbumRoute::Entry { id: id.clone(), filter, info },
-                        };
-                        html! {
-                            <Breadcrumb>
-                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::albums()}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
-                                <BreadcrumbRouterItem<AppRoute> to={album}><AlbumHeader id={album_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
-                                <BreadcrumbRouterItem<AppRoute> {to}><EntryHeader album_id={album_id.clone()} entry_id={id}/></BreadcrumbRouterItem<AppRoute>>
-                            </Breadcrumb>
-                        }
-                    }
-                    _ => html! {
-                        <Breadcrumb>
-                            <BreadcrumbRouterItem<AppRoute> to={AppRoute::albums()}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
-                            <BreadcrumbRouterItem<AppRoute> to={album}><AlbumHeader id={album_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
-                        </Breadcrumb>
-                    },
+        html! {<PageHeader route={self} {login_button}/>}
+    }
+    /// The routes from the top level down to this one, following `parent()`.
+    pub fn trail(&self) -> Vec<AppRoute> {
+        let mut trail = vec![self.clone()];
+        let mut current = self.parent();
+        while let Some(route) = current {
+            current = route.parent();
+            trail.push(route);
+        }
+        trail.reverse();
+        trail
+    }
+    /// The title of the page, as shown in the header.
+    pub fn label(&self) -> Html {
+        match self {
+            AppRoute::Home | AppRoute::Albums { .. } => html! {"Alben"},
+            AppRoute::Album { id, view } => match view {
+                AlbumRoute::Grid { .. } => html! {<AlbumHeader id={id.clone()}/>},
+                AlbumRoute::Entry { id: entry_id, .. } => {
+                    html! {<EntryHeader album_id={id.clone()} entry_id={entry_id.clone()}/>}
                 }
-            }
-            _ => html! {
-                <Breadcrumb>
-                    <BreadcrumbRouterItem<AppRoute> to={AppRoute::albums()}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
-                </Breadcrumb>
+                AlbumRoute::Manage => html! {"Album verwalten"},
             },
-        };
-        html! {<Toolbar>
-            <ToolbarContent>
-                <ToolbarItem>
-                    {breadcrumbs}
-                </ToolbarItem>
-                <ToolbarItem modifiers={[ToolbarElementModifier::End]}>
-                    {login_button}
-                </ToolbarItem>
-            </ToolbarContent>
-        </Toolbar>}
+            AppRoute::Overview => html! {"Übersicht"},
+            AppRoute::Admin { page } => match page {
+                AdminRoute::Overview => html! {"Verwaltung"},
+                AdminRoute::Requests => html! {"Anträge"},
+                AdminRoute::Users | AdminRoute::User { .. } => html! {"Benutzer"},
+                AdminRoute::Groups | AdminRoute::Group { .. } => html! {"Gruppen"},
+            },
+            AppRoute::Import => html! {"Import"},
+            AppRoute::Sync => html! {"Sync"},
+            AppRoute::Presentation => html! {"Präsentation"},
+        }
     }
 }
 
@@ -335,6 +327,26 @@ mod test {
     fn unknown_address() {
         assert_eq!(parse("/nirgends"), None);
         assert_eq!(parse("/albums/abc/nirgends"), None);
+    }
+    #[test]
+    fn trail_runs_from_the_top_to_the_page() {
+        let entry = AppRoute::entry("abc", "e1", filter());
+        assert_eq!(
+            entry.trail(),
+            vec![
+                AppRoute::albums(),
+                AppRoute::album("abc", filter()),
+                entry.clone()
+            ]
+        );
+        assert_eq!(AppRoute::Overview.trail(), vec![AppRoute::Overview]);
+        let group = AppRoute::Admin { page: AdminRoute::Group { id: "g".into() } };
+        assert_eq!(group.trail().len(), 3);
+    }
+    #[test]
+    fn manage_goes_up_to_the_album() {
+        let manage = AppRoute::Album { id: "abc".into(), view: AlbumRoute::Manage };
+        assert_eq!(manage.parent(), Some(AppRoute::album("abc", FilterParams::default())));
     }
     #[test]
     fn parents() {

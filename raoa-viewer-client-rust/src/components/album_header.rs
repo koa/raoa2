@@ -1,5 +1,5 @@
 use crate::data::{DataAccess, DataAccessError};
-use patternfly_yew::prelude::Spinner;
+use patternfly_yew::prelude::{Spinner, SpinnerSize};
 use std::rc::Rc;
 use yew::{function_component, html, use_context, Html, Properties};
 use yew_hooks::{use_async, UseAsyncHandle};
@@ -37,7 +37,7 @@ pub fn AlbumHeader(props: &AlbumHeaderProps) -> Html {
         if let Some(data)=&title.data{
             html!(data)
         }else if title.loading {
-            html!(<Spinner/>)
+            html!(<Spinner size={SpinnerSize::Sm}/>)
         }else{
             html!("Loaded")
         }

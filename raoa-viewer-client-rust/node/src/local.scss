@@ -167,3 +167,52 @@ ol.image-blocks > li.day-header {
 ol.image-blocks > li.spacer {
   width: 100%;
 }
+
+/* header: arrow and title on narrow screens, breadcrumbs on wide ones */
+.header-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.header-up {
+  display: inline-flex;
+  padding: 0.4rem;
+  border-radius: 50%;
+}
+
+.header-up svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: currentColor;
+}
+
+.header-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 901px) {
+  .header-up,
+  .header-title {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .header-crumbs {
+    display: none;
+  }
+}
+
+/* the header has no brand or menu button yet: the empty main part must not take the space */
+.pf-v6-c-masthead__main:empty {
+  display: none;
+}
+
+.pf-v6-c-masthead__main:empty + .pf-v6-c-masthead__content {
+  grid-column: 1 / -1;
+}
