@@ -204,6 +204,24 @@ ol.image-blocks > li.spacer {
   min-width: 0;
 }
 
+/* the title gives way (ellipsis) so that the header never gets wider than the screen */
+.pf-v6-c-toolbar__content-section {
+  flex-wrap: nowrap;
+}
+
+.pf-v6-c-toolbar__item:has(> .header-nav) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pf-v6-c-toolbar__item:not(:has(> .header-nav)) {
+  flex: none;
+}
+
+body {
+  overflow-x: hidden;
+}
+
 .header-up {
   display: inline-flex;
   padding: 0.4rem;
