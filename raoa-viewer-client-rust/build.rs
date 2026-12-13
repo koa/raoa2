@@ -98,6 +98,13 @@ fn build_swiper_wasm() {
             pub fn slide_prev(this: &JsSwiper) -> Result<(), JsValue>;
             #[wasm_bindgen(catch,method, js_name = slideTo)]
             pub fn slide_to(this: &JsSwiper, index: u32) -> Result<(), JsValue>;
+            #[wasm_bindgen(catch,method, js_name = slideTo)]
+            pub fn slide_to_speed(
+                this: &JsSwiper,
+                index: u32,
+                speed: u32,
+                run_callbacks: bool,
+            ) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]
             pub fn update(this: &JsSwiper) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]

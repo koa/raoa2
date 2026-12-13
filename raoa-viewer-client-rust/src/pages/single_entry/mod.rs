@@ -25,7 +25,7 @@ pub struct SingleEntry {
     image_slider_ref: NodeRef,
     video_root_ref: NodeRef,
     swiper: Option<Swiper>,
-    transition_end_listener: Option<Closure<dyn Fn(Event)>>,
+    slide_change_listener: Option<Closure<dyn Fn(Event)>>,
     processing_state: ProcessingState,
     entries_of_album: Box<[AlbumEntry]>,
     prev_entry: Option<AlbumEntry>,
@@ -45,7 +45,7 @@ enum ProcessingState {
 pub enum SingleEntryMessage {
     #[default]
     Noop,
-    OnTransitionEnd(Event),
+    OnSlideChange(Event),
     UpdateDataFetch(DataFetchMessage<Box<[AlbumEntry]>>),
     ActivateEntry(Box<str>),
     SlidePrev,
@@ -73,7 +73,7 @@ impl Component for SingleEntry {
             image_slider_ref: Default::default(),
             video_root_ref: Default::default(),
             swiper: None,
-            transition_end_listener: None,
+            slide_change_listener: None,
             processing_state: Default::default(),
             entries_of_album: Box::new([]),
             prev_entry: None,
@@ -97,35 +97,31 @@ impl Component for SingleEntry {
                 }
                 false
             }
-            SingleEntryMessage::OnTransitionEnd(_) => {
+            SingleEntryMessage::OnSlideChange(_) => {
+                // css-mode never sends the transition end events, only slidechange
                 if let Some(swiper) = &self.swiper {
-                    let active_index = swiper.active_index();
-                    if let Some(replace_id) = if active_index == 0 {
-                        self.prev_entry.as_ref()
-                    } else if active_index == 2 {
-                        self.next_entry.as_ref()
-                    } else {
-                        None
+                    let replacement = match swiper.active_index() {
+                        0 => Some(self.prev_entry.as_ref()),
+                        2 => Some(self.next_entry.as_ref()),
+                        _ => None,
+                    };
+                    match replacement {
+                        Some(Some(entry)) => {
+                            let entry_id = entry.entry_id.to_string().into_boxed_str();
+                            ctx.link()
+                                .send_message(SingleEntryMessage::ActivateEntry(entry_id));
+                        }
+                        // empty slide at the end of the album: back to the entry
+                        Some(None) => swiper.slide_to(1),
+                        None => {}
                     }
-                    .map(|e| &e.entry_id)
-                    {
-                        //let album_id = self.album_id.to_string();
-                        let entry_id = replace_id.to_string();
-                        ctx.link().send_message(SingleEntryMessage::ActivateEntry(
-                            entry_id.clone().into_boxed_str(),
-                        ));
-                        //let props = SingleEntryProps { album_id, entry_id };
-                        //self.router.push_with(target, State::json(&props).unwrap());
-                    }
-                    swiper.set_active_index(1);
-                    swiper.update();
                 }
                 false
             }
             SingleEntryMessage::UpdateDataFetch(fetch_update) => match fetch_update {
                 DataFetchMessage::Data(mut data) => {
                     data.sort_by(|e1, e2| {
-                        let create_compare = Option::cmp(&e1.created, &e1.created);
+                        let create_compare = Option::cmp(&e1.created, &e2.created);
                         if create_compare != Ordering::Equal {
                             return create_compare;
                         }
@@ -152,6 +148,8 @@ impl Component for SingleEntry {
                 } else {
                     let mut prev_entry = None;
                     let mut last_found = false;
+                    self.prev_entry = None;
+                    self.next_entry = None;
                     for entry in &self.entries_of_album {
                         if last_found {
                             self.next_entry = Some(entry.clone());
@@ -246,22 +244,31 @@ impl Component for SingleEntry {
     }
 
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
+        if !first_render {
+            // the slides hold the new neighbours now: show the middle one again, without animation
+            if let Some(swiper) = &self.swiper {
+                swiper.update();
+                if swiper.active_index() != 1 {
+                    swiper.jump_to(1);
+                }
+            }
+        }
         if first_render {
             if let Some(node) = self.image_slider_ref.cast::<HtmlElement>() {
                 let scope = ctx.link();
-                let slide_change_transition_end =
-                    scope.callback(SingleEntryMessage::OnTransitionEnd);
+                let slide_change =
+                    scope.callback(SingleEntryMessage::OnSlideChange);
                 let listener = Closure::<dyn Fn(Event)>::wrap(Box::new(move |e: Event| {
-                    slide_change_transition_end.emit(e)
+                    slide_change.emit(e)
                 }));
 
                 node.add_event_listener_with_callback(
-                    "swiperslidechangetransitionend",
+                    "swiperslidechange",
                     listener.as_ref().unchecked_ref(),
                 )
                 .unwrap();
 
-                self.transition_end_listener = Some(listener);
+                self.slide_change_listener = Some(listener);
                 let swiper = Swiper::new(node);
                 match swiper {
                     Ok(swiper) => {

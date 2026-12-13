@@ -70,6 +70,11 @@ impl Swiper {
     delegate_method!(slide_to, (), u32);
     delegate_method!(update);
 
+    /// Jumps to a slide without animation and without events.
+    pub fn jump_to(&self, index: u32) {
+        self.delegate.slide_to_speed(index, 0, false).unwrap()
+    }
+
     pub fn change_direction(&self, direction: Direction, need_update: bool) {
         self.delegate
             .change_direction(direction, need_update)
