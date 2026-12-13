@@ -159,6 +159,6 @@ spec:
           emptyDir: { }
         - name: ca
           secret:
-            secretName: {{ include "raoa.fullname" . }}-es-remote-ca
+            secretName: {{ include "raoa.fullname" . }}-es-http-certs-public
         - name: security
           emptyDir: { }
