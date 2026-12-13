@@ -193,6 +193,11 @@ export class LoginService {
     }
 
 
+    /** Forgets the stored tokens without leaving the page (no redirect to the logout page of the provider). */
+    public discardLogin(): void {
+        this.oAuthService.logOut(true);
+    }
+
     public async logout(): Promise<void> {
         this.oAuthService.logOut();
     }

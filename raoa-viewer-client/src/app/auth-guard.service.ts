@@ -48,6 +48,12 @@ export const hasLogin: CanActivateFn = async (route, state) => {
         return router.createUrlTree(['/login'], {queryParams: {target: state.url}});
     }
     const userPermissions = await dataService.userPermission();
+    if (!userPermissions) {
+        // the server refuses the stored login (for example a token of a provider it does not accept): forget it,
+        // otherwise the login page would send the user straight back here
+        loginService.discardLogin();
+        return router.createUrlTree(['/login'], {queryParams: {target: state.url}});
+    }
     if (!userPermissions.isRegistered) {
         return router.createUrlTree(['/welcome'], {queryParams: {target: state.url}});
     }
