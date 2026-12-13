@@ -65,6 +65,9 @@ pub enum AlbumRoute {
         filter: FilterParams,
         #[target(query = "select")]
         select: Option<IdList>,
+        /// The entry the grid scrolls to when it opens (the one that was shown in the single view).
+        #[target(query = "focus")]
+        focus: Option<String>,
     },
     #[target(rename = "entry")]
     Entry {
@@ -108,6 +111,7 @@ impl AppRoute {
             view: AlbumRoute::Grid {
                 filter,
                 select: None,
+                focus: None,
             },
         }
     }
@@ -128,7 +132,16 @@ impl AppRoute {
             AppRoute::Home | AppRoute::Overview => None,
             AppRoute::Albums { .. } => None,
             AppRoute::Album { id, view } => Some(match view {
-                AlbumRoute::Entry { filter, .. } => AppRoute::album(id.clone(), filter.clone()),
+                AlbumRoute::Entry {
+                    id: entry, filter, ..
+                } => AppRoute::Album {
+                    id: id.clone(),
+                    view: AlbumRoute::Grid {
+                        filter: filter.clone(),
+                        select: None,
+                        focus: Some(entry.clone()),
+                    },
+                },
                 AlbumRoute::Manage => AppRoute::album(id.clone(), FilterParams::default()),
                 AlbumRoute::Grid { .. } => AppRoute::albums(),
             }),
@@ -158,8 +171,8 @@ impl AppRoute {
         match self {
             AppRoute::Home | AppRoute::Albums { .. } => html! {<AlbumList/>},
             AppRoute::Album { id: album_id, view } => match view {
-                AlbumRoute::Grid { .. } => {
-                    html! {<SingleAlbum id={album_id} top={top} height={height} scroll_top={scroll_top}/>}
+                AlbumRoute::Grid { focus, .. } => {
+                    html! {<SingleAlbum id={album_id} {focus} top={top} height={height} scroll_top={scroll_top}/>}
                 }
                 AlbumRoute::Entry { id: entry_id, .. } => {
                     html!(<SingleEntry {album_id} {entry_id}/>)
@@ -330,6 +343,7 @@ mod test {
             view: AlbumRoute::Grid {
                 filter: FilterParams::default(),
                 select: ids,
+                focus: None,
             },
         };
         // mode on, nothing selected
@@ -383,6 +397,7 @@ mod test {
             view: AlbumRoute::Grid {
                 filter: FilterParams::default(),
                 select: Some(IdList(vec!["e1".into()])),
+                focus: None,
             },
         };
         assert_eq!(grid.classic_url(), "/album/abc?ui=classic");
@@ -454,7 +469,8 @@ mod test {
             entry.trail(),
             vec![
                 AppRoute::albums(),
-                AppRoute::album("abc", filter()),
+                // the crumb of the album leads back to the entry as well
+                entry.parent().unwrap(),
                 entry.clone()
             ]
         );
@@ -470,7 +486,17 @@ mod test {
     #[test]
     fn parents() {
         let entry = AppRoute::entry("abc", "e1", filter());
-        assert_eq!(entry.parent(), Some(AppRoute::album("abc", filter())));
+        // back from the single view: the grid scrolls to the entry that was shown
+        let grid = AppRoute::Album {
+            id: "abc".into(),
+            view: AlbumRoute::Grid {
+                filter: filter(),
+                select: None,
+                focus: Some("e1".into()),
+            },
+        };
+        assert_eq!(entry.parent(), Some(grid.clone()));
+        assert_eq!(parse(&render(&grid)), Some(grid));
         assert_eq!(AppRoute::album("abc", filter()).parent(), Some(AppRoute::albums()));
         assert_eq!(AppRoute::albums().parent(), None);
         let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };

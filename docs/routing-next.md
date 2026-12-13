@@ -76,6 +76,7 @@ Neu im neuen Client:
 | Name | Seite | Bedeutung |
 |---|---|---|
 | `select` | Raster | Auswahlmodus; Liste der gewählten Einträge, leer = Modus an, keine Auswahl |
+| `focus` | Raster | Eintrag, zu dem das Raster beim Öffnen scrollt. „Aufwärts“ und die Brotkrume aus der Einzelansicht setzen ihn auf das gezeigte Foto; das Raster schreibt ihn selbst (`replace`, nach 400 ms Ruhe) auf die Zeile im oberen Drittel, damit auch „Zurück“ des Browsers die Stelle wiederfindet |
 | `info` | Einzelansicht | Detailpanel offen (am Handy) |
 | `q`, `offline` | Albumliste | Suche, nur Offline-Alben |
 

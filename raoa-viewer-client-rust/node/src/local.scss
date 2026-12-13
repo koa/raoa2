@@ -179,6 +179,12 @@ ol.image-blocks {
   container-type: inline-size;
 }
 
+/* the spacers are exchanged for rows while scrolling: the browser must not move the page to keep "its" element */
+main.pf-v6-c-page__main,
+ol.image-blocks {
+  overflow-anchor: none;
+}
+
 ol.image-blocks > li {
   margin: 0;
   padding: 0;

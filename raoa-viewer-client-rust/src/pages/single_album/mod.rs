@@ -3,7 +3,7 @@ use crate::{
     data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
     pages::{
-        app::routing::AppRoute,
+        app::routing::{AlbumRoute, AppRoute},
         single_album::layout::{Item, Layout, HEIGHT_SCALE},
     },
 };
@@ -12,7 +12,10 @@ use gloo::events::EventListener;
 use log::error;
 use patternfly_yew::prelude::{Progress, Spinner};
 use std::{cmp::Ordering, ops::Range, rc::Rc};
+use std::time::Duration;
 use tokio_stream::StreamExt;
+use yew::{platform::time::sleep, Callback};
+use yew_nested_router::prelude::RouterContext;
 use web_sys::{window, HtmlElement};
 use yew::{
     function_component, html, html::Scope, platform::spawn_local, Component, Context, Html,
@@ -30,6 +33,12 @@ pub struct SingleAlbum {
     processing: ProcessingState,
     list_ref: NodeRef,
     scroll_top: i32,
+    /// the entry to scroll to, until it was found in the list
+    focus: Option<String>,
+    /// the focus that this page wrote into the address itself (not to be scrolled to again)
+    written_focus: Option<String>,
+    /// counts the scroll events, the address is updated when no new one came for a moment
+    scroll_generation: u32,
     _resize: Option<EventListener>,
 }
 #[derive(Debug, Default)]
@@ -49,6 +58,8 @@ pub enum SingleAlbumMessage {
     DataError(DataAccessError),
     /// the window was resized or the list moved: check which items are visible
     Recheck,
+    /// no scrolling since the generation was counted: remember the position in the address
+    ScrollSettled(u32),
 }
 #[derive(PartialEq, Properties)]
 pub struct SingleAlbumProps {
@@ -56,6 +67,9 @@ pub struct SingleAlbumProps {
     pub top: i32,
     pub height: i32,
     pub scroll_top: i32,
+    /// scroll to this entry when the list is there
+    #[prop_or_default]
+    pub focus: Option<String>,
 }
 
 mod layout;
@@ -73,6 +87,89 @@ impl SingleAlbum {
         } else {
             self.range = range;
             true
+        }
+    }
+    /// Scrolls the page to the row of the focused entry, once, as soon as the entry is in the list. Called after the
+    /// rendering, when the spacers have made the page as high as the whole album.
+    fn scroll_to_focus(&mut self, ctx: &Context<Self>) {
+        let Some(focus) = self.focus.as_deref() else {
+            return;
+        };
+        let Some(index) = self.entries.iter().position(|e| &*e.entry_id == focus) else {
+            return;
+        };
+        let Some(list) = self.list_ref.cast::<HtmlElement>() else {
+            return;
+        };
+        let Some(scroller) = list.closest("main").ok().flatten() else {
+            return;
+        };
+        let width = list.client_width() as f64;
+        let Some(item) = self.layout.items().iter().position(
+            |item| matches!(item, Item::Row { start, end, .. } if (*start..*end).contains(&index)),
+        ) else {
+            return;
+        };
+        let list_top = list.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top()
+            + scroller.scroll_top() as f64;
+        // the row in the upper third of the screen
+        let top = list_top + self.layout.offset(item, width) - scroller.client_height() as f64 / 3.0;
+        scroller.set_scroll_top(top.max(0.0) as i32);
+        self.written_focus = self.focus.take();
+        ctx.link().send_message(SingleAlbumMessage::Recheck);
+    }
+    /// Replaces the address by the same one with `focus=<entry in the upper third of the screen>`: whoever comes back
+    /// to this page by the back button of the browser lands where he left. No new history entry.
+    fn write_focus(&mut self, ctx: &Context<Self>) {
+        let Some(list) = self.list_ref.cast::<HtmlElement>() else {
+            return;
+        };
+        let Some(scroller) = list.closest("main").ok().flatten() else {
+            return;
+        };
+        let width = list.client_width() as f64;
+        if width <= 0.0 || self.entries.is_empty() {
+            return;
+        }
+        let list_top = list.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top()
+            + scroller.scroll_top() as f64;
+        let probe = scroller.scroll_top() as f64 + scroller.client_height() as f64 / 3.0 - list_top;
+        let item = self
+            .layout
+            .items()
+            .len()
+            .min(self.layout.item_at(probe, width));
+        // a day header stands for the first row after it
+        let Some(Item::Row { start, .. }) = self.layout.items()[item..]
+            .iter()
+            .find(|i| matches!(i, Item::Row { .. }))
+        else {
+            return;
+        };
+        let focus = self.entries[*start].entry_id.to_string();
+        if self.written_focus.as_deref() == Some(focus.as_str()) {
+            return;
+        }
+        let Some((router, _)) = ctx
+            .link()
+            .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
+        else {
+            return;
+        };
+        if let Some(AppRoute::Album {
+            id,
+            view: AlbumRoute::Grid { filter, select, .. },
+        }) = router.active_target.clone()
+        {
+            self.written_focus = Some(focus.clone());
+            router.replace(AppRoute::Album {
+                id,
+                view: AlbumRoute::Grid {
+                    filter,
+                    select,
+                    focus: Some(focus),
+                },
+            });
         }
     }
     fn visible_range(&self) -> Range<usize> {
@@ -108,11 +205,14 @@ impl Component for SingleAlbum {
             processing: Default::default(),
             list_ref: Default::default(),
             scroll_top: props.scroll_top,
+            focus: props.focus.clone(),
+            written_focus: props.focus.clone(),
+            scroll_generation: 0,
             _resize: resize,
         }
     }
 
-    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             SingleAlbumMessage::StartProgress => {
                 self.processing = ProcessingState::FetchingInfinite;
@@ -146,13 +246,29 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::Recheck => self.recheck(),
+            SingleAlbumMessage::ScrollSettled(generation) => {
+                if generation == self.scroll_generation {
+                    self.write_focus(ctx);
+                }
+                false
+            }
         }
     }
 
-    fn changed(&mut self, ctx: &Context<Self>, _old_props: &Self::Properties) -> bool {
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        if ctx.props().focus != old_props.focus && ctx.props().focus != self.written_focus {
+            self.focus = ctx.props().focus.clone();
+        }
         let scroll_top = ctx.props().scroll_top;
         if self.scroll_top != scroll_top {
             self.scroll_top = scroll_top;
+            self.scroll_generation = self.scroll_generation.wrapping_add(1);
+            let generation = self.scroll_generation;
+            let link = ctx.link().clone();
+            spawn_local(async move {
+                sleep(Duration::from_millis(400)).await;
+                link.send_message(SingleAlbumMessage::ScrollSettled(generation));
+            });
             // only a change of the visible items needs a new rendering, not every scrolled pixel
             self.recheck()
         } else {
@@ -209,6 +325,7 @@ impl Component for SingleAlbum {
                 scope.send_message(SingleAlbumMessage::FinishProgress);
             });
         }
+        self.scroll_to_focus(ctx);
         // Progress indicator and window size move the list: recheck, ends when the range is stable
         if self.visible_range() != self.range {
             ctx.link().send_message(SingleAlbumMessage::Recheck);

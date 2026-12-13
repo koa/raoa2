@@ -144,6 +144,17 @@ impl Layout {
         self.fraction[index] * width + self.headers[index] as f64 * HEADER_PX
     }
 
+    /// The item that contains the position `y` (pixels from the top of the list).
+    pub fn item_at(&self, y: f64, width: f64) -> usize {
+        let count = self.items.len();
+        if count == 0 {
+            return 0;
+        }
+        partition_point(count, |i| self.offset(i, width) <= y)
+            .saturating_sub(1)
+            .min(count - 1)
+    }
+
     /// Height of the items `range` as `(units of the width, number of headers)`, to be filled with a spacer.
     pub fn extent(&self, range: Range<usize>) -> (f64, u32) {
         (
@@ -215,6 +226,19 @@ mod test {
             .collect();
         assert_eq!(rows, vec![(0, 4), (4, 5)]);
         assert!(matches!(layout.items()[0], Item::Header(_)));
+    }
+    #[test]
+    fn item_at_finds_the_row_of_a_position() {
+        let entries: Vec<_> = (0..12).map(|i| entry(i, 3, 2, Some(1))).collect();
+        let layout = Layout::new(&entries);
+        let width = 1000.0;
+        // header, three rows
+        for (item, _) in layout.items().iter().enumerate() {
+            let top = layout.offset(item, width);
+            assert_eq!(layout.item_at(top + 1.0, width), item);
+        }
+        assert_eq!(layout.item_at(-5.0, width), 0);
+        assert_eq!(layout.item_at(1e9, width), layout.items().len() - 1);
     }
     #[test]
     fn photos_of_the_same_shape_give_rows_of_the_same_size() {
