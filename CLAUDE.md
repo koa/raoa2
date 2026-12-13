@@ -128,7 +128,7 @@
   (`artifacts.elastic.co` per node laden). ES ab 8.16 startet in der Sandbox nicht (seccomp), der 8.18-Client
   braucht aber das `_shards`-Feld der PIT-Antwort ab 8.16: ES 8.15.5 auf Port 9201 plus Node-Proxy auf 9200, der
   das Feld ergänzt. Java kann nur IPv4-Sockets öffnen: `-Djava.net.preferIPv4Stack=true` (Zielumgebung ist Dual-Stack).
-- Login: `AuthProvidersConfig` (nicht im Profil `local`) baut einen `MultiIssuerJwtDecoder`: der `iss` des Tokens wählt den
+- Login: `AuthProvidersConfig` (nicht im Profil `local`; steht in `@Import` von `RaoaViewerApplication`, denn der Component-Scan erreicht das Root-Paket nicht, `ConfigurationsAreLoadedTest`) baut einen `MultiIssuerJwtDecoder`: der `iss` des Tokens wählt den
   Anbieter, der Signatur, Ablauf, Aussteller und Audience prüft; unbekannte Aussteller werden abgewiesen. Google bleibt
   (Client-ID `raoa.viewer.client-properties.google-client-id` als Audience, Schlüssel aus
   `spring.security.oauth2.resourceserver.jwt.jwk-set-uri`). Weitere OIDC-Anbieter (zum Beispiel PocketID) stehen in

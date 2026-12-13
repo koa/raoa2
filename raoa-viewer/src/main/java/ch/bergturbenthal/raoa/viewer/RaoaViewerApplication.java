@@ -33,7 +33,8 @@ import java.util.Enumeration;
 @Slf4j
 @SpringBootApplication()
 @EnableConfigurationProperties(ViewerProperties.class)
-@Import({ RaoaElasticConfiguration.class, ResourceServerConfig.class, LocalJwtConfig.class, NextClientConfig.class })
+@Import({ RaoaElasticConfiguration.class, ResourceServerConfig.class, AuthProvidersConfig.class, LocalJwtConfig.class,
+        NextClientConfig.class })
 @ComponentScan(basePackageClasses = { DefaultAuthorizationManager.class, AlbumListController.class })
 @EnableScheduling
 public class RaoaViewerApplication {
