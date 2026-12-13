@@ -2,7 +2,7 @@
 
 Ziel: Liste dessen, was ein Ersatz oder ein umgebauter Server liefern muss. Stand: Lesen des Codes in
 `raoa-viewer-client/src/app` (Angular 15, Ionic, Service Worker). Nichts davon wurde im Browser ausgeführt.
-Der Rust/Yew-Client ist nicht erfasst. Quellen: Templates (`*.html`), Services, `*.graphql`.
+Der Stand des Rust/Yew-Clients steht in §6. Quellen: Templates (`*.html`), Services, `*.graphql`.
 
 ## 1. Seiten und Navigation
 
@@ -180,7 +180,41 @@ Folgerung: Der Vertrag, den ein neuer Server mindestens erfüllen muss, besteht 
 Subscription. Die vier ungenutzten Operationen und die oben genannten Felder können zunächst entfallen oder bleiben
 nur aus Kompatibilitätsgründen. Ob andere Clients (Skripte, mobile Apps) sie nutzen, ist unbekannt.
 
-## 6. Offen
+## 6. Stand des Rust-Clients (`raoa-viewer-client-rust`) [Code gelesen, nicht ausgeführt]
+
+Yew 0.21, `patternfly-yew` 0.6.3, `yew-nested-router` 0.7.2, rund 2 800 Zeilen. Routen: `/albums`,
+`/albums/:id`, `/albums/:id/:entry`. Die Spalte „Rust“ gilt nach Durchsicht der Quellen und gezielter Suche.
+
+| Funktion (Abschnitt oben) | Rust |
+|---|---|
+| Google-Login, Token-Prüfung (2.1) | teilweise: Login und Gültigkeitsprüfung, Ablauf im laufenden Betrieb und Rückkehr ungelöst |
+| Zugang beantragen, Anträge, Tokens, Rollen (2.1, 2.8) | fehlt (nur `UserPermissions` als Abfrage vorhanden) |
+| Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
+| Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | fehlt |
+| Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (Zeilen, Blöcke, Viewport-Prüfung) |
+| Filter (Typ, Tag, Datum, Reduktion), Auswahl, Stichworte ändern, Diashow, Zoom des Rasters (2.3) | fehlt |
+| Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
+| Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige, kein Ändern) |
+| Video, Download, Teilen (2.4) | nicht gefunden |
+| Präsentationsfenster (2.5) | fehlt |
+| Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
+| Offline-Download, Speicheranzeige, Daten löschen (2.6) | fehlt |
+| Import, Album erstellen (2.7) | fehlt |
+| Nutzer, Gruppen, Album verwalten, Sync-Skript, FNCH-Update (2.8) | fehlt |
+| FNCH-Seiten (2.9) | fehlt |
+
+Von 15 Zeilen sind 6 ganz oder teilweise vorhanden. Die Datenschicht (GraphQL, IndexedDB,
+Thumbnails) ist die brauchbare Grundlage; die Oberfläche ist ein Experiment.
+
+### Router
+
+Der Fork `/sandbox/yew-nested-router` (Version 0.9.0, Commit „read and write query parameters in the router“)
+liest und schreibt Query-Parameter (`#[target(query)]`, `#[target(query = "name")]`, `#[target(params)]`). Er
+baut auf **Yew 0.23** und Rust-Edition 2024. Der Client steht auf Yew 0.21 und `patternfly-yew` 0.6.3, die API
+von `Target::parse_path` hat sich geändert (zweiter Parameter für Query). Ein Umstieg auf den Fork zieht also
+Yew 0.23 und eine dazu passende `patternfly-yew`-Version nach sich; ob es sie gibt, ist ungeprüft (kein Netz).
+
+## 7. Offen
 - Verhalten und Grenzen bei 15 000 Einträgen (Laden, Layout, IndexedDB) im Browser messen, vor allem das Scrollen.
 - Fehlerfälle (Offline-Konflikte beim Speichern von Stichworten) genauer lesen.
 - Autorisierungsregeln (wer sieht welches Album, Vererbung über Gruppen) stehen im Server (`AccessManager`), nicht
