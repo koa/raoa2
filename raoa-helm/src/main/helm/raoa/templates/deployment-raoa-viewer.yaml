@@ -75,10 +75,17 @@ spec:
           env:
             - name: XDG_CONFIG_HOME
               value: /dumps
-            {{ if .Values.debug.enabled}}
+            {{- $javaOptions := list }}
+            {{- if .Values.preferIpv6 }}
+            {{- $javaOptions = append $javaOptions "-Djava.net.preferIPv6Addresses=true" }}
+            {{- end }}
+            {{- if .Values.debug.enabled }}
+            {{- $javaOptions = append $javaOptions (printf "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=localhost:%d" (int .Values.debug.port)) }}
+            {{- end }}
+            {{- if $javaOptions }}
             - name: JAVA_TOOL_OPTIONS
-              value: {{ printf "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=localhost:%i" .Values.debug.port | quote}}
-            {{ end}}
+              value: {{ join " " $javaOptions | quote }}
+            {{- end }}
             - name: SPRING_ELASTICSEARCH_PASSWORD
               valueFrom:
                 secretKeyRef:

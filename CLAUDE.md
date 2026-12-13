@@ -140,6 +140,9 @@
   `/config` liefert `loginProviders` (Google plus `auth-providers`, optional `title`); die Login-Seite zeigt je einen
   Button, `LoginService` merkt den Anbieter in localStorage `raoa.loginProvider` und konfiguriert damit `OAuthService`. Git-Push (`ReceivePack`) erlaubt weder Löschen von Refs noch
   Non-Fast-Forward.
+- IPv6 ist das primäre Protokoll. Der Viewer startet mit `-Djava.net.preferIPv6Addresses=true` (Helm `preferIpv6`,
+  Standard an, über `JAVA_TOOL_OPTIONS`): über IPv4 landet der öffentliche Name des Login-Anbieters im Router des Standorts
+  (falsches Zertifikat, `PKIX path building failed` beim Laden der Schlüssel).
 - Elasticsearch (ECK, selbstsigniertes Zertifikat) wird über den Init-Container `import-ca-certs` vertraut (Viewer,
   Koordinator, Jobs): er legt ein `cacerts` mit der ES-CA in `/opt/java/openjdk/lib/security`. Die CA kommt aus dem Secret
   `<name>-es-http-certs-public` (HTTP-CA, `ca.crt`); `<name>-es-remote-ca` ist die CA der Transportschicht und passt nicht. Der Init-Container nutzt dieselbe Java-Version
