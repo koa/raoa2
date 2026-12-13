@@ -268,7 +268,17 @@ struct ImageRowProps {
 
 #[function_component]
 fn ImageRow(ImageRowProps { images, height }: &ImageRowProps) -> Html {
-    let style = format!("aspect-ratio: {HEIGHT_SCALE}/{height};");
+    // a short row (end of a day) is narrower than the list, with the height of a full row
+    let sum: f64 = images
+        .iter()
+        .map(|e| e.target_width.max(1) as f64 / e.target_height.max(1) as f64)
+        .sum();
+    let width = *height as f64 * sum / HEIGHT_SCALE;
+    let style = if width < 0.99 {
+        format!("width: {:.4}%; aspect-ratio: {sum:.6};", width * 100.0)
+    } else {
+        format!("aspect-ratio: {HEIGHT_SCALE}/{height};")
+    };
     html!(<div class="image-row" {style}>{
         for images.iter().cloned().map(|entry|{
             let target=AppRoute::entry(entry.album_id.to_string(), entry.entry_id.to_string(), Default::default());

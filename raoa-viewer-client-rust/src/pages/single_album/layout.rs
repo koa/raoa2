@@ -12,6 +12,13 @@ use std::ops::Range;
 pub const HEADER_PX: f64 = 40.0;
 /// A row is filled up to this sum of aspect ratios, i.e. it is about `width / ROW_RATIO` high.
 const ROW_RATIO: f64 = 6.0;
+/// Sizes of photos taken with the same camera differ by a pixel or two (1.4981 or 1.5019 instead of 1.5): a row may
+/// exceed `ROW_RATIO` by this factor, otherwise four photos of 3:2 land exactly on the limit and the row holds
+/// three or four of them by chance.
+const ROW_TOLERANCE: f64 = 1.04;
+/// The last row of a day is not stretched to the full width if it is filled less than this (it keeps the height of a
+/// full row and ends early, like the last line of a paragraph).
+const SHORT_ROW: f64 = 0.85;
 /// Row heights are rounded to this resolution (units per width). The same rounded value is used for the style of the
 /// row and for the spacers, otherwise the spacers drift away from the real rows.
 pub const HEIGHT_SCALE: f64 = 100_000.0;
@@ -83,24 +90,29 @@ impl Layout {
             let mut sum = 0.0;
             for idx in group_start..group_end {
                 let ratio = aspect_ratio(&entries[idx]);
-                if idx > row_start && sum + ratio > ROW_RATIO {
-                    items.push(Self::row(row_start, idx, sum));
+                if idx > row_start && sum + ratio > ROW_RATIO * ROW_TOLERANCE {
+                    items.push(Self::row(row_start, idx, sum, false));
                     row_start = idx;
                     sum = 0.0;
                 }
                 sum += ratio;
             }
-            items.push(Self::row(row_start, group_end, sum));
+            items.push(Self::row(row_start, group_end, sum, true));
             group_start = group_end;
         }
         Self::from_items(items)
     }
 
-    fn row(start: usize, end: usize, ratio_sum: f64) -> Item {
+    fn row(start: usize, end: usize, ratio_sum: f64, last_of_day: bool) -> Item {
+        let fill = if last_of_day && ratio_sum < ROW_RATIO * SHORT_ROW {
+            ROW_RATIO
+        } else {
+            ratio_sum
+        };
         Item::Row {
             start,
             end,
-            height: ((HEIGHT_SCALE / ratio_sum) as u32).max(1),
+            height: ((HEIGHT_SCALE / fill) as u32).max(1),
         }
     }
 
@@ -203,6 +215,40 @@ mod test {
             .collect();
         assert_eq!(rows, vec![(0, 4), (4, 5)]);
         assert!(matches!(layout.items()[0], Item::Header(_)));
+    }
+    #[test]
+    fn photos_of_the_same_shape_give_rows_of_the_same_size() {
+        // 3:2 photos with a pixel more or less: always four per row
+        let sizes = [(1200, 800), (1200, 799), (1199, 800), (1201, 800), (1200, 800), (1198, 800)];
+        let entries: Vec<_> = (0..24)
+            .map(|i| {
+                let (w, h) = sizes[i % sizes.len()];
+                entry(i, w, h, Some(1))
+            })
+            .collect();
+        let rows: Vec<_> = Layout::new(&entries)
+            .items()
+            .iter()
+            .filter_map(|i| match i {
+                Item::Row { start, end, .. } => Some(end - start),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows, vec![4; 6]);
+    }
+    #[test]
+    fn the_last_row_of_a_day_is_not_stretched() {
+        let entries: Vec<_> = (0..6).map(|i| entry(i, 3, 2, Some(1))).collect();
+        let heights: Vec<_> = Layout::new(&entries)
+            .items()
+            .iter()
+            .filter_map(|i| match i {
+                Item::Row { height, .. } => Some(*height),
+                _ => None,
+            })
+            .collect();
+        // four photos fill a row, the two others keep the height of it
+        assert_eq!(heights[0], heights[1]);
     }
     #[test]
     fn a_new_day_starts_a_new_row_with_a_header() {
