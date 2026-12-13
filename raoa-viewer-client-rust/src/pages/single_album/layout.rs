@@ -40,7 +40,7 @@ impl Item {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Layout {
     items: Vec<Item>,
     /// `fraction[i]`: summed height of the items before `i` in units of the width; one more element than items.
@@ -58,6 +58,12 @@ fn day(entry: &AlbumEntry) -> Option<NaiveDate> {
         let local: DateTime<Local> = (*date.as_ref()).into();
         NaiveDate::from_ymd_opt(local.year(), local.month(), local.day())
     })
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self::from_items(Vec::new())
+    }
 }
 
 impl Layout {
@@ -208,6 +214,13 @@ mod test {
         let layout = Layout::new(&entries);
         assert_eq!(layout.items().len(), 4); // header, row, header, row
         assert_eq!(layout.headers[layout.items().len()], 2);
+    }
+    #[test]
+    fn empty_layout_has_a_valid_extent() {
+        let layout = Layout::default();
+        assert_eq!(layout.extent(0..0), (0.0, 0));
+        assert_eq!(layout.visible(1000.0, 0.0, 800.0), 0..0);
+        assert_eq!(Layout::new(&[]).items().len(), 0);
     }
     #[test]
     fn entries_without_date_get_no_header() {

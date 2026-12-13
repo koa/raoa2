@@ -217,19 +217,17 @@ impl Component for SingleAlbum {
 }
 
 /// Placeholder for the items that are not rendered, exactly as high as they would be.
+///
+/// The height is a multiple of the list width (`cqw`, the list is a size container). `aspect-ratio` would be
+/// simpler but is imprecise for ratios this small (several hundred pixels off over an album of 20k photos).
 fn spacer(key: &'static str, (fraction, headers): (f64, u32)) -> Html {
     if fraction <= 0.0 && headers == 0 {
         return html! {};
     }
-    let style = if fraction > 0.0 {
-        format!(
-            "aspect-ratio: {HEIGHT_SCALE}/{:.0}; padding-top: {}px;",
-            fraction * HEIGHT_SCALE,
-            headers as f64 * layout::HEADER_PX
-        )
-    } else {
-        format!("height: {}px;", headers as f64 * layout::HEADER_PX)
-    };
+    let style = format!(
+        "height: calc(100cqw * {fraction:.6} + {}px);",
+        headers as f64 * layout::HEADER_PX
+    );
     html! {<li {key} class="spacer" aria-hidden="true" {style}></li>}
 }
 

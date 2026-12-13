@@ -154,6 +154,8 @@ ol.image-blocks {
   margin: 0;
   padding: 0;
   width: 100%;
+  /* the spacers are sized in multiples of the list width (cqw) */
+  container-type: inline-size;
 }
 
 ol.image-blocks > li {
@@ -170,6 +172,5 @@ ol.image-blocks > li.day-header {
 }
 
 ol.image-blocks > li.spacer {
-  box-sizing: content-box;
   width: 100%;
 }
