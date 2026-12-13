@@ -52,6 +52,20 @@ export class LoginPage implements OnInit, OnDestroy {
                 await this.router.navigate([this.redirectTarget || '/album']);
                 return;
             }
+            if ((error as { type?: string })?.type === 'code_error') {
+                // the provider sent the user back with an error (query parameters of the address): not a server
+                // problem, so no retry; show the reason and remove the parameters, otherwise a reload repeats it
+                const params = (error as { params?: { error?: string, error_description?: string } }).params ?? {};
+                console.error('The login provider answered with an error', error);
+                this.serverUnavailable = false;
+                this.loginError = 'Der Anbieter hat die Anmeldung abgelehnt: ' + (params.error_description ?? params.error ?? 'unbekannter Fehler');
+                await this.router.navigate([], {
+                    queryParams: {error: null, error_description: null, iss: null, state: null, code: null},
+                    queryParamsHandling: 'merge',
+                    replaceUrl: true
+                });
+                return;
+            }
             // without the server configuration the google login cannot work: say so and ask again later
             console.error('Cannot load login configuration', error);
             this.serverUnavailable = true;
