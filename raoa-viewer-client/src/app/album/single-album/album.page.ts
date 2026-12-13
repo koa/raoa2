@@ -275,7 +275,7 @@ export class AlbumPage implements OnInit, OnDestroy {
                 refreshNeeded = true;
             }
             const timestamp = params.get('timestamp');
-            if (timestamp !== undefined) {
+            if (timestamp !== null && timestamp !== undefined) {
                 this.timestamp = Number.parseInt(timestamp, 10);
                 refreshNeeded = true;
             }
