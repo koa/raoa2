@@ -6,7 +6,7 @@ use log::{info, warn};
 use patternfly_yew::prelude::{Alert, AlertGroup, AlertType, BackdropViewer, Page, ToastViewer};
 use web_sys::{Event, HtmlElement};
 use yew::{
-    function_component, html, platform::spawn_local, use_state_eq, Callback, Context,
+    function_component, html, AttrValue, platform::spawn_local, use_state_eq, Callback, Context,
     ContextProvider, Html, NodeRef, Properties, TargetCast,
 };
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
@@ -141,7 +141,7 @@ impl yew::Component for App {
                 ErrorState::PromptResult(PromptResult::Dismissed(reason)) => {
                     html! {
                         <AlertGroup>
-                            <Alert inline=true title="Dismissed" r#type={AlertType::Danger}>{format!("{reason:?}")}</Alert>
+                            <Alert inline=true title="Dismissed" r#type={AlertType::Danger}>{AttrValue::from(format!("{reason:?}"))}</Alert>
                         </AlertGroup>
                     }
                 }

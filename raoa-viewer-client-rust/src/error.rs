@@ -9,7 +9,7 @@ use reqwest::header::InvalidHeaderValue;
 use thiserror::Error;
 use wasm_bindgen::JsValue;
 use web_sys::DomException;
-use yew::{html, Html};
+use yew::{html, AttrValue, Html};
 
 pub struct JavascriptError {
     original_value: JsValue,
@@ -80,12 +80,12 @@ impl FrontendError {
         match self {
             FrontendError::JS(js_error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Javascript Error" r#type={AlertType::Danger}>{js_error.to_string()}</Alert>
+                    <Alert inline=true title="Javascript Error" r#type={AlertType::Danger}>{AttrValue::from(js_error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::Serde(serde_error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Serialization Error" r#type={AlertType::Danger}>{serde_error.to_string()}</Alert>
+                    <Alert inline=true title="Serialization Error" r#type={AlertType::Danger}>{AttrValue::from(serde_error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::Graphql { type_name, errors } => {
@@ -119,32 +119,32 @@ impl FrontendError {
             }
             FrontendError::Reqwest(reqwest_error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Cannot call Server" r#type={AlertType::Danger}>{reqwest_error.to_string()}</Alert>
+                    <Alert inline=true title="Cannot call Server" r#type={AlertType::Danger}>{AttrValue::from(reqwest_error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::InvalidHeader(header_error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Header Error" r#type={AlertType::Danger}>{header_error.to_string()}</Alert>
+                    <Alert inline=true title="Header Error" r#type={AlertType::Danger}>{AttrValue::from(header_error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::DomError(dom_error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Error from indexdb" r#type={AlertType::Danger}>{dom_error.to_string()}</Alert>
+                    <Alert inline=true title="Error from indexdb" r#type={AlertType::Danger}>{AttrValue::from(dom_error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::SerdeWasmBindgen(error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Error deserializing from indexdb" r#type={AlertType::Danger}>{error.to_string()}</Alert>
+                    <Alert inline=true title="Error deserializing from indexdb" r#type={AlertType::Danger}>{AttrValue::from(error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::StorageAccess(error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Error from storage access" r#type={AlertType::Danger}>{error.to_string()}</Alert>
+                    <Alert inline=true title="Error from storage access" r#type={AlertType::Danger}>{AttrValue::from(error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::Server(error) => html! {
                 <AlertGroup>
-                    <Alert inline=true title="Error from storage access" r#type={AlertType::Danger}>{error.to_string()}</Alert>
+                    <Alert inline=true title="Error from storage access" r#type={AlertType::Danger}>{AttrValue::from(error.to_string())}</Alert>
                 </AlertGroup>
             },
             FrontendError::NotLoggedIn => html! {

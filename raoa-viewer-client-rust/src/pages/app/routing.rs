@@ -87,7 +87,7 @@ impl AppRoute {
                 <ToolbarItem>
                     {breadcrumbs}
                 </ToolbarItem>
-                <ToolbarItem modifiers={[ToolbarElementModifier::Right]}>
+                <ToolbarItem modifiers={[ToolbarElementModifier::End]}>
                     {login_button}
                 </ToolbarItem>
             </ToolbarContent>
@@ -101,7 +101,7 @@ mod test {
 
     #[test]
     fn test_parse_album_path() {
-        let found_path = AppRoute::parse_path(&["albums", ""]);
+        let found_path = AppRoute::parse_path(&["albums"], &[]);
         assert_eq!(
             found_path,
             Some(AppRoute::Albums {
@@ -115,6 +115,6 @@ mod test {
             view: AlbumsRoute::List,
         };
         let path = route.render_path();
-        assert_eq!(path, vec!["albums", ""]);
+        assert_eq!(path, vec!["albums"]);
     }
 }

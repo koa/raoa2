@@ -227,6 +227,7 @@ fn build_swiper_wasm() {
     );
     let file = syn::File {
         shebang: None,
+        frontmatter: None,
         attrs: vec![],
         items: vec![swiper_mod, swiper_options_mod, swiper_options_keyboard_mod],
     };

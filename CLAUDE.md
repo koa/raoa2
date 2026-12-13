@@ -79,9 +79,12 @@
   `npm ci --ignore-scripts` (`@sentry/cli` lädt von downloads.sentry-cdn.com, gesperrt), `npm run graphql`,
   `npx ng build --configuration production --output-path=target/classes/resources`.
 - Rust-Client: `rustup default stable`, `rustup target add wasm32-unknown-unknown`. trunk will wasm-bindgen
-  von github.com laden: `cargo install wasm-bindgen-cli --version 0.2.93 --locked` (Version aus
-  Cargo.lock) und `/sandbox/.cargo/bin` im PATH vor `/usr/local/cargo/bin` setzen. Bauen mit
-  `TERM=vt52 trunk build --release` (der `clear`-Hook braucht TERM).
+  von github.com laden: `cargo install wasm-bindgen-cli --version 0.2.130 --locked --root /sandbox/.cargo` (Version aus
+  Cargo.lock, muss bei jedem Hochziehen von `wasm-bindgen` mitgehen) und `/sandbox/.cargo/bin` im PATH vor `/usr/local/cargo/bin` setzen. Bauen mit
+  `TERM=vt52 trunk build --release` (der `clear`-Hook braucht TERM). Für `cargo check`/`cargo test` allein vorher einmal
+  `cd node && npm run build` (erzeugt `target/classes/resources/debug/swiper.js`, das die Bindings brauchen).
+  `yew-nested-router` kommt vorläufig als `[patch.crates-io]` von `../../yew-nested-router` (Fork mit
+  Query-Parametern, Yew 0.23); das muss ein Git-Verweis werden, sobald der Fork veröffentlicht ist.
 - Danach `mvn -DskipTests -Dskip.installnodenpm -Dskip.npm -Dexec.skip=true -pl raoa-viewer-client,raoa-viewer-client-rust install`,
   dann die übrigen Module mit `install` und `raoa-viewer` mit `compile`/`test`.
 

@@ -27,7 +27,7 @@ use tokio_stream::{wrappers::ReceiverStream, Stream, StreamExt};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{window, Blob, Cache, HtmlElement, Navigator, Response, Window};
-use yew::{html, platform::spawn_local, Html, NodeRef};
+use yew::{html, platform::spawn_local, AttrValue, Html, NodeRef};
 
 use crate::{
     data::{
@@ -673,7 +673,7 @@ impl DataAccessError {
         let (title, content) = self.lookup_error_message();
         html! {
             <AlertGroup>
-                <Alert inline=true title={title.to_string()} r#type={AlertType::Danger}>{content}</Alert>
+                <Alert inline=true title={title.to_string()} r#type={AlertType::Danger}>{AttrValue::from(content.into_owned())}</Alert>
             </AlertGroup>
         }
     }

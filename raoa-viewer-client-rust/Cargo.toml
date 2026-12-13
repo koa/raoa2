@@ -5,52 +5,53 @@ edition = "2021"
 
 [dependencies]
 lazy_static = "1.5.0"
-yew = { version = "0.21.0", features = ["csr"] }
-yew-nested-router = "0.7.2"
-patternfly-yew = { version = "0.6.3" }
-yew-hooks = "0.3.2"
-graphql_client = { version = "0.14.0", features = ["reqwest-rustls"] }
+yew = { version = "0.23.0", features = ["csr"] }
+yew-nested-router = "0.9.0"
+patternfly-yew = { version = "0.10.0" }
+yew-hooks = "0.6.4"
+graphql_client = { version = "0.16.1", features = ["reqwest-rustls"] }
 jwt = "0.16.0"
 google-signin-client = { version = "0.2.0-SNAPSHOT", git = "https://git.panter.ch/open-source/google-signin-client.git" }
-gloo = { version = "0.11.0", features = ["file", "storage"] }
+gloo = { version = "0.13.0", features = ["file", "storage"] }
 log = "0.4.22"
 wasm-logger = "0.2.0"
-reqwest = { version = "0.11.23", features = ["rustls-tls", "json"] }
-thiserror = "1.0.63"
-wasm-bindgen = "0.2.93"
-web-sys = { version = "0.3.70", features = ["Blob", 'Headers',
+reqwest = { version = "0.12.28", features = ["json"] }
+thiserror = "2.0.21"
+wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.107", features = ["Blob", 'Headers',
     'Request',
     'RequestInit',
     'RequestMode',
     'Response',
     'Window', "CacheStorage", "Cache", "ResizeObserver", "ResizeObserverEntry", "History", "Location"] }
-js-sys = "0.3.70"
-serde = { version = "1.0.210", features = ["derive"] }
-serde_json = "1.0.128"
+js-sys = "0.3.107"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 serde-wasm-bindgen = "0.6.5"
-tokio = { version = "1.40.0", features = ["sync"] }
-tokio-stream = { version = "0.1.16", features = ["sync"] }
+tokio = { version = "1.54.2", features = ["sync"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
 wasm-timer = "0.2.5"
 rexie = "0.6.2"
-chrono = { version = "0.4.38", features = ["unstable-locales"] }
-ordered-float = { version = "4.2.2", features = ["serde"] }
-wasm-bindgen-futures = "0.4.43"
-itertools = "0.13.0"
-gloo-events = "0.2.0"
+chrono = { version = "0.4.46", features = ["unstable-locales"] }
+ordered-float = { version = "5.5.1", features = ["serde"] }
+wasm-bindgen-futures = "0.4.80"
+itertools = "0.15.0"
+gloo-events = "0.3.1"
 self_cell = "1.0.4"
-lru = "0.12.4"
+lru = "0.19.2"
 paste = "1.0.15"
 
 
 [build-dependencies]
-anyhow = "1.0.89"
-syn = "2.0.77"
-proc-macro2 = "1.0.86"
-prettyplease = "0.2.22"
-convert_case = "0.6.0"
+anyhow = "1.0.105"
+syn = "3.0.10"
+proc-macro2 = "1.0.107"
+prettyplease = "0.3.0"
+convert_case = "0.12.0"
 
 [profile.release]
 debug = true
 
 [patch.crates-io]
-#yew-nested-router = { git = "https://github.com/koa/yew-nested-router.git" }
+# Fork mit Query-Parametern (Commit "read and write query parameters in the router"), noch nicht veröffentlicht.
+yew-nested-router = { path = "../../yew-nested-router" }
