@@ -49,6 +49,12 @@ securityContext:
 security:
   googleClientId: set client id here
   googleClientSecret: set google secret here
+  # further OIDC identity providers (for example PocketID); their tokens are accepted next to the ones of Google.
+  # audience = client id of the viewer at that provider; jwkSetUri is optional (found through the issuer otherwise)
+  authProviders: []
+  #  - issuer: https://login.example.org
+  #    audience: client id
+  #    jwkSetUri: https://login.example.org/.well-known/jwks.json
 monitoring:
   enabled: true
 importer:

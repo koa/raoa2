@@ -177,7 +177,7 @@ public class DefaultAuthorizationManager implements AuthorizationManager {
         final Map<String, Object> attributes = oidcUser.getClaims();
         return PersonalUserData.builder().comment("").picture((String) attributes.get("picture"))
                 .name((String) attributes.get("name")).email((String) attributes.get("email"))
-                .emailVerified((Boolean) attributes.get("email_verified")).build();
+                .emailVerified(Boolean.TRUE.equals(attributes.get("email_verified"))).build();
     }
 
     @Override

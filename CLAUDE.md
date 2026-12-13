@@ -125,9 +125,14 @@
   (`artifacts.elastic.co` per node laden). ES ab 8.16 startet in der Sandbox nicht (seccomp), der 8.18-Client
   braucht aber das `_shards`-Feld der PIT-Antwort ab 8.16: ES 8.15.5 auf Port 9201 plus Node-Proxy auf 9200, der
   das Feld ergänzt. Java kann nur IPv4-Sockets öffnen: `-Djava.net.preferIPv4Stack=true` (Zielumgebung ist Dual-Stack).
-- Das Helm-Chart setzt `spring.security.oauth2.resourceserver.jwt.audiences` auf die Google-Client-ID: nur Tokens für
-  diese App werden akzeptiert (ohne das gilt jedes Google-ID-Token). Git-Push (`ReceivePack`) erlaubt weder Löschen
-  von Refs noch Non-Fast-Forward.
+- Login: `AuthProvidersConfig` (nicht im Profil `local`) baut einen `MultiIssuerJwtDecoder`: der `iss` des Tokens wählt den
+  Anbieter, der Signatur, Ablauf, Aussteller und Audience prüft; unbekannte Aussteller werden abgewiesen. Google bleibt
+  (Client-ID `raoa.viewer.client-properties.google-client-id` als Audience, Schlüssel aus
+  `spring.security.oauth2.resourceserver.jwt.jwk-set-uri`). Weitere OIDC-Anbieter (zum Beispiel PocketID) stehen in
+  `raoa.viewer.auth-providers[n]` (`issuer`, `audience`, optional `jwk-set-uri`, sonst Discovery; Helm
+  `security.authProviders`). Ein Benutzer wird über `authority` (= `iss` ohne `https://`) und `sub` erkannt, ein Anbieter
+  braucht also eine eigene Zugriffsanfrage und Zuordnung. Git-Push (`ReceivePack`) erlaubt weder Löschen von Refs noch
+  Non-Fast-Forward.
 - Elasticsearch (ECK, selbstsigniertes Zertifikat) wird über den Init-Container `import-ca-certs` vertraut (Viewer,
   Koordinator, Jobs): er legt ein `cacerts` mit der ES-CA in `/opt/java/openjdk/lib/security`. Ein JVM-weites
   Trust-All gibt es nicht mehr; neue Pods mit ES-Zugriff brauchen denselben Init-Container.
