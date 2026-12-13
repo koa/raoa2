@@ -41,7 +41,7 @@ use crate::{
             thumbnail_url,
         },
         session::UserSessionData,
-        storage::{AlbumDetails, AlbumEntry, StorageAccess, StorageError},
+        storage::{AlbumDetails, AlbumEntry, PendingKeyword, StorageAccess, StorageError},
     },
     error::FrontendError,
     login::LoginProvider,
@@ -433,26 +433,63 @@ impl DataAccess {
         // the sign-in has stored the token before it ended the request
         self.stored_session().await
     }
-    /// Adds or removes a tag on entries of an album (online only, no queue of pending changes) and keeps the local
-    /// copy in step. Returns the entries with their new tags.
-    pub async fn change_keyword(
+    /// The tag changes of an album that wait for "Speichern".
+    pub async fn pending_keywords(&self, album_id: &str) -> Result<Vec<PendingKeyword>, DataAccessError> {
+        self.storage()
+            .await
+            .list_pending_keywords(album_id)
+            .await
+            .map_err(DataAccessError::FetchAlbum)
+    }
+    pub async fn change_pending_keywords(
+        &self,
+        store: Vec<PendingKeyword>,
+        delete: Vec<String>,
+    ) -> Result<(), DataAccessError> {
+        let storage = self.storage().await;
+        storage
+            .store_pending_keywords(store)
+            .await
+            .map_err(DataAccessError::StoreAlbum)?;
+        storage
+            .delete_pending_keywords(delete)
+            .await
+            .map_err(DataAccessError::StoreAlbum)
+    }
+    /// "Abbrechen": drops all waiting changes of the album.
+    pub async fn clear_pending_keywords(&self, album_id: &str) -> Result<(), DataAccessError> {
+        let keys: Vec<String> = self
+            .pending_keywords(album_id)
+            .await?
+            .into_iter()
+            .map(|p| p.key)
+            .collect();
+        self.change_pending_keywords(Vec::new(), keys).await
+    }
+    /// "Speichern": sends the waiting changes of the album in one `mutate` and, if the server took them, stores the
+    /// new tags in the local copy of `entries` (the entries of the album as the server last sent them) and drops
+    /// the waiting changes. Returns the entries with new tags.
+    pub async fn save_pending_keywords(
         &self,
         album_id: &str,
         entries: Vec<AlbumEntry>,
-        keyword: &str,
-        add: bool,
     ) -> Result<Vec<AlbumEntry>, DataAccessError> {
         let token = self
             .valid_token_str()
             .await
             .ok_or(DataAccessError::NotSignedIn)?;
-        let updates = entries
+        let mut pending = self.pending_keywords(album_id).await?;
+        if pending.is_empty() {
+            return Ok(Vec::new());
+        }
+        pending.sort_by(|a, b| a.key.cmp(&b.key));
+        let updates = pending
             .iter()
-            .map(|entry| {
-                let album_id = album_id.to_string();
-                let album_entry_id = entry.entry_id.to_string();
-                let keyword = keyword.to_string();
-                if add {
+            .map(|change| {
+                let album_id = change.album_id.clone();
+                let album_entry_id = change.entry_id.clone();
+                let keyword = change.keyword.clone();
+                if change.add {
                     mutate::MutationData {
                         add_keyword_mutation: Some(mutate::AddKeywordMutation {
                             album_id,
@@ -493,6 +530,8 @@ impl DataAccess {
             .store_album_entries(changed.clone())
             .await
             .map_err(DataAccessError::StoreAlbum)?;
+        self.change_pending_keywords(Vec::new(), pending.into_iter().map(|p| p.key).collect())
+            .await?;
         Ok(changed)
     }
     pub fn fetch_album_content_interactive(

@@ -27,6 +27,8 @@ pub struct SingleEntry {
     slide_change_listener: Option<Closure<dyn Fn(Event)>>,
     processing_state: ProcessingState,
     entries_of_album: Box<[AlbumEntry]>,
+    /// tag changes that wait for "Speichern" in the grid: shown here as well
+    pending: std::collections::HashMap<String, crate::data::storage::PendingKeyword>,
     prev_entry: Option<AlbumEntry>,
     entry: Option<AlbumEntry>,
     next_entry: Option<AlbumEntry>,
@@ -46,6 +48,7 @@ pub enum SingleEntryMessage {
     Noop,
     OnSlideChange(Event),
     UpdateDataFetch(DataFetchMessage<Box<[AlbumEntry]>>),
+    PendingLoaded(Vec<crate::data::storage::PendingKeyword>),
     ActivateEntry(Box<str>),
     SlidePrev,
     SlideNext,
@@ -77,6 +80,7 @@ impl Component for SingleEntry {
             slide_change_listener: None,
             processing_state: Default::default(),
             entries_of_album: Box::new([]),
+            pending: Default::default(),
             prev_entry: None,
             entry: None,
             next_entry: None,
@@ -119,8 +123,13 @@ impl Component for SingleEntry {
                 }
                 false
             }
+            SingleEntryMessage::PendingLoaded(list) => {
+                self.pending = list.into_iter().map(|p| (p.key.clone(), p)).collect();
+                false
+            }
             SingleEntryMessage::UpdateDataFetch(fetch_update) => match fetch_update {
-                DataFetchMessage::Data(mut data) => {
+                DataFetchMessage::Data(data) => {
+                    let mut data = crate::pending::apply(&data, &self.pending).into_boxed_slice();
                     data.sort_by(|e1, e2| {
                         let create_compare = Option::cmp(&e1.created, &e2.created);
                         if create_compare != Ordering::Equal {
@@ -310,6 +319,9 @@ async fn fetch_album_content(scope: &Scope<SingleEntry>, id: &str) -> Result<(),
     let (access, _) = scope
         .context::<Rc<DataAccess>>(Default::default())
         .expect("Context missing");
+    if let Ok(list) = access.pending_keywords(id).await {
+        scope.send_message(SingleEntryMessage::PendingLoaded(list));
+    }
     let mut album_stream = access.fetch_album_content_interactive(id);
     while let Some(msg) = album_stream.next().await {
         scope.send_message(SingleEntryMessage::UpdateDataFetch(msg));

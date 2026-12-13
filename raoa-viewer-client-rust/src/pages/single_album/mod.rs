@@ -1,8 +1,9 @@
 use crate::{
     components::{filter_panel::FilterPanel, image::Image},
-    data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
+    data::{storage::{AlbumEntry, PendingKeyword}, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
     filter::{facets, Facets},
+    pending,
     pages::{
         app::{
             params::{FilterParams, IdList},
@@ -15,7 +16,7 @@ use chrono::Locale;
 use gloo::events::EventListener;
 use log::error;
 use patternfly_yew::prelude::{Progress, Spinner};
-use std::{cmp::Ordering, collections::HashSet, ops::Range, rc::Rc};
+use std::{cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
 use std::time::Duration;
 use tokio_stream::StreamExt;
 use yew::{platform::time::sleep, Callback};
@@ -30,7 +31,11 @@ type EntryList = Rc<Box<[AlbumEntry]>>;
 
 pub struct SingleAlbum {
     id: Box<str>,
-    /// everything the album has
+    /// the entries as the server sent them
+    raw_entries: EntryList,
+    /// the tag changes that wait for "Speichern"
+    pending: Rc<HashMap<String, PendingKeyword>>,
+    /// everything the album has, with the waiting tag changes applied
     all_entries: EntryList,
     /// what passes the filter: this is shown
     entries: EntryList,
@@ -82,9 +87,14 @@ pub enum SingleAlbumMessage {
     /// everything that the filter shows
     SelectAll,
     SelectNone,
-    /// add (`true`) or remove a tag on all selected entries
+    /// add (`true`) or remove a tag on all selected entries (collected, not sent)
     ChangeTag(String, bool),
-    TagsChanged(Result<Vec<AlbumEntry>, DataAccessError>),
+    PendingLoaded(Vec<PendingKeyword>),
+    /// "Speichern" / "Abbrechen"
+    SavePending,
+    CancelPending,
+    /// result of storing or saving
+    PendingDone(Result<Vec<AlbumEntry>, DataAccessError>),
 }
 #[derive(PartialEq, Properties)]
 pub struct SingleAlbumProps {
@@ -236,6 +246,15 @@ impl SingleAlbum {
             });
         }
     }
+    /// Shows the raw entries with the waiting tag changes.
+    fn apply_pending(&mut self) {
+        self.all_entries = if self.pending.is_empty() {
+            self.raw_entries.clone()
+        } else {
+            Rc::new(pending::apply(&self.raw_entries, &self.pending).into_boxed_slice())
+        };
+        self.refilter();
+    }
     /// Applies the filter to everything the album has and lays out the result.
     fn refilter(&mut self) {
         self.facets = Rc::new(facets(&self.filter, &self.all_entries));
@@ -275,6 +294,8 @@ impl Component for SingleAlbum {
         });
         Self {
             id: props.id.clone().into_boxed_str(),
+            raw_entries: Rc::new(Box::new([])),
+            pending: Default::default(),
             all_entries: Rc::new(Box::new([])),
             entries: Rc::new(Box::new([])),
             filter: props.filter.clone(),
@@ -318,11 +339,11 @@ impl Component for SingleAlbum {
                 ProcessingState::Error(_) => false,
             },
             SingleAlbumMessage::EntryList(entries) => {
-                if self.all_entries == entries {
+                if self.raw_entries == entries {
                     false
                 } else {
-                    self.all_entries = entries;
-                    self.refilter();
+                    self.raw_entries = entries;
+                    self.apply_pending();
                     true
                 }
             }
@@ -366,10 +387,49 @@ impl Component for SingleAlbum {
                 else {
                     return false;
                 };
+                let ids: Vec<String> = self.selected.iter().cloned().collect();
+                let (store, delete) = pending::change(&self.pending, &self.id, &ids, &keyword, add);
+                let mut map = (*self.pending).clone();
+                for key in &delete {
+                    map.remove(key);
+                }
+                for change in &store {
+                    map.insert(change.key.clone(), change.clone());
+                }
+                self.pending = Rc::new(map);
+                self.apply_pending();
+                self.edit_error = None;
+                if let Some(input) = self.tag_input.cast::<web_sys::HtmlInputElement>() {
+                    input.set_value("");
+                }
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    if let Err(e) = access.change_pending_keywords(store, delete).await {
+                        scope.send_message(SingleAlbumMessage::PendingDone(Err(e)));
+                    }
+                });
+                true
+            }
+            SingleAlbumMessage::PendingLoaded(list) => {
+                self.pending = Rc::new(list.into_iter().map(|p| (p.key.clone(), p)).collect());
+                self.apply_pending();
+                true
+            }
+            SingleAlbumMessage::SavePending => {
+                let Some((access, _)) = ctx
+                    .link()
+                    .context::<Rc<DataAccess>>(Default::default())
+                else {
+                    return false;
+                };
+                if self.busy || self.pending.is_empty() {
+                    return false;
+                }
+                let touched: HashSet<&str> = self.pending.values().map(|p| p.entry_id.as_str()).collect();
                 let entries: Vec<AlbumEntry> = self
-                    .all_entries
+                    .raw_entries
                     .iter()
-                    .filter(|e| self.selected.contains(&*e.entry_id))
+                    .filter(|e| touched.contains(&*e.entry_id))
                     .cloned()
                     .collect();
                 let album = self.id.to_string();
@@ -377,27 +437,45 @@ impl Component for SingleAlbum {
                 self.busy = true;
                 self.edit_error = None;
                 spawn_local(async move {
-                    let result = access.change_keyword(&album, entries, &keyword, add).await;
-                    scope.send_message(SingleAlbumMessage::TagsChanged(result));
+                    let result = access.save_pending_keywords(&album, entries).await;
+                    scope.send_message(SingleAlbumMessage::PendingDone(result));
                 });
                 true
             }
-            SingleAlbumMessage::TagsChanged(result) => {
+            SingleAlbumMessage::CancelPending => {
+                let Some((access, _)) = ctx
+                    .link()
+                    .context::<Rc<DataAccess>>(Default::default())
+                else {
+                    return false;
+                };
+                self.pending = Default::default();
+                self.apply_pending();
+                let album = self.id.to_string();
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    if let Err(e) = access.clear_pending_keywords(&album).await {
+                        scope.send_message(SingleAlbumMessage::PendingDone(Err(e)));
+                    }
+                });
+                true
+            }
+            SingleAlbumMessage::PendingDone(result) => {
                 self.busy = false;
                 match result {
-                    Ok(changed) => {
-                        let mut all: Vec<AlbumEntry> = self.all_entries.to_vec();
-                        for entry in all.iter_mut() {
+                    Ok(changed) if !changed.is_empty() => {
+                        // the server took the changes: its tags are the new state of the entries
+                        let mut raw: Vec<AlbumEntry> = self.raw_entries.to_vec();
+                        for entry in raw.iter_mut() {
                             if let Some(new) = changed.iter().find(|c| c.entry_id == entry.entry_id) {
                                 entry.keywords = new.keywords.clone();
                             }
                         }
-                        self.all_entries = Rc::new(all.into_boxed_slice());
-                        self.refilter();
-                        if let Some(input) = self.tag_input.cast::<web_sys::HtmlInputElement>() {
-                            input.set_value("");
-                        }
+                        self.raw_entries = Rc::new(raw.into_boxed_slice());
+                        self.pending = Default::default();
+                        self.apply_pending();
                     }
+                    Ok(_) => {}
                     Err(error) => self.edit_error = Some(error),
                 }
                 true
@@ -478,7 +556,7 @@ impl Component for SingleAlbum {
                 let onclick = link.callback(move |_| SingleAlbumMessage::ChangeTag(name.clone(), false));
                 html! {
                     <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" {onclick} disabled={self.busy}
-                        title="Von allen ausgewählten entfernen">{format!("{keyword} ({count}/{total}) ×")}</button>
+                        title="Bei allen ausgewählten entfernen (wird erst mit Speichern gesendet)">{format!("{keyword} ({count}/{total}) ×")}</button>
                 }
             });
             let input_ref = self.tag_input.clone();
@@ -495,7 +573,7 @@ impl Component for SingleAlbum {
             html! {
                 <div class="tag-editor">
                     <form {onsubmit} class="filter-group">
-                        <input type="text" ref={input_ref} placeholder="Stichwort für alle ausgewählten" list="album-keywords" disabled={self.busy}/>
+                        <input type="text" ref={input_ref} placeholder="Stichwort für alle ausgewählten (Speichern sendet)" list="album-keywords" disabled={self.busy}/>
                         <datalist id="album-keywords">
                             {for self.facets.keywords.iter().map(|(k, _)| html!{<option value={k.clone()}/>})}
                         </datalist>
@@ -507,6 +585,17 @@ impl Component for SingleAlbum {
             }
         } else {
             html! {}
+        };
+        let pending_bar = if self.pending.is_empty() {
+            html! {}
+        } else {
+            html! {
+                <div class="select-bar">
+                    <span>{format!("{} ausstehende Änderungen", self.pending.len())}</span>
+                    <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::SavePending)}>{format!("Speichern ({})", self.pending.len())}</button>
+                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::CancelPending)}>{"Abbrechen"}</button>
+                </div>
+            }
         };
         let select_bar = if self.select_mode {
             html! {
@@ -556,6 +645,8 @@ impl Component for SingleAlbum {
                 {indicator}
                 {select_bar}
                 {tag_editor}
+                {pending_bar}
+                {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}
                 <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
                     {before}
@@ -571,6 +662,11 @@ impl Component for SingleAlbum {
             let scope = ctx.link().clone();
             let id = self.id.clone();
             spawn_local(async move {
+                if let Some((access, _)) = scope.context::<Rc<DataAccess>>(Default::default()) {
+                    if let Ok(list) = access.pending_keywords(&id).await {
+                        scope.send_message(SingleAlbumMessage::PendingLoaded(list));
+                    }
+                }
                 if let Err(e) = fetch_album_content(&scope, &id).await {
                     error!("Cannot get album list: {e}");
                 }

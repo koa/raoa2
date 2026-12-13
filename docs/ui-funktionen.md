@@ -194,7 +194,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (nur die sichtbaren Reihen im DOM, flüssig mit 20 000 Fotos im Test) |
 | Filter: Medientyp, Tags (und/oder mit Zähler), Tag, Reduktion (2.3) | vorhanden (Panel über dem Raster, alles in der Adresse, gilt auch in der Einzelansicht; alle Einstellungen werden mit „und“ verknüpft, `content_type` kommt neu in die lokale Datenbank) |
 | Auswahlmodus im Raster (Schaltfläche „Auswählen“, Klick wählt, „Alle“/„Keine“, Adresse `select`) (2.3) | vorhanden (ohne Bereichsauswahl mit Shift, ohne Strg-Klick) |
-| Stichworte auf der Auswahl hinzufügen und entfernen (2.3) | vorhanden, aber nur online und sofort per `mutate` (keine lokale Sammlung mit „Speichern“/„Abbrechen“, kein Offline) |
+| Stichworte auf der Auswahl hinzufügen und entfernen (2.3) | vorhanden: Änderungen werden lokal gesammelt (IndexedDB `pending_keywords`, überleben Neuladen), „Speichern (n)“ sendet sie in einem `mutate`, „Abbrechen“ verwirft sie; das Gegenteil einer wartenden Änderung hebt sie auf. Speichern braucht eine Verbindung |
 | Diashow, Zoom des Rasters (2.3) | fehlt |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige, kein Ändern) |

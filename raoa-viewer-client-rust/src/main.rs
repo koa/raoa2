@@ -6,6 +6,7 @@ mod error;
 mod filter;
 mod login;
 mod model;
+mod pending;
 mod pages;
 mod serde;
 mod utils;

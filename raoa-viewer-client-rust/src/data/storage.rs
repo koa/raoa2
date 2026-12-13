@@ -12,6 +12,8 @@ const INDEX_DB_NAME: &str = "photos";
 const ALBUM_LIST: &str = "albums";
 const ALBUM_ENTRIES: &str = "album_entries";
 const ALBUM_ENTRIES_IDX_ALBUM: &str = "album";
+const PENDING_KEYWORDS: &str = "pending_keywords";
+const PENDING_KEYWORDS_IDX_ALBUM: &str = "album";
 
 #[derive(Debug)]
 pub struct StorageAccess {
@@ -40,12 +42,17 @@ impl From<rexie::Error> for StorageError {
 impl StorageAccess {
     pub async fn new() -> Result<StorageAccess, StorageError> {
         let db = Rexie::builder(INDEX_DB_NAME)
-            .version(1)
+            .version(2)
             .add_object_store(ObjectStore::new(ALBUM_LIST).key_path("id"))
             .add_object_store(
                 ObjectStore::new(ALBUM_ENTRIES)
                     .key_path("entry_id")
                     .add_index(Index::new(ALBUM_ENTRIES_IDX_ALBUM, "album_id")),
+            )
+            .add_object_store(
+                ObjectStore::new(PENDING_KEYWORDS)
+                    .key_path("key")
+                    .add_index(Index::new(PENDING_KEYWORDS_IDX_ALBUM, "album_id")),
             )
             .build()
             .await?;
@@ -157,6 +164,50 @@ impl StorageAccess {
         }
         Ok(ret.into_boxed_slice())
     }
+    /// The tag changes of an album that are not sent to the server yet.
+    pub async fn list_pending_keywords(
+        &self,
+        album_id: &str,
+    ) -> Result<Vec<PendingKeyword>, StorageError> {
+        let tx = self
+            .db
+            .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadOnly)?;
+        let index = tx.store(PENDING_KEYWORDS)?.index(PENDING_KEYWORDS_IDX_ALBUM)?;
+        let key_value = JsValue::from_str(album_id);
+        let range = KeyRange::only(&key_value).map_err(|e| rexie::Error::IdbError(e))?;
+        index
+            .get_all(Some(range), None)
+            .await?
+            .into_iter()
+            .map(|v| serde_wasm_bindgen::from_value(v).map_err(StorageError::from))
+            .collect()
+    }
+    pub async fn store_pending_keywords(
+        &self,
+        changes: impl IntoIterator<Item = PendingKeyword>,
+    ) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadWrite)?;
+        let store = tx.store(PENDING_KEYWORDS)?;
+        for change in changes {
+            store.put(&serde_wasm_bindgen::to_value(&change)?, None).await?;
+        }
+        Ok(())
+    }
+    pub async fn delete_pending_keywords(
+        &self,
+        keys: impl IntoIterator<Item = String>,
+    ) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadWrite)?;
+        let store = tx.store(PENDING_KEYWORDS)?;
+        for key in keys {
+            store.delete(JsValue::from_str(&key)).await?;
+        }
+        Ok(())
+    }
     pub async fn store_album_entries(
         &self,
         entries: impl IntoIterator<Item = AlbumEntry>,
@@ -236,6 +287,32 @@ impl AlbumDetails {
             entry_count,
             fnch_album_id,
         }
+    }
+}
+
+/// A tag change that waits for "Speichern". One record per entry and tag, the last wish wins.
+#[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
+pub struct PendingKeyword {
+    pub key: String,
+    pub album_id: String,
+    pub entry_id: String,
+    pub keyword: String,
+    /// `true`: add the tag, `false`: remove it
+    pub add: bool,
+}
+
+impl PendingKeyword {
+    pub fn new(album_id: &str, entry_id: &str, keyword: &str, add: bool) -> Self {
+        Self {
+            key: Self::key_of(album_id, entry_id, keyword),
+            album_id: album_id.to_string(),
+            entry_id: entry_id.to_string(),
+            keyword: keyword.to_string(),
+            add,
+        }
+    }
+    pub fn key_of(album_id: &str, entry_id: &str, keyword: &str) -> String {
+        format!("{album_id}\u{1f}{entry_id}\u{1f}{keyword}")
     }
 }
 
