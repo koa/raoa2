@@ -13,7 +13,6 @@ public class CoordinatorProperties {
     private int concurrentProcessingImages = 10;
     private int concurrentProcessingAlbums = 2;
     private Duration processTimeout = Duration.ofMinutes(15);
-    private String imageProcessorUrl = "discovery://image-processor";
     private String mediaProcessorTemplate;
     /** Command of the media processor when it runs as local process (profile "local"). */
     private List<String> localProcessorCommand = List.of();

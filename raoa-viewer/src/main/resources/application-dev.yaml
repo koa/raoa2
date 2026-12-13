@@ -33,12 +33,7 @@ security:
       jwk:
         key-set-uri: https://www.googleapis.com/oauth2/v3/certs
 raoa:
-  media: /media
   repository: /tmp/photos
-  viewer:
-    cache-dir: /tmp/raoa/cache
-    data-dir: /tmp/raoa/data
-  metadata-cache: /tmp/raoa/metadataCache
 management:
   endpoint:
     health:

@@ -32,5 +32,3 @@ raoa:
   import-dir: ${RAOA_DIR:/tmp/raoa}/import
   viewer:
     local-jwt-public-key: ${RAOA_DIR:/tmp/raoa}/jwt-public.pem
-    allow-also-debugging: true
-    data-dir: ${RAOA_DIR:/tmp/raoa}/data

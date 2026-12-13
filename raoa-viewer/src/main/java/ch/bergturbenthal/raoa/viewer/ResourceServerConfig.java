@@ -103,8 +103,6 @@ public class ResourceServerConfig {
     }
 
     @Bean
-    // @ConditionalOnProperty(prefix = "raoa.viewer", name = "allowAlsoDebugging", havingValue =
-    // "true")
     CorsConfigurationSource corsConfigurationSource() {
         log.info("Allow Access from localhost:4200");
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

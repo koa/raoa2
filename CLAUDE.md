@@ -100,7 +100,7 @@
   `iss=https://accounts.google.com`, `sub=<raoa.superuser>`, `exp`, `name`, `email`, `email_verified=true` (fehlt
   `email_verified`, schlägt `requestAccess` mit NPE fehl). Der Superuser entsteht nur über die Mutation
   `requestAccess`; der Koordinator legt ihn im Minutentakt (`InitAdminUserIfMissing`) an und setzt danach das
-  Superuser-Flag (ein weiterer Lauf). `raoa.viewer.enable-authentication` wird im Code nicht gelesen.
+  Superuser-Flag (ein weiterer Lauf).
 - JVM-Locale: mit `LC_ALL=C.utf8` starten, sonst scheitern Dateien mit Umlauten (`InvalidPathException`).
 - Grosse Alben (Zehntausende Dateien, >60 GB) brauchen Stunden: der Poller schreibt `AlbumData` erst nach der
   Verarbeitung. Für schnelle Tests im `--shared`-Klon einen Commit mit Teilmenge der Dateien erzeugen
