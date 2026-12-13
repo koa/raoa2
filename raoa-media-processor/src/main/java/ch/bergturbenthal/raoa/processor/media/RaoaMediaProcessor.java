@@ -2,6 +2,7 @@ package ch.bergturbenthal.raoa.processor.media;
 
 import ch.bergturbenthal.raoa.elastic.RaoaElasticConfiguration;
 import ch.bergturbenthal.raoa.processor.media.properties.JobProperties;
+import ch.bergturbenthal.raoa.processor.media.properties.VideoEncoderProperties;
 import ch.bergturbenthal.raoa.processor.media.service.Processor;
 import ch.bergturbenthal.raoa.processor.media.service.impl.DefaultProcessor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,7 +15,7 @@ import org.springframework.context.annotation.Import;
 
 @SpringBootApplication()
 @Import({ RaoaElasticConfiguration.class })
-@EnableConfigurationProperties(JobProperties.class)
+@EnableConfigurationProperties({ JobProperties.class, VideoEncoderProperties.class })
 @ComponentScan(basePackageClasses = { DefaultProcessor.class })
 @Slf4j
 public class RaoaMediaProcessor {

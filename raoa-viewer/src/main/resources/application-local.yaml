@@ -27,10 +27,10 @@ spring:
   elasticsearch:
     uris: http://127.0.0.1:9200
 raoa:
-  local-jwt-public-key: ${RAOA_DIR:/tmp/raoa}/jwt-public.pem
   repository: ${RAOA_REPOSITORY:/photos}
   thumbnail-dir: ${RAOA_DIR:/tmp/raoa}/thumbnails
   import-dir: ${RAOA_DIR:/tmp/raoa}/import
   viewer:
+    local-jwt-public-key: ${RAOA_DIR:/tmp/raoa}/jwt-public.pem
     allow-also-debugging: true
     data-dir: ${RAOA_DIR:/tmp/raoa}/data

@@ -1,11 +1,12 @@
 package ch.bergturbenthal.raoa.viewer;
 
+import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.interfaces.RSAPublicKey;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -22,7 +23,11 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 @Profile("local")
 public class LocalJwtConfig {
     @Bean
-    JwtDecoder localJwtDecoder(@Value("${raoa.local-jwt-public-key}") final String publicKeyFile) throws IOException {
+    JwtDecoder localJwtDecoder(final ViewerProperties properties) throws IOException {
+        final File publicKeyFile = properties.getLocalJwtPublicKey();
+        if (publicKeyFile == null) {
+            throw new IllegalStateException("raoa.viewer.local-jwt-public-key is not configured");
+        }
         try (InputStream in = new FileInputStream(publicKeyFile)) {
             final RSAPublicKey key = RsaKeyConverters.x509().convert(in);
             log.info("Using local JWT public key {} (modulus hash {})", publicKeyFile, key.getModulus().hashCode());

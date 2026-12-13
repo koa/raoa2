@@ -101,13 +101,14 @@ public class Poller {
             return Tuples.of(1000, Map.of());
         if (lowerFilename.endsWith(".nef"))
             return Tuples.of(100, Map.of());
-        if (lowerFilename.endsWith(".mp4"))
-            return Tuples.of(1, coordinatorProperties.getVideoResource().entrySet().stream()
-                    .collect(Collectors.toMap(Map.Entry::getKey, e -> new Quantity(e.getValue()))));
-        if (lowerFilename.endsWith(".mkv"))
-            return Tuples.of(1, coordinatorProperties.getVideoResource().entrySet().stream()
-                    .collect(Collectors.toMap(Map.Entry::getKey, e -> new Quantity(e.getValue()))));
+        if (lowerFilename.endsWith(".mp4") || lowerFilename.endsWith(".mkv"))
+            return Tuples.of(1, videoResources());
         return Tuples.of(0, Map.of());
+    }
+
+    private Map<String, Quantity> videoResources() {
+        return coordinatorProperties.getVideoResource().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> new Quantity(String.valueOf(e.getValue()))));
     }
 
     @Scheduled(fixedDelay = 5 * 1000, initialDelay = 500)

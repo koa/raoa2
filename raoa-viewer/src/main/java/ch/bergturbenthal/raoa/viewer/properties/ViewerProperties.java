@@ -25,6 +25,8 @@ public class ViewerProperties {
     private String mediaUrlSecret;
     /** how long a signed media link stays valid */
     private Duration mediaUrlValidity = Duration.ofHours(6);
+    /** Development only (profile "local"): public key (x509, pem) that signs the accepted JWTs, see LocalJwtConfig. */
+    private File localJwtPublicKey;
 
     public ViewerProperties() throws IOException {
 

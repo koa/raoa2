@@ -38,9 +38,13 @@
 - Video previews exist from 800 pixels up (`FileAndScale.hasVideo()`); the 100 pixel size has only the still image, because
   the client plays videos in the single view only. The poller and the media processor use the same rule, otherwise an
   entry would never count as processed.
-- Experimental video encoding (`VideoEncoding` in the media processor): `raoa.processor.video-encoder` =
+- Own Spring properties live only in `@ConfigurationProperties` classes (`Properties` in libs, `ViewerProperties`,
+  `CoordinatorProperties`, `JobProperties`, `VideoEncoderProperties`), with typed fields (`Duration`, `DataSize`, enums,
+  `File`), not as `@Value` strings. An empty string binds to `File("")`: map it to null in the setter. A `Map` default is
+  merged with the configured entries, not replaced (`raoa.coordinator.video-resource`).
+- Experimental video encoding (`VideoEncoding` in the media processor, settings in `VideoEncoderProperties`): `raoa.processor.video-encoder` =
   `legacy` (default, exact former ffmpeg command, production unchanged), `software`, `vaapi`, `nvenc`, `qsv` or
-  `auto` (probes nvenc, vaapi, qsv with a 1 s test encode). `raoa.processor.vaapi-kbps-per-megapixel` (default 4000, 0 = constant qp 24) sets the vaapi bitrate by picture size; `vaapi` decodes and scales on the cpu and only encodes on the card (`raoa.processor.vaapi-hw-decode=true` lets the card decode too (cpu scales); `raoa.processor.vaapi-full-hardware=true` does everything on the card, but that hangs on the amd igpu of the dev environment from 1280x720); `raoa.processor.hwenc-stall-timeout-seconds` (default 120) kills a hardware encode that prints no progress and redoes it in software; `raoa.processor.hwenc-log-file` (helm `videoEncoder.logFile`, e.g. `/cache/hwenc.log`) appends the results to a file, since the job pods are deleted; `raoa.processor.vaapi-device` defaults to
+  `auto` (probes nvenc, vaapi, qsv with a 1 s test encode). `raoa.processor.vaapi-kbps-per-megapixel` (default 4000, 0 = constant qp 24) sets the vaapi bitrate by picture size; `vaapi` decodes and scales on the cpu and only encodes on the card (`raoa.processor.vaapi-hw-decode=true` lets the card decode too (cpu scales); `raoa.processor.vaapi-full-hardware=true` does everything on the card, but that hangs on the amd igpu of the dev environment from 1280x720); `raoa.processor.hwenc-stall-timeout` (duration, default 2m, at least 10s) kills a hardware encode that prints no progress and redoes it in software; `raoa.processor.hwenc-log-file` (helm `videoEncoder.logFile`, e.g. `/cache/hwenc.log`) appends the results to a file, since the job pods are deleted; `raoa.processor.vaapi-device` defaults to
   `/dev/dri/renderD128`. A failing hardware encode falls back to libx264 for that file; after 3 failures in a row the
   processor stays on software. All diagnostics carry the log prefix `[hwenc]` (ffmpeg build, devices, per-file
   `encoder=… exit=… took=…`, stderr tail on failure). Helm: `videoEncoder.mode/vaapiDevice/deviceResource/supplementalGroups` (device plugin resource such as `devic.es/video`, not hostPath).
@@ -75,7 +79,7 @@
 ### Lokaler Betrieb ohne Kubernetes (Profil `local`)
 
 - Viewer, Koordinator und Media-Processor haben je ein `application-local.yaml` (Kubernetes aus, JWT-Prüfung im
-  Viewer mit lokalem Schlüssel (`${RAOA_DIR}/jwt-public.pem`, RS256; `sub` = `raoa.superuser`), Elasticsearch auf `127.0.0.1:9200`). Der `kubernetes:`-Import steht nur noch im Profil `!local`.
+  Viewer mit lokalem Schlüssel (`raoa.viewer.local-jwt-public-key` = `${RAOA_DIR}/jwt-public.pem`, RS256; `sub` = `raoa.superuser`), Elasticsearch auf `127.0.0.1:9200`). Der `kubernetes:`-Import steht nur noch im Profil `!local`.
   Im Profil `local` startet der `LocalMediaProcessor` den Media-Processor als lokalen Prozess
   (`raoa.coordinator.local-processor-command[n]`: java, `-Dspring.profiles.active=local`, `-cp`, Hauptklasse
   `ch.bergturbenthal.raoa.processor.media.RaoaMediaProcessor`; Classpath via

@@ -2,7 +2,7 @@ package ch.bergturbenthal.raoa.processor.media.service.impl;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import ch.bergturbenthal.raoa.processor.media.properties.VideoEncoderProperties;
 import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
@@ -10,6 +10,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,12 +23,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Chooses how videos are encoded. EXPERIMENTAL: everything except {@code legacy} (the former behaviour and the default)
- * is meant for tests on a machine with an encoder device, and logs a lot (prefix {@code [hwenc]}).
- * <p>
- * {@code raoa.processor.video-encoder}: {@code legacy} (as before: {@code -hwaccel auto}, software encoder),
- * {@code software} (explicit libx264), {@code vaapi}, {@code nvenc}, {@code qsv}, or {@code auto} (probes nvenc, vaapi
- * and qsv with a one second test encode and takes the first that works). If a hardware encode fails, the video is
- * encoded in software, and after {@value #MAX_HW_FAILURES} failures in a row the hardware encoder is not used any more.
+ * is meant for tests on a machine with an encoder device, and logs a lot (prefix {@code [hwenc]}). The settings are in
+ * {@link VideoEncoderProperties} ({@code raoa.processor.*}). If a hardware encode fails, the video is encoded in
+ * software, and after {@value #MAX_HW_FAILURES} failures in a row the hardware encoder is not used any more.
  */
 @Slf4j
 @Component
@@ -46,70 +46,45 @@ public class VideoEncoding {
     public record Plan(Encoder encoder, List<String> command) {
     }
 
-    private final String mode;
     private static final int HW_MIN_SIZE = 128;
     private static final int HW_MAX_SIZE = 4096;
-    private final String vaapiDevice;
-    /**
-     * target bitrate of the vaapi encoder in kbit/s per megapixel (average, with 50 percent headroom). The default
-     * gives about 1.4 Mbit/s for 800x450 and 8 Mbit/s for full hd. 0 or less switches to a constant quantizer (qp 24),
-     * which produced previews of a third of the source size.
-     */
-    /** a hardware encode that writes no progress for this long (seconds) is killed and redone in software */
-    @Value("${raoa.processor.hwenc-stall-timeout-seconds:120}")
-    private int stallTimeoutSeconds = 120;
+    private static final Duration MIN_STALL_TIMEOUT = Duration.ofSeconds(10);
 
-    /** decode and scale on the card as well; hangs at 1280x720 and above on the amd igpu of the dev environment */
-    @Value("${raoa.processor.vaapi-full-hardware:false}")
-    private boolean vaapiFullHardware = false;
-
-    /** let the card decode as well in the hybrid chain (frames return to the cpu for scaling) */
-    @Value("${raoa.processor.vaapi-hw-decode:false}")
-    private boolean vaapiHardwareDecode = false;
-
-    @Value("${raoa.processor.hwenc-log-file:}")
-    private String logFile = "";
-
-    @Value("${raoa.processor.vaapi-kbps-per-megapixel:4000}")
-    private int vaapiKbpsPerMegapixel = 4000;
+    private final VideoEncoderProperties properties;
     private final AtomicReference<Encoder> selected = new AtomicReference<>(Encoder.LEGACY);
     private final AtomicInteger hardwareFailures = new AtomicInteger();
 
-    public VideoEncoding(@Value("${raoa.processor.video-encoder:legacy}") final String mode,
-            @Value("${raoa.processor.vaapi-device:/dev/dri/renderD128}") final String vaapiDevice) {
-        this.mode = mode.trim().toLowerCase();
-        this.vaapiDevice = vaapiDevice;
+    public VideoEncoding(final VideoEncoderProperties properties) {
+        this.properties = properties;
     }
 
     @PostConstruct
     void init() {
-        log.info("[hwenc] video-encoder={} vaapi-device={}", mode, vaapiDevice);
+        final VideoEncoderProperties.Mode mode = properties.getVideoEncoder();
+        log.info("[hwenc] video-encoder={} vaapi-device={}", mode, properties.getVaapiDevice());
         switch (mode) {
-            case "legacy" -> selected.set(Encoder.LEGACY);
-            case "software" -> selected.set(Encoder.SOFTWARE);
-            case "vaapi" -> {
+            case LEGACY -> selected.set(Encoder.LEGACY);
+            case SOFTWARE -> selected.set(Encoder.SOFTWARE);
+            case VAAPI -> {
                 logDiagnostics();
                 selected.set(Encoder.VAAPI);
             }
-            case "nvenc" -> {
+            case NVENC -> {
                 logDiagnostics();
                 selected.set(Encoder.NVENC);
             }
-            case "qsv" -> {
+            case QSV -> {
                 logDiagnostics();
                 selected.set(Encoder.QSV);
             }
-            case "auto" -> {
+            case AUTO -> {
                 logDiagnostics();
                 selected.set(probe());
             }
-            default -> {
-                log.warn("[hwenc] unknown video-encoder '{}', using legacy", mode);
-                selected.set(Encoder.LEGACY);
-            }
         }
         log.info("[hwenc] selected encoder: {}", selected.get());
-        record("selected encoder " + selected.get() + " (mode " + mode + ", device " + vaapiDevice + ")");
+        record("selected encoder " + selected.get() + " (mode " + mode + ", device " + properties.getVaapiDevice()
+                + ")");
     }
 
     public Plan plan(final File input, final File output, final String scale) {
@@ -157,7 +132,8 @@ public class VideoEncoding {
     }
 
     public Duration stallTimeout() {
-        return Duration.ofSeconds(Math.max(10, stallTimeoutSeconds));
+        final Duration configured = properties.getHwencStallTimeout();
+        return configured.compareTo(MIN_STALL_TIMEOUT) < 0 ? MIN_STALL_TIMEOUT : configured;
     }
 
     /**
@@ -165,13 +141,13 @@ public class VideoEncoding {
      * whose pod is deleted at the end, so the results of a test run are kept on a persistent volume.
      */
     public synchronized void record(final String text) {
-        if (logFile == null || logFile.isBlank()) {
+        final File logFile = properties.getHwencLogFile();
+        if (logFile == null) {
             return;
         }
         try {
-            java.nio.file.Files.writeString(java.nio.file.Path.of(logFile),
-                    java.time.Instant.now() + " " + text + System.lineSeparator(), StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            Files.writeString(logFile.toPath(), Instant.now() + " " + text + System.lineSeparator(),
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException | RuntimeException ex) {
             log.warn("[hwenc] cannot write {}: {}", logFile, ex.toString());
         }
@@ -179,7 +155,8 @@ public class VideoEncoding {
 
     /** bitrate from the size of the picture; the height is estimated as 16:9 when only the width is given */
     private List<String> vaapiRateControl(final String scale) {
-        if (vaapiKbpsPerMegapixel <= 0) {
+        final int kbpsPerMegapixel = properties.getVaapiKbpsPerMegapixel();
+        if (kbpsPerMegapixel <= 0) {
             return List.of("-qp", "24");
         }
         final String[] parts = scale.split(":");
@@ -188,7 +165,7 @@ public class VideoEncoding {
             return List.of("-qp", "24");
         }
         final double height = parts.length > 1 ? parseSize(parts[1], width * 9 / 16) : width * 9 / 16;
-        final int kbps = (int) Math.max(200, width * height / 1_000_000 * vaapiKbpsPerMegapixel);
+        final int kbps = (int) Math.max(200, width * height / 1_000_000 * kbpsPerMegapixel);
         return List.of("-rc_mode", "VBR", "-b:v", kbps + "k", "-maxrate", kbps * 3 / 2 + "k", "-bufsize",
                 kbps * 2 + "k");
     }
@@ -215,8 +192,8 @@ public class VideoEncoding {
                     "-movflags", "+faststart", "-vf", "scale=" + scale, out);
             case VAAPI -> {
                 final List<String> command = new ArrayList<>(
-                        List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device", vaapiDevice));
-                if (vaapiFullHardware) {
+                        List.of("ffmpeg", "-y", "-nostdin", "-vaapi_device", vaapiDevice()));
+                if (properties.isVaapiFullHardware()) {
                     // decoding, scaling and encoding on the card: fast, but it hangs on the amd igpu at 1280x720 and
                     // above (scale_vaapi into h264_vaapi)
                     command.addAll(List.of("-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-i", in, "-vf",
@@ -224,7 +201,7 @@ public class VideoEncoding {
                 } else {
                     // decoding and scaling on the cpu, only the encoder runs on the card. With vaapi-hw-decode the card
                     // decodes as well, and the frames come back to the cpu for scaling (no scale_vaapi)
-                    if (vaapiHardwareDecode) {
+                    if (properties.isVaapiHwDecode()) {
                         command.addAll(List.of("-hwaccel", "vaapi"));
                     }
                     command.addAll(List.of("-i", in, "-vf", "scale=" + hwScale + ",format=nv12,hwupload"));
@@ -243,6 +220,10 @@ public class VideoEncoding {
         };
     }
 
+    private String vaapiDevice() {
+        return properties.getVaapiDevice().getPath();
+    }
+
     // ---- diagnostics and probing (only for the experimental modes) ----
 
     private void logDiagnostics() {
@@ -251,8 +232,8 @@ public class VideoEncoding {
         run("ffmpeg h264 encoders", List.of("sh", "-c", "ffmpeg -hide_banner -encoders 2>&1 | grep -E 'h264|264'"), 0);
         run("devices", List.of("sh", "-c", "ls -l /dev/dri /dev/nvidia* 2>&1; id"), 0);
         run("nvidia-smi", List.of("sh", "-c", "command -v nvidia-smi >/dev/null && nvidia-smi -L || echo none"), 0);
-        run("vainfo", List.of("sh", "-c", "command -v vainfo >/dev/null && vainfo --display drm --device " + vaapiDevice
-                + " 2>&1 | head -30 || echo none"), 0);
+        run("vainfo", List.of("sh", "-c", "command -v vainfo >/dev/null && vainfo --display drm --device "
+                + vaapiDevice() + " 2>&1 | head -30 || echo none"), 0);
     }
 
     private Encoder probe() {
@@ -261,8 +242,9 @@ public class VideoEncoding {
             final List<String> command = switch (candidate) {
                 case NVENC -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-f", "lavfi", "-i", TEST_SOURCE, "-c:v",
                         "h264_nvenc", "-f", "null", "-");
-                case VAAPI -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-vaapi_device", vaapiDevice, "-f", "lavfi",
-                        "-i", TEST_SOURCE, "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-f", "null", "-");
+                case VAAPI -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-vaapi_device", vaapiDevice(), "-f",
+                        "lavfi", "-i", TEST_SOURCE, "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-f", "null",
+                        "-");
                 case QSV -> List.of("ffmpeg", "-hide_banner", "-nostdin", "-init_hw_device", "qsv=hw",
                         "-filter_hw_device", "hw", "-f", "lavfi", "-i", TEST_SOURCE, "-vf",
                         "format=nv12,hwupload=extra_hw_frames=64", "-c:v", "h264_qsv", "-f", "null", "-");

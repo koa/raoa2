@@ -17,5 +17,6 @@ public class CoordinatorProperties {
     private String mediaProcessorTemplate;
     /** Command of the media processor when it runs as local process (profile "local"). */
     private List<String> localProcessorCommand = List.of();
-    private Map<String, String> videoResource = Map.of("squat.ai/video", "1");
+    /** Extended resources (name to count) that a job for a video file requests, e.g. {@code devic.es/video: 1}. */
+    private Map<String, Integer> videoResource = Map.of("squat.ai/video", 1);
 }
