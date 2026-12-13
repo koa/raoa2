@@ -7,7 +7,7 @@ use crate::{
     pages::{album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
 };
 use yew::{html, Html};
-use yew_nested_router::Target;
+use yew_nested_router::{prelude::Target as _, Target};
 
 /// All pages. The paths are free to differ from the classic client (see docs/routing-next.md).
 #[derive(Clone, Debug, PartialEq, Eq, Target)]
@@ -179,6 +179,42 @@ impl AppRoute {
     pub fn switch_header(self, login_button: Html) -> Html {
         html! {<PageHeader route={self} {login_button}/>}
     }
+    /// The address of the same page in the classic client, with `ui=classic` so that the choice is stored.
+    /// The same table is in the start script of `index-yew.html` (`toClassic`); filter names are the same in both.
+    pub fn classic_url(&self) -> String {
+        let path = match self {
+            AppRoute::Home | AppRoute::Albums { .. } => "/album".to_string(),
+            AppRoute::Album { id, view } => match view {
+                AlbumRoute::Grid { .. } => format!("/album/{id}"),
+                AlbumRoute::Entry { id: entry, .. } => format!("/album/{id}/media/{entry}"),
+                AlbumRoute::Manage => format!("/album/{id}/manage"),
+            },
+            AppRoute::Overview => "/welcome".to_string(),
+            AppRoute::Admin { page } => match page {
+                AdminRoute::Overview => "/welcome".to_string(),
+                AdminRoute::Requests => "/process-pending-requests".to_string(),
+                AdminRoute::Users => "/manage-users".to_string(),
+                AdminRoute::User { id } => format!("/manage-users/user/{id}"),
+                AdminRoute::Groups => "/manage-teams".to_string(),
+                AdminRoute::Group { id } => format!("/manage-teams/{id}"),
+            },
+            AppRoute::Import => "/import".to_string(),
+            AppRoute::Sync => "/sync".to_string(),
+            AppRoute::Presentation => "/presentation".to_string(),
+            AppRoute::Auth { .. } => "/album".to_string(),
+        };
+        // the query of the filter has the same names in both clients
+        let mut url = url::Url::parse("http://x/").expect("valid url");
+        let _ = self.append_url(&mut url);
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in url.query_pairs() {
+            if matches!(&*key, "keyword" | "c" | "tf" | "tu" | "tr" | "t") {
+                query.append_pair(&key, &value);
+            }
+        }
+        query.append_pair("ui", "classic");
+        format!("{path}?{}", query.finish())
+    }
     /// The routes from the top level down to this one, following `parent()`.
     pub fn trail(&self) -> Vec<AppRoute> {
         let mut trail = vec![self.clone()];
@@ -324,6 +360,34 @@ mod test {
                 }
             )
         );
+    }
+    #[test]
+    fn classic_addresses() {
+        assert_eq!(AppRoute::albums().classic_url(), "/album?ui=classic");
+        let entry = AppRoute::entry(
+            "abc",
+            "e1",
+            FilterParams {
+                keywords: Some(KeywordList(vec!["Pferd".into()])),
+                combine: Some(Combine::Or),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            entry.classic_url(),
+            "/album/abc/media/e1?keyword=Pferd&c=o&ui=classic"
+        );
+        // what only the new client knows is not carried over
+        let grid = AppRoute::Album {
+            id: "abc".into(),
+            view: AlbumRoute::Grid {
+                filter: FilterParams::default(),
+                select: Some(IdList(vec!["e1".into()])),
+            },
+        };
+        assert_eq!(grid.classic_url(), "/album/abc?ui=classic");
+        let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };
+        assert_eq!(user.classic_url(), "/manage-users/user/u1?ui=classic");
     }
     #[test]
     fn manage_and_admin() {

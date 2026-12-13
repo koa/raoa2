@@ -27,8 +27,8 @@ watch = ["src", "index-yew.html", "node/main.js", "node/package.json", "node/src
 
 [build]
 target = "index-yew.html"
-dist = "target/classes/resources"
+dist = "target/classes/resources/next"
 filehash = true
-public_url = "/"
+public_url = "/next/"
 
 

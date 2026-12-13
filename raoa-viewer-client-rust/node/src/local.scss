@@ -229,3 +229,14 @@ ol.image-blocks > li.spacer {
 .auth-callback {
   padding: 1rem;
 }
+
+.ui-switch {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .ui-switch {
+    font-size: 0.75rem;
+  }
+}
