@@ -27,8 +27,8 @@ class LoginProvidersConfigTest {
         named.setIssuer("https://other.example.org/realm");
         named.setTitle("Other");
         named.setAudience("other-client");
-        properties.getAuthProviders().add(pocket);
-        properties.getAuthProviders().add(named);
+        properties.getAuthProviders().put("a", pocket);
+        properties.getAuthProviders().put("b", named);
         final var providers = new ViewController(properties).clientProperties().getLoginProviders();
         assertEquals(3, providers.size());
         assertEquals("login-example-org", providers.get(1).getId());

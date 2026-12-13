@@ -132,7 +132,7 @@
   Anbieter, der Signatur, Ablauf, Aussteller und Audience prüft; unbekannte Aussteller werden abgewiesen. Google bleibt
   (Client-ID `raoa.viewer.client-properties.google-client-id` als Audience, Schlüssel aus
   `spring.security.oauth2.resourceserver.jwt.jwk-set-uri`). Weitere OIDC-Anbieter (zum Beispiel PocketID) stehen in
-  `raoa.viewer.auth-providers[n]` (`issuer`, `audience`, optional `jwk-set-uri`, sonst Discovery; Helm
+  `raoa.viewer.auth-providers.<name>` (Map, keine Liste: ConfigMap-Schlüssel dürfen keine `[ ]` enthalten; `issuer`, `audience`, optional `jwk-set-uri`, sonst Discovery; Helm
   `security.authProviders`). Ein Benutzer wird über `authority` (= `iss` ohne `https://`) und `sub` erkannt, ein Anbieter
   braucht also eine eigene Zugriffsanfrage. Der Admin ordnet die Anfrage in der Seite der offenen Anfragen einem
   bestehenden Benutzer zu (Mutation `assignRequestToUser`, fügt `authentications` hinzu) oder legt einen neuen an;

@@ -32,7 +32,7 @@ public class AuthProvidersConfig {
                 MultiIssuerJwtDecoder.lazy(() -> MultiIssuerJwtDecoder.withChecks(
                         withAlgorithms(NimbusJwtDecoder.withJwkSetUri(googleKeys)), Set.of(GOOGLE_ISSUER),
                         properties.getClientProperties().getGoogleClientId())));
-        for (final ViewerProperties.AuthProvider provider : properties.getAuthProviders()) {
+        for (final ViewerProperties.AuthProvider provider : properties.getAuthProviders().values()) {
             final String issuer = MultiIssuerJwtDecoder.normalize(provider.getIssuer());
             if (decoders.containsKey(issuer)) {
                 throw new IllegalStateException("Identity provider configured twice: " + provider.getIssuer());

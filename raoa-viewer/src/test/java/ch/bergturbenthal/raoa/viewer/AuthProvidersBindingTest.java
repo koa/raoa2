@@ -14,15 +14,15 @@ class AuthProvidersBindingTest {
     @Test
     void bindsTheProvidersFromTheConfiguration() {
         final Binder binder = new Binder(new MapConfigurationPropertySource(Map.of(
-                "raoa.viewer.auth-providers[0].issuer", "https://login.example.org",
-                "raoa.viewer.auth-providers[0].audience", "viewer-client", "raoa.viewer.auth-providers[0].jwk-set-uri",
-                "https://login.example.org/.well-known/jwks.json")));
+                "raoa.viewer.auth-providers.pocket.issuer", "https://login.example.org",
+                "raoa.viewer.auth-providers.pocket.audience", "viewer-client",
+                "raoa.viewer.auth-providers.pocket.jwk-set-uri", "https://login.example.org/.well-known/jwks.json")));
         final ViewerProperties properties = binder.bind("raoa.viewer", ViewerProperties.class).get();
         assertEquals(1, properties.getAuthProviders().size());
-        assertEquals("https://login.example.org", properties.getAuthProviders().get(0).getIssuer());
-        assertEquals("viewer-client", properties.getAuthProviders().get(0).getAudience());
+        assertEquals("https://login.example.org", properties.getAuthProviders().get("pocket").getIssuer());
+        assertEquals("viewer-client", properties.getAuthProviders().get("pocket").getAudience());
         assertEquals("https://login.example.org/.well-known/jwks.json",
-                properties.getAuthProviders().get(0).getJwkSetUri());
+                properties.getAuthProviders().get("pocket").getJwkSetUri());
     }
 
     @Test

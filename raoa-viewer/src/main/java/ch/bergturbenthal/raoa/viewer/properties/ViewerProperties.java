@@ -1,8 +1,8 @@
 package ch.bergturbenthal.raoa.viewer.properties;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.time.Duration;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -12,8 +12,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class ViewerProperties {
     private boolean newUi = false;
     private ClientProperties clientProperties = new ClientProperties();
-    /** Identity providers besides Google whose tokens are accepted (see AuthProvidersConfig). */
-    private List<AuthProvider> authProviders = new ArrayList<>();
+    /**
+     * Identity providers besides Google whose tokens are accepted (see AuthProvidersConfig), by a name of your choice.
+     * A map, not a list: the keys of a Kubernetes ConfigMap must not contain brackets (auth-providers[0]).
+     */
+    private Map<String, AuthProvider> authProviders = new TreeMap<>();
     /** secret for signed media links, has to be the same on all instances (see MediaUrlSigner) */
     private String mediaUrlSecret;
     /** how long a signed media link stays valid */
