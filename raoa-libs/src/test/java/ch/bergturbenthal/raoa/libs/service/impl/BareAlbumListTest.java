@@ -127,4 +127,24 @@ class BareAlbumListTest {
         assertTrue(BareGitAccess.parseAutoaddLine("2024-05-01T10:15:30+02:00").isPresent());
         assertTrue(BareGitAccess.parseAutoaddLine("garbage").isEmpty());
     }
+
+    @Test
+    void anAlbumOfAnotherProcessIsFoundWithoutTheFullRescan() throws Exception {
+        albumList.createAlbum(List.of("2024", "old")).block(Duration.ofSeconds(30));
+        // second instance on the same directory, like the coordinator next to the viewer
+        final BareAlbumList other = new BareAlbumList(
+                new Properties(root.toFile(), new File(root.toFile(), "thumbnails"), new File(root.toFile(), "import")),
+                new SimpleMeterRegistry(), new ExecutorAsyncService(executor, Optional.empty()));
+        other.resetCache();
+        final int before = other.listAlbums().collectList().block(Duration.ofSeconds(30)).size();
+        other.listAlbums().collectList().block(Duration.ofSeconds(30)); // the first check: nothing changed
+
+        final UUID created = albumList.createAlbum(List.of("2024", "new")).block(Duration.ofSeconds(30));
+        Thread.sleep(BareAlbumList.DIRECTORY_CHECK_INTERVAL.toMillis() + 200);
+
+        final List<UUID> found = other.listAlbums().map(AlbumList.FoundAlbum::getAlbumId).collectList()
+                .block(Duration.ofSeconds(30));
+        assertTrue(found.contains(created), found.toString());
+        assertEquals(before + 1, found.size());
+    }
 }

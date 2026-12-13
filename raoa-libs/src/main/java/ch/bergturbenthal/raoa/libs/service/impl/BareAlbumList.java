@@ -47,10 +47,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -61,6 +64,10 @@ import java.util.stream.Stream;
 public class BareAlbumList implements AlbumList {
     public static final Duration MAX_REPOSITORY_CACHE_TIME = Duration.ofMinutes(5);
     public static final Duration MAX_AUTOINDEX_CACHE_TIME = Duration.ofMinutes(5);
+    /** How often the directories are compared with the last scan. */
+    public static final Duration DIRECTORY_CHECK_INTERVAL = Duration.ofSeconds(5);
+    /** How long a request waits for the list that is read after a change of the directories. */
+    public static final Duration DIRECTORY_CHANGE_WAIT = Duration.ofSeconds(5);
     private static final Collection<String> IMPORTING_TYPES = new HashSet<>(
             Arrays.asList("image/jpeg", "image/tiff", "application/mp4", "video/mp4"));
     /**
@@ -73,6 +80,11 @@ public class BareAlbumList implements AlbumList {
     private final Timer scanTimer;
     private final Counter scanFailures;
     private final AtomicInteger scannedAlbums;
+    /** The albums of the last scan by directory: only new directories have to be opened (see scanRepositories). */
+    private volatile Map<Path, KnownRepository> knownRepositories = Map.of();
+    /** Set if the next scan may reuse {@link #knownRepositories}: the periodic scan reads everything again. */
+    private final AtomicBoolean incrementalScan = new AtomicBoolean();
+    private final AtomicLong nextDirectoryCheck = new AtomicLong(System.nanoTime());
     /*
      * private final ExecutorService ioExecutor = Executors.newFixedThreadPool( 50, new ThreadFactory() { AtomicInteger
      * threadId = new AtomicInteger();
@@ -155,20 +167,67 @@ public class BareAlbumList implements AlbumList {
         autoaddIndex.invalidate();
     }
 
+    /**
+     * The list of the albums. A change of the directories (e.g. a new album that the viewer created) is noticed within
+     * {@link #DIRECTORY_CHECK_INTERVAL}, without reading all the repositories again: only the new ones are opened.
+     */
+    private Mono<Map<UUID, GitAccess>> currentRepositories() {
+        return Mono.defer(() -> {
+            final long now = System.nanoTime();
+            final long next = nextDirectoryCheck.get();
+            if (now - next < 0 || !repositories.hasLoadedOnce()
+                    || !nextDirectoryCheck.compareAndSet(next, now + DIRECTORY_CHECK_INTERVAL.toNanos())) {
+                return repositories.get();
+            }
+            return asyncService.asyncMono(this::directoriesChanged).onErrorReturn(false).flatMap(changed -> {
+                if (!changed) {
+                    return repositories.get();
+                }
+                log.info("The directories of the albums have changed, read the new ones");
+                incrementalScan.set(true);
+                // a slow scan that runs already must not block the caller: it gets the old list then
+                return repositories.getFresh().timeout(DIRECTORY_CHANGE_WAIT).onErrorResume(e -> repositories.get());
+            });
+        });
+    }
+
+    private boolean directoriesChanged() throws IOException {
+        final Set<Path> dirs = new HashSet<>();
+        listSubdirs(repoRootPath, dirs::add);
+        return !dirs.equals(knownRepositories.keySet());
+    }
+
     private Mono<Map<UUID, GitAccess>> scanRepositories() {
         return Mono.defer(() -> {
             final long start = System.nanoTime();
-            return listSubdirs(repoRootPath)
-                    .<GitAccess> map(p -> BareGitAccess.accessOf(p, repoRootPath.relativize(p), asyncService,
-                            processScheduler, meterRegistry))
-                    .flatMap(p -> p.getMetadata().map(m -> Tuples.of(p, m)), 4)
-                    .filter(t1 -> t1.getT2().getAlbumId() != null)
-                    .collectMap(t -> t.getT2().getAlbumId(), Tuple2::getT1).doOnNext(reps -> {
-                        final Duration duration = Duration.ofNanos(System.nanoTime() - start);
-                        scanTimer.record(duration);
-                        scannedAlbums.set(reps.size());
-                        log.info("Read {} albums in {} ms", reps.size(), duration.toMillis());
-                    }).doOnError(e -> scanFailures.increment());
+            final Map<Path, KnownRepository> before = incrementalScan.getAndSet(false) ? knownRepositories : Map.of();
+            return listSubdirs(repoRootPath).flatMap(p -> {
+                final KnownRepository known = before.get(p);
+                if (known != null)
+                    return Mono.just(Tuples.of(p, known));
+                final GitAccess access = BareGitAccess.accessOf(p, repoRootPath.relativize(p), asyncService,
+                        processScheduler, meterRegistry);
+                return access.getMetadata().map(m -> Tuples.of(p, new KnownRepository(access, m.getAlbumId())))
+                        .onErrorResume(ex -> {
+                            // one broken repository must not hide all the others (and is not read again at every
+                            // check of the directories, only by the periodic scan)
+                            log.warn("Cannot read the metadata of " + p, ex);
+                            return Mono.just(Tuples.of(p, new KnownRepository(access, null)));
+                        });
+            }, 4).collectList().map(list -> {
+                final Map<Path, KnownRepository> scanned = new HashMap<>();
+                list.forEach(t -> scanned.put(t.getT1(), t.getT2()));
+                knownRepositories = Map.copyOf(scanned);
+                final Map<UUID, GitAccess> reps = new HashMap<>();
+                scanned.values().stream().filter(k -> k.getAlbumId() != null)
+                        .forEach(k -> reps.put(k.getAlbumId(), k.getAccess()));
+                return reps;
+            }).doOnNext(reps -> {
+                final Duration duration = Duration.ofNanos(System.nanoTime() - start);
+                scanTimer.record(duration);
+                scannedAlbums.set(reps.size());
+                log.info("Read {} albums in {} ms", reps.size(), duration.toMillis());
+            }).doOnError(e -> scanFailures.increment());
         });
     }
 
@@ -231,7 +290,7 @@ public class BareAlbumList implements AlbumList {
             private Mono<Tuple2<UUID, ObjectId>> doImportFile(final Path file, final String originalFileName,
                     final Function<UUID, Mono<Boolean>> albumFilter,
                     final Function<Instant, Mono<UUID>> repositorySelector) {
-                return repositories.get().flatMap(
+                return currentRepositories().flatMap(
                         reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)).flatMap(createTimestamp -> {
                             final String prefix = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss")
                                     .format(createTimestamp.atZone(properties.getTimeZone().toZoneId()));
@@ -262,7 +321,7 @@ public class BareAlbumList implements AlbumList {
 
     @Override
     public Mono<UUID> detectTargetAlbum(final Path file) {
-        return repositories.get().flatMap(reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)))
+        return currentRepositories().flatMap(reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)))
                 .flatMap(this::albumOf);
     }
 
@@ -286,12 +345,12 @@ public class BareAlbumList implements AlbumList {
 
     @Override
     public Flux<FoundAlbum> listAlbums() {
-        return repositories.get().flatMapIterable(Map::entrySet).map(e -> new FoundAlbum(e.getKey(), e.getValue()));
+        return currentRepositories().flatMapIterable(Map::entrySet).map(e -> new FoundAlbum(e.getKey(), e.getValue()));
     }
 
     @Override
     public Flux<String> listParentDirs() {
-        return repositories.get().flatMapIterable(Map::values).flatMap(GitAccess::getFullPath, 2).map(f -> {
+        return currentRepositories().flatMapIterable(Map::values).flatMap(GitAccess::getFullPath, 2).map(f -> {
             final int i = f.lastIndexOf('/');
             if (i < 0)
                 return f;
@@ -301,7 +360,7 @@ public class BareAlbumList implements AlbumList {
 
     @Override
     public Mono<GitAccess> getAlbum(final UUID albumId) {
-        return repositories.get().flatMap(reps -> Mono.justOrEmpty(reps.get(albumId)))
+        return currentRepositories().flatMap(reps -> Mono.justOrEmpty(reps.get(albumId)))
                 // an album that is not in an old list may be a new one: look into the list that is read now
                 .switchIfEmpty(Mono.defer(() -> repositories.isStale()
                         ? repositories.getFresh().flatMap(reps -> Mono.justOrEmpty(reps.get(albumId)))
@@ -343,6 +402,12 @@ public class BareAlbumList implements AlbumList {
 
     private Mono<UUID> albumOf(final Instant timestamp) {
         return autoaddIndex.get().map(i -> i.headMap(timestamp)).filter(t -> !t.isEmpty()).map(t -> t.get(t.lastKey()));
+    }
+
+    @Value
+    private static class KnownRepository {
+        GitAccess access;
+        UUID albumId;
     }
 
     @Value

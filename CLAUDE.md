@@ -44,6 +44,9 @@
   The git servlet of the viewer waits at most 10 s for it (`HttpRepositoryResolver`), so a list that has to be read
   first fails the git request with a 500. Prometheus: `raoa_album_scan_seconds` (duration, count),
   `raoa_album_scan_albums`, `raoa_album_scan_age_seconds` (-1 = not read yet), `raoa_album_scan_failures_total`.
+  Albums that another process created (the viewer, seen by the coordinator) are found within seconds: at most every 5 s
+  a request compares the directory names with the last scan (cheap, no repository is opened) and reads only the new
+  directories. A repository whose metadata cannot be read is skipped (warning) until the next full scan.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.
