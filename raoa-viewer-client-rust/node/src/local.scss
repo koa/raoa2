@@ -216,3 +216,16 @@ ol.image-blocks > li.spacer {
 .pf-v6-c-masthead__main:empty + .pf-v6-c-masthead__content {
   grid-column: 1 / -1;
 }
+
+/* sign-in window */
+.login-overlay {
+  z-index: 1000;
+}
+
+.login-provider {
+  margin-block-start: 1rem;
+}
+
+.auth-callback {
+  padding: 1rem;
+}

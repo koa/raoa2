@@ -3,6 +3,7 @@ use crate::pages::app::App;
 mod components;
 mod data;
 mod error;
+mod login;
 mod model;
 mod pages;
 mod serde;

@@ -2,10 +2,6 @@ use gloo::{
     file::ObjectUrl,
     storage::{LocalStorage, Storage},
 };
-use google_signin_client::{
-    initialize, prompt_async, render_button, ButtonType, DismissedReason, GsiButtonConfiguration,
-    IdConfiguration, PromptResult,
-};
 use itertools::Itertools;
 use log::{error, info};
 use lru::LruCache;
@@ -13,6 +9,7 @@ use ordered_float::OrderedFloat;
 use patternfly_yew::prelude::{Alert, AlertGroup, AlertType};
 use std::{
     borrow::Cow,
+    cell::Cell,
     collections::HashMap,
     fmt::{Debug, Formatter},
     num::NonZero,
@@ -26,8 +23,8 @@ use tokio::sync::{mpsc, watch, Mutex, MutexGuard};
 use tokio_stream::{wrappers::ReceiverStream, Stream, StreamExt};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{window, Blob, Cache, HtmlElement, Navigator, Response, Window};
-use yew::{html, platform::spawn_local, AttrValue, Html, NodeRef};
+use web_sys::{window, Blob, Cache, Navigator, Response, Window};
+use yew::{html, platform::spawn_local, AttrValue, Html};
 
 use crate::{
     data::{
@@ -47,6 +44,7 @@ use crate::{
         storage::{AlbumDetails, AlbumEntry, StorageAccess, StorageError},
     },
     error::FrontendError,
+    login::LoginProvider,
 };
 
 pub mod server_api;
@@ -81,14 +79,28 @@ impl Debug for MediaUrl {
     }
 }
 
+/// Whether the user has to sign in. The data access sets `Required` when a request needs a valid session and there
+/// is none; the sign-in window shows itself then. The state goes back to `Idle` after the sign-in or when the user
+/// closes the window (the data access then continues with the stored data only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginState {
+    Idle,
+    Required,
+}
+
+/// Key of the token in the local storage.
+const JWT_KEY: &str = "jwt";
+
 #[derive(Debug)]
 pub struct DataAccess {
     storage: Mutex<StorageAccess>,
     login_data: watch::Receiver<Option<UserSessionData>>,
     login_data_updater: mpsc::Sender<Option<UserSessionData>>,
-    login_button_ref: NodeRef,
+    login_state: watch::Sender<LoginState>,
+    /// The user closed the sign-in window: requests do not open it again until the user asks for it.
+    login_dismissed: Cell<bool>,
+    providers: Vec<LoginProvider>,
     cache_storage: Cache,
-    client_id: Box<str>,
     thumbnails: Mutex<LruCache<Box<str>, Arc<Mutex<MediaUrl>>>>,
 }
 
@@ -99,10 +111,7 @@ impl PartialEq for DataAccess {
 }
 
 impl DataAccess {
-    pub async fn new(
-        login_button_ref: NodeRef,
-        google_client_id: impl ToString,
-    ) -> Result<Rc<DataAccess>, DataAccessError> {
+    pub async fn new(providers: Vec<LoginProvider>) -> Result<Rc<DataAccess>, DataAccessError> {
         let caches = JsFuture::from(window().unwrap().caches().unwrap().open("thumbnails"))
             .await
             .unwrap()
@@ -125,9 +134,10 @@ impl DataAccess {
             ),
             login_data,
             login_data_updater,
-            login_button_ref,
+            login_state: watch::channel(LoginState::Idle).0,
+            login_dismissed: Cell::new(false),
+            providers,
             cache_storage: caches,
-            client_id: google_client_id.to_string().into(),
             thumbnails: Mutex::new(LruCache::new(
                 NonZero::new(100).expect("should be bigger than 0"),
             )),
@@ -140,10 +150,46 @@ impl DataAccess {
     pub fn login_data(&self) -> &watch::Receiver<Option<UserSessionData>> {
         &self.login_data
     }
+    /// The providers the user can sign in with.
+    pub fn providers(&self) -> &[LoginProvider] {
+        &self.providers
+    }
+    pub fn login_state(&self) -> watch::Receiver<LoginState> {
+        self.login_state.subscribe()
+    }
+    /// Shows the sign-in window (also when no request needs a session).
+    pub fn request_login(&self) {
+        self.login_dismissed.set(false);
+        self.login_state.send_replace(LoginState::Required);
+    }
+    /// Closes the sign-in window without signing in.
+    pub fn dismiss_login(&self) {
+        self.login_dismissed.set(true);
+        self.login_state.send_replace(LoginState::Idle);
+    }
+    /// Takes over the token of a successful sign-in.
     pub async fn update_token(&self, token: impl Into<Box<str>>) {
         info!("Update token");
-        let data = UserSessionData::new(token.into());
+        let token = token.into();
+        if let Err(e) = LocalStorage::set(JWT_KEY, token.clone()) {
+            error!("Cannot update locale storage: {e}");
+        }
+        let data = UserSessionData::new(token);
         if let Err(e) = self.login_data_updater.send(Some(data)).await {
+            error!("Channel closed: {e}");
+        }
+        self.login_state.send_replace(LoginState::Idle);
+    }
+    /// Looks at the stored token again, e.g. after another tab signed in or the page came back from the
+    /// browser cache; a valid token closes the sign-in window.
+    pub async fn refresh_session(&self) {
+        if self.stored_session().await.is_some() {
+            self.login_state.send_replace(LoginState::Idle);
+        }
+    }
+    pub async fn logout(&self) {
+        LocalStorage::delete(JWT_KEY);
+        if let Err(e) = self.login_data_updater.send(None).await {
             error!("Channel closed: {e}");
         }
     }
@@ -348,20 +394,25 @@ impl DataAccess {
         }
         Ok(None)
     }
-    async fn valid_user_session(&self) -> Option<UserSessionData> {
-        if let Ok(token) = LocalStorage::get::<Box<str>>("jwt") {
-            let current_session = UserSessionData::new(token);
-            let login_updater = self.login_data_updater.clone();
-            if current_session.is_token_valid() {
-                if let Err(e) = login_updater.send(Some(current_session.clone())).await {
-                    error!("Cannot login: {e}");
-                }
-                return Some(current_session);
+    /// The stored session if it is still valid.
+    async fn stored_session(&self) -> Option<UserSessionData> {
+        let token = LocalStorage::get::<Box<str>>(JWT_KEY).ok()?;
+        let session = UserSessionData::new(token);
+        if !session.is_token_valid() {
+            return None;
+        }
+        if self.login_data.borrow().as_ref() != Some(&session) {
+            if let Err(e) = self.login_data_updater.send(Some(session.clone())).await {
+                error!("Cannot login: {e}");
             }
         }
-        // hide login button (if still visible)
-        if let Some(login_button_ref) = self.login_button_ref.cast::<HtmlElement>() {
-            login_button_ref.set_hidden(true);
+        Some(session)
+    }
+    /// A valid session; asks the user to sign in if there is none. `None` if offline or if the user closed the
+    /// sign-in window.
+    async fn valid_user_session(&self) -> Option<UserSessionData> {
+        if let Some(session) = self.stored_session().await {
+            return Some(session);
         }
         let online = window()
             .as_ref()
@@ -369,81 +420,17 @@ impl DataAccess {
             .as_ref()
             .map(Navigator::on_line)
             .unwrap_or(false);
-        if !online {
+        if !online || self.login_dismissed.get() {
             return None;
         }
-
-        let login_data_receiver = self.login_data();
-        let session_data = login_data_receiver.borrow();
-        if let Some(session) = &*session_data {
-            if session.is_token_valid() {
-                return Some(session.clone());
-            }
+        self.login_state.send_replace(LoginState::Required);
+        let mut state = self.login_state.subscribe();
+        if let Err(e) = state.wait_for(|state| *state == LoginState::Idle).await {
+            error!("Cannot wait for the sign-in: {e}");
+            return None;
         }
-        drop(session_data);
-
-        let mut configuration = IdConfiguration::new(self.client_id.clone().into_string());
-        //configuration.set_auto_select(true);
-
-        let login_updater = self.login_data_updater.clone();
-        configuration.set_callback(Box::new(move |response| {
-            let login_updater = login_updater.clone();
-            spawn_local(async move {
-                let jwt_token_as_string = response.credential().to_string().into_boxed_str();
-                if let Err(e) = LocalStorage::set("jwt", jwt_token_as_string.clone()) {
-                    error!("Cannot update locale storage: {e}");
-                }
-                if let Err(e) = login_updater
-                    .send(Some(UserSessionData::new(jwt_token_as_string)))
-                    .await
-                {
-                    error!("Cannot login: {e}");
-                }
-            })
-        }));
-        initialize(configuration);
-        spawn_local(async move {
-            let result = prompt_async().await;
-            if result != PromptResult::Dismissed(DismissedReason::CredentialReturned) {
-                //link.send_message(AppMessage::LoginFailed(result))
-            }
-        });
-
-        let result = prompt_async().await;
-        if result == PromptResult::Dismissed(DismissedReason::CredentialReturned) {
-            let session_data = login_data_receiver.borrow();
-            if let Some(session) = &*session_data {
-                if session.is_token_valid() {
-                    return Some(session.clone());
-                }
-            }
-            drop(session_data);
-        }
-        if let Some(login_button_ref) = self
-            .login_button_ref
-            .cast::<HtmlElement>()
-            .map(AutoHideHtml::new)
-        {
-            render_button(
-                login_button_ref.0.clone(),
-                GsiButtonConfiguration::new(ButtonType::Icon),
-            );
-            let mut ref_mut = self.login_data.clone();
-            let data = ref_mut.wait_for(|data| data.is_some()).await;
-            match data {
-                Ok(d) => {
-                    if let Some(session) = d.deref() {
-                        return Some(session.clone());
-                    }
-                    error!("No session data found");
-                }
-                Err(e) => {
-                    error!("Cannot wait for session data: {e}");
-                }
-            }
-        }
-
-        None
+        // the sign-in has stored the token before it ended the request
+        self.stored_session().await
     }
     pub fn fetch_album_content_interactive(
         self: Rc<Self>,
@@ -687,20 +674,5 @@ impl From<GraphqlAccessError<AllAlbumVersions>> for DataAccessError {
 impl From<GraphqlAccessError<GetAlbumDetails>> for DataAccessError {
     fn from(value: GraphqlAccessError<GetAlbumDetails>) -> Self {
         Self::GraphqlGetAlbumDetails(value)
-    }
-}
-
-struct AutoHideHtml(HtmlElement);
-
-impl Drop for AutoHideHtml {
-    fn drop(&mut self) {
-        self.0.set_hidden(true);
-    }
-}
-
-impl AutoHideHtml {
-    pub fn new(element: HtmlElement) -> Self {
-        element.set_hidden(false);
-        Self(element)
     }
 }

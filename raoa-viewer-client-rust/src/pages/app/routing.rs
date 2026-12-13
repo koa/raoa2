@@ -1,5 +1,8 @@
 use crate::{
-    pages::app::params::{FilterParams, IdList},
+    pages::app::{
+        auth_callback::AuthCallback,
+        params::{FilterParams, IdList},
+    },
     components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
     pages::{album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
 };
@@ -35,6 +38,24 @@ pub enum AppRoute {
     Import,
     Sync,
     Presentation,
+    /// Return of a provider that signs in with a redirect; Google signs in without leaving the page.
+    Auth {
+        #[target(nested)]
+        step: AuthRoute,
+    },
+}
+#[derive(Debug, Clone, PartialEq, Eq, Target)]
+pub enum AuthRoute {
+    /// `/auth/callback/:provider?code=…&state=…`, the address to register at the provider
+    Callback {
+        provider: String,
+        #[target(query = "code")]
+        code: Option<String>,
+        #[target(query = "state")]
+        state: Option<String>,
+        #[target(query = "error")]
+        error: Option<String>,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Target)]
 pub enum AlbumRoute {
@@ -125,7 +146,9 @@ impl AppRoute {
                     page: AdminRoute::Groups,
                 }),
             },
-            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation => None,
+            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation | AppRoute::Auth { .. } => {
+                None
+            }
         }
     }
 }
@@ -148,6 +171,9 @@ impl AppRoute {
             AppRoute::Import => not_yet("Import"),
             AppRoute::Sync => not_yet("Sync"),
             AppRoute::Presentation => not_yet("Präsentation"),
+            AppRoute::Auth {
+                step: AuthRoute::Callback { provider, .. },
+            } => html! {<AuthCallback {provider}/>},
         }
     }
     pub fn switch_header(self, login_button: Html) -> Html {
@@ -185,6 +211,7 @@ impl AppRoute {
             AppRoute::Import => html! {"Import"},
             AppRoute::Sync => html! {"Sync"},
             AppRoute::Presentation => html! {"Präsentation"},
+            AppRoute::Auth { .. } => html! {"Anmeldung"},
         }
     }
 }
@@ -312,6 +339,17 @@ mod test {
             ("/import", AppRoute::Import),
             ("/sync", AppRoute::Sync),
             ("/presentation", AppRoute::Presentation),
+            (
+                "/auth/callback/google",
+                AppRoute::Auth {
+                    step: AuthRoute::Callback {
+                        provider: "google".into(),
+                        code: None,
+                        state: None,
+                        error: None,
+                    },
+                },
+            ),
             ("/admin", AppRoute::Admin { page: AdminRoute::Overview }),
             ("/admin/requests", AppRoute::Admin { page: AdminRoute::Requests }),
             ("/admin/users", AppRoute::Admin { page: AdminRoute::Users }),
@@ -322,6 +360,23 @@ mod test {
             assert_eq!(render(&route), url);
             assert_eq!(parse(url), Some(route), "{url}");
         }
+    }
+    #[test]
+    fn provider_callback_carries_code_and_state() {
+        let route = parse("/auth/callback/work?code=c1&state=s1").unwrap();
+        assert_eq!(
+            route,
+            AppRoute::Auth {
+                step: AuthRoute::Callback {
+                    provider: "work".into(),
+                    code: Some("c1".into()),
+                    state: Some("s1".into()),
+                    error: None,
+                }
+            }
+        );
+        assert_eq!(render(&route), "/auth/callback/work?code=c1&state=s1");
+        assert_eq!(route.parent(), None);
     }
     #[test]
     fn unknown_address() {
