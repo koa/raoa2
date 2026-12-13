@@ -102,18 +102,6 @@ data:
                     value: en_US:en
                   - name: LC_ALL
                     value: en_US.UTF-8
-                  - name: RAOA_PROCESSOR_VIDEOENCODER
-                    value: {{ .Values.videoEncoder.mode | quote }}
-                  - name: RAOA_PROCESSOR_VAAPIDEVICE
-                    value: {{ .Values.videoEncoder.vaapiDevice | quote }}
-                  - name: RAOA_PROCESSOR_VAAPIHWDECODE
-                    value: {{ .Values.videoEncoder.vaapiHwDecode | quote }}
-                  {{- if .Values.videoEncoder.logFile }}
-                  - name: RAOA_PROCESSOR_HWENCLOGFILE
-                    value: {{ .Values.videoEncoder.logFile | quote }}
-                  {{- end }}
-                  - name: RAOA_PROCESSOR_VAAPIKBPSPERMEGAPIXEL
-                    value: {{ .Values.videoEncoder.vaapiKbpsPerMegapixel | quote }}
                 volumeMounts:
                   - mountPath: /cache
                     name: shared-cache

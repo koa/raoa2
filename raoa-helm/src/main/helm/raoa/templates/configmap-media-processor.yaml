@@ -6,3 +6,10 @@ metadata:
     {{- include "raoa.labels" . | nindent 4 }}
 data:
   {{ include "raoa.common.config" . | nindent 2}}
+  raoa.processor.video-encoder: {{ .Values.videoEncoder.mode | quote }}
+  raoa.processor.vaapi-device: {{ .Values.videoEncoder.vaapiDevice | quote }}
+  raoa.processor.vaapi-hw-decode: {{ .Values.videoEncoder.vaapiHwDecode | quote }}
+  raoa.processor.vaapi-kbps-per-megapixel: {{ .Values.videoEncoder.vaapiKbpsPerMegapixel | quote }}
+  {{- if .Values.videoEncoder.logFile }}
+  raoa.processor.hwenc-log-file: {{ .Values.videoEncoder.logFile | quote }}
+  {{- end }}
