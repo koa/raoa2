@@ -47,6 +47,9 @@
   Albums that another process created (the viewer, seen by the coordinator) are found within seconds: at most every 5 s
   a request compares the directory names with the last scan (cheap, no repository is opened) and reads only the new
   directories. A repository whose metadata cannot be read is skipped (warning) until the next full scan.
+- `docs/ereignisse-zwischen-pods.md` lists every event that one pod has to tell another and that is passed on only by
+  polling or cache expiry today (new album, autoadd, new album version, commit jobs, users); keep it in step when such a
+  cache or poll is added or changed, it is the requirement list for a later messaging solution.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.
