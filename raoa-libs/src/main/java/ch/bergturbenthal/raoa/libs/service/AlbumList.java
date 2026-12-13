@@ -11,6 +11,9 @@ public interface AlbumList {
 
     void resetCache();
 
+    /** true as soon as the list of the albums has been read once (a request would not have to wait for the disk) */
+    boolean isReady();
+
     FileImporter createImporter(final Updater.CommitContext context);
 
     Flux<FoundAlbum> listAlbums();

@@ -7,8 +7,12 @@ import ch.bergturbenthal.raoa.libs.service.AsyncService;
 import ch.bergturbenthal.raoa.libs.service.FileImporter;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.Updater;
+import ch.bergturbenthal.raoa.libs.util.RefreshingCache;
 import ch.bergturbenthal.raoa.libs.util.TikaUtil;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.exception.TikaException;
@@ -46,7 +50,7 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -59,7 +63,16 @@ public class BareAlbumList implements AlbumList {
     public static final Duration MAX_AUTOINDEX_CACHE_TIME = Duration.ofMinutes(5);
     private static final Collection<String> IMPORTING_TYPES = new HashSet<>(
             Arrays.asList("image/jpeg", "image/tiff", "application/mp4", "video/mp4"));
-    private final AtomicReference<CachedData> scanCache = new AtomicReference<>();
+    /**
+     * All albums, read from the repository directory (every album: its metadata from the disk). With hundreds of albums
+     * on a hard disk that takes tens of seconds, so an old list is answered while a new one is read (see
+     * RefreshingCache).
+     */
+    private final RefreshingCache<Map<UUID, GitAccess>> repositories;
+    private final RefreshingCache<SortedMap<Instant, UUID>> autoaddIndex;
+    private final Timer scanTimer;
+    private final Counter scanFailures;
+    private final AtomicInteger scannedAlbums;
     /*
      * private final ExecutorService ioExecutor = Executors.newFixedThreadPool( 50, new ThreadFactory() { AtomicInteger
      * threadId = new AtomicInteger();
@@ -86,7 +99,30 @@ public class BareAlbumList implements AlbumList {
             }
         }
         this.meterRegistry = meterRegistry;
-        resetCache();
+        scanTimer = Timer.builder("raoa.album-scan")
+                .description("Time to read all albums from the repository directory").register(meterRegistry);
+        scanFailures = Counter.builder("raoa.album-scan.failures").description("Failed scans of the albums")
+                .register(meterRegistry);
+        scannedAlbums = meterRegistry.gauge("raoa.album-scan.albums", new AtomicInteger());
+        repositories = new RefreshingCache<>("the list of the albums", this::scanRepositories,
+                MAX_REPOSITORY_CACHE_TIME);
+        autoaddIndex = new RefreshingCache<>("the autoadd index", this::scanAutoaddIndex, MAX_AUTOINDEX_CACHE_TIME);
+        Gauge.builder("raoa.album-scan.age", repositories, cache -> {
+            final Duration age = cache.age();
+            return age == null ? -1 : age.toMillis() / 1000.0;
+        }).description("Age of the list of the albums, -1 if there is none yet").baseUnit("seconds")
+                .register(meterRegistry);
+        // read the albums now, so the first request does not have to wait for it
+        repositories.refresh();
+    }
+
+    @Override
+    public boolean isReady() {
+        if (!repositories.hasValue()) {
+            // no request would start another try if the first one failed, but the readiness probe asks again and again
+            repositories.refresh();
+        }
+        return repositories.hasValue();
     }
 
     private static void listSubdirs(final Path dir, final Consumer<Path> fluxSink) throws IOException {
@@ -109,21 +145,34 @@ public class BareAlbumList implements AlbumList {
         }
     }
 
+    /** Forgets the list of the albums: the next request waits until the disk is read again. */
     @Override
     public void resetCache() {
+        repositories.invalidate();
+        autoaddIndex.invalidate();
+    }
 
-        final Mono<Map<UUID, GitAccess>> repositories = listSubdirs(repoRootPath)
-                .<GitAccess> map(p -> BareGitAccess.accessOf(p, repoRootPath.relativize(p), asyncService,
-                        processScheduler, meterRegistry))
-                .flatMap(p -> p.getMetadata().map(m -> Tuples.of(p, m)), 4)
-                .filter(t1 -> t1.getT2().getAlbumId() != null).collectMap(t -> t.getT2().getAlbumId(), Tuple2::getT1)
-                .cache(MAX_REPOSITORY_CACHE_TIME);
-        final Mono<SortedMap<Instant, UUID>> autoaddIndex = repositories.<SortedMap<Instant, UUID>> flatMap(reps -> Flux
-                .fromIterable(reps.entrySet())
+    private Mono<Map<UUID, GitAccess>> scanRepositories() {
+        return Mono.defer(() -> {
+            final long start = System.nanoTime();
+            return listSubdirs(repoRootPath)
+                    .<GitAccess> map(p -> BareGitAccess.accessOf(p, repoRootPath.relativize(p), asyncService,
+                            processScheduler, meterRegistry))
+                    .flatMap(p -> p.getMetadata().map(m -> Tuples.of(p, m)), 4)
+                    .filter(t1 -> t1.getT2().getAlbumId() != null)
+                    .collectMap(t -> t.getT2().getAlbumId(), Tuple2::getT1).doOnNext(reps -> {
+                        final Duration duration = Duration.ofNanos(System.nanoTime() - start);
+                        scanTimer.record(duration);
+                        scannedAlbums.set(reps.size());
+                        log.info("Read {} albums in {} ms", reps.size(), duration.toMillis());
+                    }).doOnError(e -> scanFailures.increment());
+        });
+    }
+
+    private Mono<SortedMap<Instant, UUID>> scanAutoaddIndex() {
+        return repositories.get().flatMap(reps -> Flux.fromIterable(reps.entrySet())
                 .flatMap(e -> e.getValue().readAutoadd().map(t -> new AutoaddEntry(t, e.getKey())), 10)
-                .collect(Collectors.toMap(AutoaddEntry::getTime, AutoaddEntry::getId, (a, b) -> b, TreeMap::new)))
-                .cache(MAX_AUTOINDEX_CACHE_TIME);
-        scanCache.set(new CachedData(autoaddIndex, repositories));
+                .collect(Collectors.toMap(AutoaddEntry::getTime, AutoaddEntry::getId, (a, b) -> b, TreeMap::new)));
     }
 
     private Flux<Path> listSubdirs(Path dir) {
@@ -175,7 +224,7 @@ public class BareAlbumList implements AlbumList {
             private Mono<Tuple2<UUID, ObjectId>> doImportFile(final Path file, final String originalFileName,
                     final Function<UUID, Mono<Boolean>> albumFilter,
                     final Function<Instant, Mono<UUID>> repositorySelector) {
-                return scanCache.get().getRepositories().flatMap(
+                return repositories.get().flatMap(
                         reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)).flatMap(createTimestamp -> {
                             final String prefix = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss")
                                     .format(createTimestamp.atZone(properties.getTimeZone().toZoneId()));
@@ -198,15 +247,16 @@ public class BareAlbumList implements AlbumList {
                 return Flux.fromIterable(pendingUpdaters.values()).flatMap(m -> m)
                         .flatMap((Updater updater) -> updater.commit(context)).reduce((b1, b2) -> b1 && b2)
                         .defaultIfEmpty(Boolean.TRUE).doFinally(signal -> pendingUpdaters.clear())
-                        .doFinally(signal -> resetCache());
+                        // the list of the albums does not change by a commit: keep the old one while it is read again
+                        .doFinally(signal -> repositories.refresh());
             }
         };
     }
 
     @Override
     public Mono<UUID> detectTargetAlbum(final Path file) {
-        return scanCache.get().getRepositories()
-                .flatMap(reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file))).flatMap(this::albumOf);
+        return repositories.get().flatMap(reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)))
+                .flatMap(this::albumOf);
     }
 
     private Optional<Instant> detectTimestamp(final Path file) throws IOException, SAXException, TikaException {
@@ -229,25 +279,26 @@ public class BareAlbumList implements AlbumList {
 
     @Override
     public Flux<FoundAlbum> listAlbums() {
-        return scanCache.get().getRepositories().flatMapIterable(Map::entrySet)
-                .map(e -> new FoundAlbum(e.getKey(), e.getValue()));
+        return repositories.get().flatMapIterable(Map::entrySet).map(e -> new FoundAlbum(e.getKey(), e.getValue()));
     }
 
     @Override
     public Flux<String> listParentDirs() {
-        return scanCache.get().getRepositories().flatMapIterable(Map::values).flatMap(GitAccess::getFullPath, 2)
-                .map(f -> {
-                    final int i = f.lastIndexOf('/');
-                    if (i < 0)
-                        return f;
-                    return f.substring(0, i);
-                }).distinct();
+        return repositories.get().flatMapIterable(Map::values).flatMap(GitAccess::getFullPath, 2).map(f -> {
+            final int i = f.lastIndexOf('/');
+            if (i < 0)
+                return f;
+            return f.substring(0, i);
+        }).distinct();
     }
 
     @Override
     public Mono<GitAccess> getAlbum(final UUID albumId) {
-        return scanCache.get().getRepositories().map(reps -> Optional.ofNullable(reps.get(albumId)))
-                .filter(Optional::isPresent).map(Optional::get);
+        return repositories.get().flatMap(reps -> Mono.justOrEmpty(reps.get(albumId)))
+                // an album that is not in an old list may be a new one: look into the list that is read now
+                .switchIfEmpty(Mono.defer(() -> repositories.isStale()
+                        ? repositories.getFresh().flatMap(reps -> Mono.justOrEmpty(reps.get(albumId)))
+                        : Mono.empty()));
     }
 
     /**
@@ -261,7 +312,7 @@ public class BareAlbumList implements AlbumList {
         }
         return Mono.defer(() -> {
             resetCache();
-            return scanCache.get().getRepositories().flatMap(reps -> Mono.justOrEmpty(reps.get(repositoryId)));
+            return repositories.get().flatMap(reps -> Mono.justOrEmpty(reps.get(repositoryId)));
         }).switchIfEmpty(Mono.fromRunnable(() -> log.warn("Album {} not found", repositoryId)));
     }
 
@@ -284,19 +335,12 @@ public class BareAlbumList implements AlbumList {
     }
 
     private Mono<UUID> albumOf(final Instant timestamp) {
-        return scanCache.get().getAutoaddIndex().map(i -> i.headMap(timestamp)).filter(t -> !t.isEmpty())
-                .map(t -> t.get(t.lastKey()));
+        return autoaddIndex.get().map(i -> i.headMap(timestamp)).filter(t -> !t.isEmpty()).map(t -> t.get(t.lastKey()));
     }
 
     @Value
     private static class AutoaddEntry {
         Instant time;
         UUID id;
-    }
-
-    @Value
-    private static class CachedData {
-        Mono<SortedMap<Instant, UUID>> autoaddIndex;
-        Mono<Map<UUID, GitAccess>> repositories;
     }
 }

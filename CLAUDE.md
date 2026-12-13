@@ -38,6 +38,12 @@
 - Video previews exist from 800 pixels up (`FileAndScale.hasVideo()`); the 100 pixel size has only the still image, because
   the client plays videos in the single view only. The poller and the media processor use the same rule, otherwise an
   entry would never count as processed.
+- The list of the albums (`BareAlbumList`, `RefreshingCache`) is read from the repository directory (every album: its
+  metadata from the disk; tens of seconds for 545 albums on a hard disk). An old list is answered while a new one is
+  read after 5 minutes (and after an import commit); only the first read, `createAlbum` and an unknown album id wait.
+  The git servlet of the viewer waits at most 10 s for it (`HttpRepositoryResolver`), so a list that has to be read
+  first fails the git request with a 500. Prometheus: `raoa_album_scan_seconds` (duration, count),
+  `raoa_album_scan_albums`, `raoa_album_scan_age_seconds` (-1 = not read yet), `raoa_album_scan_failures_total`.
 - Own Spring properties live only in `@ConfigurationProperties` classes (`Properties` in libs, `ViewerProperties`,
   `CoordinatorProperties`, `JobProperties`, `VideoEncoderProperties`), with typed fields (`Duration`, `DataSize`, enums,
   `File`), not as `@Value` strings. An empty string binds to `File("")`: map it to null in the setter. A `Map` default is
