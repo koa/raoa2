@@ -58,7 +58,7 @@ public class ViewController {
         final List<LoginProvider> providers = new ArrayList<>();
         final String googleClientId = viewerProperties.getClientProperties().getGoogleClientId();
         providers.add(new LoginProvider("google", "Google", "google", "https://accounts.google.com", googleClientId));
-        for (final ViewerProperties.AuthProvider provider : viewerProperties.getAuthProviders().values()) {
+        for (final ViewerProperties.AuthProvider provider : viewerProperties.getAuthProviders()) {
             providers.add(new LoginProvider(providerId(provider.getIssuer()), titleOf(provider), "oidc",
                     provider.getIssuer(), provider.getAudience()));
         }

@@ -11,14 +11,21 @@ data:
   raoa.viewer.client-properties.google-client-id: {{.Values.security.googleClientId}}
   security.oauth2.resource.jwk.key-set-uri: https://www.googleapis.com/oauth2/v3/certs
   spring.security.oauth2.resourceserver.jwt.jwk-set-uri: https://www.googleapis.com/oauth2/v3/certs
-  {{- range $i, $provider := .Values.security.authProviders }}
-  "raoa.viewer.auth-providers.provider-{{ $i }}.issuer": {{ $provider.issuer | quote }}
-  "raoa.viewer.auth-providers.provider-{{ $i }}.audience": {{ $provider.audience | quote }}
-  {{- if $provider.title }}
-  "raoa.viewer.auth-providers.provider-{{ $i }}.title": {{ $provider.title | quote }}
-  {{- end }}
-  {{- if $provider.jwkSetUri }}
-  "raoa.viewer.auth-providers.provider-{{ $i }}.jwk-set-uri": {{ $provider.jwkSetUri | quote }}
-  {{- end }}
+  {{- with .Values.security.authProviders }}
+  # a list does not fit into flat keys (no brackets in ConfigMap keys): as YAML file next to them
+  application.yaml: |
+    raoa:
+      viewer:
+        auth-providers:
+    {{- range . }}
+          - issuer: {{ .issuer | quote }}
+            audience: {{ .audience | quote }}
+      {{- if .title }}
+            title: {{ .title | quote }}
+      {{- end }}
+      {{- if .jwkSetUri }}
+            jwk-set-uri: {{ .jwkSetUri | quote }}
+      {{- end }}
+    {{- end }}
   {{- end }}
   #security.oauth2.resource.token-info-uri: https://www.googleapis.com/oauth2/v3/tokeninfo
