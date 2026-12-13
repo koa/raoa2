@@ -12,6 +12,9 @@
   Snapshots and releases share these registries and differ only by tag/version. An hourly
   cleanup (`cleanup.yaml`) deletes ghcr snapshots older than 23h, keeping releases (plain
   `X.Y.Z` tag) and the newest snapshot per package.
+- The workflow caches `~/.m2`, `~/.npm` and the Rust parts (`~/.cargo/bin` with `trunk`, crates,
+  `raoa-viewer-client-rust/target`; key = `Cargo.lock`). Without it `cargo install trunk` compiles trunk in every
+  build (several minutes). Changing `Cargo.lock` keeps the older cache as a base (incremental build).
 ## Releases
 
 - Releases are built only by GitHub Actions (manual `workflow_dispatch` of `maven.yml` on

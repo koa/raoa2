@@ -34,6 +34,25 @@ jobs:
           path: ~/.m2/repository
           key: maven-${{ hashFiles('**/pom.xml') }}
           restore-keys: maven-
+      # trunk is installed with `cargo install` (several minutes from source) and the rust client compiles
+      # all its dependencies: keep the installed tools, the downloaded crates and the build output.
+      # The key follows Cargo.lock; an older cache is restored when the lock file changed (incremental).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cache/trunk
+            raoa-viewer-client-rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('raoa-viewer-client-rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: npm-
       - uses: s4u/maven-settings-action@v3.1.0
         with:
           servers: |
