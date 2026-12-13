@@ -209,6 +209,7 @@ mod test {
             f_number: None,
             focal_length_35: None,
             iso_speed_ratings: None,
+            content_type: None,
         }
     }
     #[test]

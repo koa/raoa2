@@ -253,9 +253,17 @@ pub struct AlbumEntry {
     pub f_number: Option<OrderedFloat<f32>>,
     pub focal_length_35: Option<OrderedFloat<f32>>,
     pub iso_speed_ratings: Option<OrderedFloat<f32>>,
+    /// MIME type (`image/jpeg`, `video/mp4`); entries stored by older versions have none and count as photos.
+    #[serde(default)]
+    pub content_type: Option<Box<str>>,
 }
 
 impl AlbumEntry {
+    pub fn is_video(&self) -> bool {
+        self.content_type
+            .as_deref()
+            .is_some_and(|t| t.starts_with("video/"))
+    }
     pub fn album_id(&self) -> &str {
         &self.album_id
     }
@@ -319,6 +327,7 @@ impl AlbumEntry {
             f_number,
             focal_length_35,
             iso_speed_ratings,
+            content_type: None,
         }
     }
 }
@@ -352,6 +361,7 @@ mod test {
             f_number: None,
             focal_length_35: None,
             iso_speed_ratings: None,
+            content_type: None,
         }];
         let entry_as_string = serde_json::to_string(&original_entry).unwrap();
         //println!("Duration: {entry_as_string}");

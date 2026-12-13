@@ -304,3 +304,30 @@ body {
     display: inline;
   }
 }
+
+/* filter of the album */
+.filter-panel {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--pf-t--global--background--color--secondary--default, #f2f2f2);
+  border-radius: 0.5rem;
+}
+
+.filter-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.filter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}

@@ -192,7 +192,8 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
 | Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | fehlt |
 | Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (nur die sichtbaren Reihen im DOM, flüssig mit 20 000 Fotos im Test) |
-| Filter (Typ, Tag, Datum, Reduktion), Auswahl, Stichworte ändern, Diashow, Zoom des Rasters (2.3) | fehlt |
+| Filter: Medientyp, Tags (und/oder mit Zähler), Tag, Reduktion (2.3) | vorhanden (Panel über dem Raster, alles in der Adresse, gilt auch in der Einzelansicht; alle Einstellungen werden mit „und“ verknüpft, `content_type` kommt neu in die lokale Datenbank) |
+| Auswahl, Stichworte ändern, Diashow, Zoom des Rasters (2.3) | fehlt |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige, kein Ändern) |
 | Video, Download, Teilen (2.4) | nicht gefunden |

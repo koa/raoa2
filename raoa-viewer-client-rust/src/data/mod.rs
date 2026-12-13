@@ -311,6 +311,7 @@ impl DataAccess {
                 f_number: e.f_number.map(|v| OrderedFloat(v as f32)),
                 focal_length_35: e.focal_length35.map(|v| OrderedFloat(v as f32)),
                 iso_speed_ratings: e.iso_speed_ratings.map(|v| OrderedFloat(v as f32)),
+                content_type: None,
             });
             if let Some(version) = album_data.version {
                 let entry = AlbumDetails::new(
@@ -514,6 +515,7 @@ impl DataAccess {
                     f_number: entry.f_number.map(|v| OrderedFloat(v as f32)),
                     focal_length_35: entry.focal_length35.map(|v| OrderedFloat(v as f32)),
                     iso_speed_ratings: entry.iso_speed_ratings.map(|v| OrderedFloat(v as f32)),
+                    content_type: entry.content_type.clone().map(|t| t.into_boxed_str()),
                 };
                 if Some(&entry) != existing_entry.as_ref() {
                     modified_entries.push(entry.clone());

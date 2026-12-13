@@ -2,12 +2,11 @@ use crate::{
     components::image::Image,
     data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
-    pages::app::routing::AppRoute,
+    pages::app::{params::FilterParams, routing::AppRoute},
     utils::swiper::Swiper,
 };
 use chrono::{DateTime, Local};
 use log::error;
-use serde::{Deserialize, Serialize};
 use std::ops::Deref;
 use std::{cmp::Ordering, rc::Rc};
 use tokio_stream::StreamExt;
@@ -51,10 +50,12 @@ pub enum SingleEntryMessage {
     SlidePrev,
     SlideNext,
 }
-#[derive(Properties, PartialEq, Serialize, Deserialize, Debug)]
+#[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
     pub album_id: String,
     pub entry_id: String,
+    #[prop_or_default]
+    pub filter: FilterParams,
 }
 
 impl Component for SingleEntry {
@@ -127,7 +128,14 @@ impl Component for SingleEntry {
                         }
                         e1.name.cmp(&e2.name)
                     });
-                    self.entries_of_album = data;
+                    let filter = &ctx.props().filter;
+                    let filtered = filter.apply(&data);
+                    // an entry that the filter hides (an address from outside) is shown within all entries
+                    self.entries_of_album = if filtered.iter().any(|e| *e.entry_id == *self.entry_id) {
+                        filtered.into_boxed_slice()
+                    } else {
+                        data
+                    };
                     self.processing_state = ProcessingState::None;
                     ctx.link()
                         .send_message(SingleEntryMessage::ActivateEntry(self.entry_id.clone()));
@@ -167,7 +175,7 @@ impl Component for SingleEntry {
                     let target = AppRoute::entry(
                         self.album_id.to_string(),
                         self.entry_id.to_string(),
-                        Default::default(),
+                        ctx.props().filter.clone(),
                     );
                     if let Some(mut router_context) = self.router_context.clone() {
                         router_context.replace(target.clone());

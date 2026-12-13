@@ -1,9 +1,13 @@
 use crate::{
-    components::image::Image,
+    components::{filter_panel::FilterPanel, image::Image},
     data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
+    filter::{facets, Facets},
     pages::{
-        app::routing::{AlbumRoute, AppRoute},
+        app::{
+            params::FilterParams,
+            routing::{AlbumRoute, AppRoute},
+        },
         single_album::layout::{Item, Layout, HEIGHT_SCALE},
     },
 };
@@ -26,7 +30,12 @@ type EntryList = Rc<Box<[AlbumEntry]>>;
 
 pub struct SingleAlbum {
     id: Box<str>,
+    /// everything the album has
+    all_entries: EntryList,
+    /// what passes the filter: this is shown
     entries: EntryList,
+    filter: FilterParams,
+    facets: Rc<Facets>,
     layout: Layout,
     /// the items that are rendered, the rest is replaced by spacers
     range: Range<usize>,
@@ -70,6 +79,8 @@ pub struct SingleAlbumProps {
     /// scroll to this entry when the list is there
     #[prop_or_default]
     pub focus: Option<String>,
+    #[prop_or_default]
+    pub filter: FilterParams,
 }
 
 mod layout;
@@ -172,6 +183,18 @@ impl SingleAlbum {
             });
         }
     }
+    /// Applies the filter to everything the album has and lays out the result.
+    fn refilter(&mut self) {
+        self.facets = Rc::new(facets(&self.filter, &self.all_entries));
+        let entries: Box<[AlbumEntry]> = if self.filter.is_empty() {
+            self.all_entries.as_ref().clone()
+        } else {
+            self.filter.apply(&self.all_entries).into_boxed_slice()
+        };
+        self.layout = Layout::new(&entries);
+        self.entries = Rc::new(entries);
+        self.recheck();
+    }
     fn visible_range(&self) -> Range<usize> {
         let measured = self.list_ref.cast::<HtmlElement>().and_then(|list| {
             let width = list.client_width() as f64;
@@ -199,7 +222,10 @@ impl Component for SingleAlbum {
         });
         Self {
             id: props.id.clone().into_boxed_str(),
+            all_entries: Rc::new(Box::new([])),
             entries: Rc::new(Box::new([])),
+            filter: props.filter.clone(),
+            facets: Default::default(),
             layout: Layout::default(),
             range: 0..0,
             processing: Default::default(),
@@ -228,12 +254,11 @@ impl Component for SingleAlbum {
                 ProcessingState::Error(_) => false,
             },
             SingleAlbumMessage::EntryList(entries) => {
-                if self.entries == entries {
+                if self.all_entries == entries {
                     false
                 } else {
-                    self.layout = Layout::new(&entries);
-                    self.entries = entries;
-                    self.recheck();
+                    self.all_entries = entries;
+                    self.refilter();
                     true
                 }
             }
@@ -256,6 +281,20 @@ impl Component for SingleAlbum {
     }
 
     fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        if ctx.props().filter != self.filter {
+            self.filter = ctx.props().filter.clone();
+            self.refilter();
+            // another selection: from the top, and no entry to look for
+            self.focus = None;
+            if let Some(scroller) = self
+                .list_ref
+                .cast::<HtmlElement>()
+                .and_then(|list| list.closest("main").ok().flatten())
+            {
+                scroller.set_scroll_top(0);
+            }
+            return true;
+        }
         if ctx.props().focus != old_props.focus && ctx.props().focus != self.written_focus {
             self.focus = ctx.props().focus.clone();
         }
@@ -299,12 +338,13 @@ impl Component for SingleAlbum {
                 let images: Rc<[AlbumEntry]> = self.entries[*start..*end].into();
                 let key = images[0].entry_id.to_string();
                 let height = *height;
-                html! {<li {key}><ImageRow {images} {height}/></li>}
+                html! {<li {key}><ImageRow {images} {height} filter={self.filter.clone()}/></li>}
             }
         });
         html! {
             <div>
                 {indicator}
+                <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
                     {before}
                     {for items}
@@ -381,10 +421,12 @@ struct ImageRowProps {
     images: Rc<[AlbumEntry]>,
     /// in `1 / HEIGHT_SCALE` of the width
     height: u32,
+    /// the links to the single view carry the filter
+    filter: FilterParams,
 }
 
 #[function_component]
-fn ImageRow(ImageRowProps { images, height }: &ImageRowProps) -> Html {
+fn ImageRow(ImageRowProps { images, height, filter }: &ImageRowProps) -> Html {
     // a short row (end of a day) is narrower than the list, with the height of a full row
     let sum: f64 = images
         .iter()
@@ -398,7 +440,7 @@ fn ImageRow(ImageRowProps { images, height }: &ImageRowProps) -> Html {
     };
     html!(<div class="image-row" {style}>{
         for images.iter().cloned().map(|entry|{
-            let target=AppRoute::entry(entry.album_id.to_string(), entry.entry_id.to_string(), Default::default());
+            let target=AppRoute::entry(entry.album_id.to_string(), entry.entry_id.to_string(), filter.clone());
             html!(<Image {entry} rendered=true {target}/>)
         })
     }</div>)

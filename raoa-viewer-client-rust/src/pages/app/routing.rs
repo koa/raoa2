@@ -104,6 +104,29 @@ impl AppRoute {
             only_offline: None,
         }
     }
+    /// The same page with another filter (the grid or the single view of an album), `None` for other pages. The grid
+    /// forgets the entry to scroll to.
+    pub fn with_filter(&self, change: impl FnOnce(FilterParams) -> FilterParams) -> Option<AppRoute> {
+        match self {
+            AppRoute::Album { id, view } => Some(AppRoute::Album {
+                id: id.clone(),
+                view: match view {
+                    AlbumRoute::Grid { filter, select, .. } => AlbumRoute::Grid {
+                        filter: change(filter.clone()),
+                        select: select.clone(),
+                        focus: None,
+                    },
+                    AlbumRoute::Entry { id, filter, info } => AlbumRoute::Entry {
+                        id: id.clone(),
+                        filter: change(filter.clone()),
+                        info: *info,
+                    },
+                    AlbumRoute::Manage => return None,
+                },
+            }),
+            _ => None,
+        }
+    }
     /// The grid of an album with a filter.
     pub fn album(id: impl Into<String>, filter: FilterParams) -> Self {
         AppRoute::Album {
@@ -171,11 +194,15 @@ impl AppRoute {
         match self {
             AppRoute::Home | AppRoute::Albums { .. } => html! {<AlbumList/>},
             AppRoute::Album { id: album_id, view } => match view {
-                AlbumRoute::Grid { focus, .. } => {
-                    html! {<SingleAlbum id={album_id} {focus} top={top} height={height} scroll_top={scroll_top}/>}
+                AlbumRoute::Grid { focus, filter, .. } => {
+                    html! {<SingleAlbum id={album_id} {focus} {filter} top={top} height={height} scroll_top={scroll_top}/>}
                 }
-                AlbumRoute::Entry { id: entry_id, .. } => {
-                    html!(<SingleEntry {album_id} {entry_id}/>)
+                AlbumRoute::Entry {
+                    id: entry_id,
+                    filter,
+                    ..
+                } => {
+                    html!(<SingleEntry {album_id} {entry_id} {filter}/>)
                 }
                 AlbumRoute::Manage => not_yet("Album verwalten"),
             },
