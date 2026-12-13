@@ -12,7 +12,7 @@ use crate::{
     components::image::Image,
     data::{storage::AlbumDetails, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
-    pages::app::routing::{AlbumRoute, AlbumsRoute, AppRoute},
+    pages::app::routing::AppRoute,
 };
 
 #[derive(Debug, Default)]
@@ -90,7 +90,7 @@ impl Component for AlbumList {
                             .map(|t| t.as_ref().format("%c").to_string())
                             .map(|date| html! {<Title level={Level::H4}>{date}</Title>});
                         let title = html! {<>{timestamp}<Title>{html!(album.name())}</Title></>};
-                        let to = AppRoute::Albums{view: AlbumsRoute::Album {id: album.id.clone().into(),view: AlbumRoute::List}};
+                        let to = AppRoute::album(album.id.to_string(), Default::default());
                         let title_image = album.title_image.as_ref().map(|title_image|
                         {let entry=title_image.clone();
                         html!(<Image {entry} rendered=true/>) } ).unwrap_or_default();

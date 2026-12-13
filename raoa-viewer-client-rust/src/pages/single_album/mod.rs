@@ -3,7 +3,7 @@ use crate::{
     data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
     pages::{
-        app::routing::{AlbumRoute, AlbumsRoute, AppRoute},
+        app::routing::AppRoute,
         single_album::row_iterator::{BlockIteratorTrait, RowIteratorTrait},
     },
 };
@@ -253,7 +253,7 @@ fn ImageRow(
 
     html!(<div class="image-row" {style} ref={div_ref}>{
         for entries.iter().flat_map(|row| row.images().iter()).cloned().map(|entry|{
-            let target=AppRoute::Albums {view: AlbumsRoute::Album {id: entry.album_id.to_string(),view: AlbumRoute::Entry {id: entry.entry_id.to_string()}}};
+            let target=AppRoute::entry(entry.album_id.to_string(), entry.entry_id.to_string(), Default::default());
             html!(<Image {entry} rendered={*rendered} {target}/>)
         })
     }</div>)

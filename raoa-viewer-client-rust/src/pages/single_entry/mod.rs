@@ -2,7 +2,7 @@ use crate::{
     components::image::Image,
     data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
-    pages::app::routing::{AlbumRoute, AlbumsRoute, AppRoute},
+    pages::app::routing::AppRoute,
     utils::swiper::Swiper,
 };
 use chrono::{DateTime, Local};
@@ -111,15 +111,6 @@ impl Component for SingleEntry {
                     {
                         //let album_id = self.album_id.to_string();
                         let entry_id = replace_id.to_string();
-                        /*let target = AppRoute::Albums {
-                            view: AlbumsRoute::Album {
-                                id: album_id.clone(),
-                                view: AlbumRoute::Entry {
-                                    id: entry_id.clone(),
-                                },
-                            },
-                        };*/
-
                         ctx.link().send_message(SingleEntryMessage::ActivateEntry(
                             entry_id.clone().into_boxed_str(),
                         ));
@@ -175,14 +166,11 @@ impl Component for SingleEntry {
                         }
                     }
                     self.entry_id = entry_id;
-                    let target = AppRoute::Albums {
-                        view: AlbumsRoute::Album {
-                            id: self.album_id.to_string(),
-                            view: AlbumRoute::Entry {
-                                id: self.entry_id.to_string(),
-                            },
-                        },
-                    };
+                    let target = AppRoute::entry(
+                        self.album_id.to_string(),
+                        self.entry_id.to_string(),
+                        Default::default(),
+                    );
                     if let Some(mut router_context) = self.router_context.clone() {
                         router_context.replace(target.clone());
                     }

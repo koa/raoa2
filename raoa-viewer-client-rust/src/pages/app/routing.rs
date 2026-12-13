@@ -1,4 +1,5 @@
 use crate::{
+    pages::app::params::{FilterParams, IdList},
     components::{album_header::AlbumHeader, entry_header::EntryHeader},
     pages::{album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
 };
@@ -8,78 +9,179 @@ use patternfly_yew::prelude::{
 use yew::{html, Html};
 use yew_nested_router::Target;
 
+/// All pages. The paths are free to differ from the classic client (see docs/routing-next.md).
 #[derive(Clone, Debug, PartialEq, Eq, Target)]
 pub enum AppRoute {
-    Albums {
-        #[target(nested)]
-        view: AlbumsRoute,
-    },
-}
-#[derive(Debug, Clone, PartialEq, Eq, Target)]
-pub enum AlbumsRoute {
+    /// `/`, shown as the album list
     #[target(index)]
-    List,
+    Home,
+    /// `/albums`
+    #[target(rename = "albums")]
+    Albums {
+        #[target(query = "q")]
+        search: Option<String>,
+        #[target(query = "offline")]
+        only_offline: Option<bool>,
+    },
+    /// `/albums/:id/...`
+    #[target(rename = "albums")]
     Album {
         id: String,
         #[target(nested)]
         view: AlbumRoute,
     },
+    Overview,
+    Admin {
+        #[target(nested)]
+        page: AdminRoute,
+    },
+    Import,
+    Sync,
+    Presentation,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Target)]
 pub enum AlbumRoute {
     #[target(index)]
-    List,
+    Grid {
+        #[target(params)]
+        filter: FilterParams,
+        #[target(query = "select")]
+        select: Option<IdList>,
+    },
+    #[target(rename = "entry")]
     Entry {
+        id: String,
+        #[target(params)]
+        filter: FilterParams,
+        #[target(query = "info")]
+        info: Option<bool>,
+    },
+    Manage,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Target)]
+pub enum AdminRoute {
+    #[target(index)]
+    Overview,
+    Requests,
+    Users,
+    #[target(rename = "users")]
+    User {
+        id: String,
+    },
+    Groups,
+    #[target(rename = "groups")]
+    Group {
         id: String,
     },
 }
+
+impl AppRoute {
+    /// The album list without search.
+    pub fn albums() -> Self {
+        AppRoute::Albums {
+            search: None,
+            only_offline: None,
+        }
+    }
+    /// The grid of an album with a filter.
+    pub fn album(id: impl Into<String>, filter: FilterParams) -> Self {
+        AppRoute::Album {
+            id: id.into(),
+            view: AlbumRoute::Grid {
+                filter,
+                select: None,
+            },
+        }
+    }
+    /// The single view of an entry, carrying the filter of the grid.
+    pub fn entry(album: impl Into<String>, entry: impl Into<String>, filter: FilterParams) -> Self {
+        AppRoute::Album {
+            id: album.into(),
+            view: AlbumRoute::Entry {
+                id: entry.into(),
+                filter,
+                info: None,
+            },
+        }
+    }
+    /// One level up in the route tree (not the browser history); `None` on the top level.
+    pub fn parent(&self) -> Option<AppRoute> {
+        match self {
+            AppRoute::Home | AppRoute::Overview => None,
+            AppRoute::Albums { .. } => None,
+            AppRoute::Album { id, view } => Some(match view {
+                AlbumRoute::Entry { filter, .. } => AppRoute::album(id.clone(), filter.clone()),
+                AlbumRoute::Grid { .. } | AlbumRoute::Manage => AppRoute::albums(),
+            }),
+            AppRoute::Admin { page } => match page {
+                AdminRoute::Overview => None,
+                AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups => {
+                    Some(AppRoute::Admin {
+                        page: AdminRoute::Overview,
+                    })
+                }
+                AdminRoute::User { .. } => Some(AppRoute::Admin {
+                    page: AdminRoute::Users,
+                }),
+                AdminRoute::Group { .. } => Some(AppRoute::Admin {
+                    page: AdminRoute::Groups,
+                }),
+            },
+            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation => None,
+        }
+    }
+}
+
 impl AppRoute {
     pub fn switch_main(self, top: i32, height: i32, scroll_top: i32) -> Html {
         match self {
-            AppRoute::Albums { view } => match view {
-                AlbumsRoute::List => {
-                    html! {<AlbumList/>}
+            AppRoute::Home | AppRoute::Albums { .. } => html! {<AlbumList/>},
+            AppRoute::Album { id: album_id, view } => match view {
+                AlbumRoute::Grid { .. } => {
+                    html! {<SingleAlbum id={album_id} top={top} height={height} scroll_top={scroll_top}/>}
                 }
-                AlbumsRoute::Album { id: album_id, view } => match view {
-                    AlbumRoute::List => {
-                        html! {<SingleAlbum id={album_id} top={top} height={height} scroll_top={scroll_top}/>}
-                    }
-                    AlbumRoute::Entry { id: entry_id } => {
-                        html!(<SingleEntry {album_id} {entry_id}/>)
-                    }
-                },
+                AlbumRoute::Entry { id: entry_id, .. } => {
+                    html!(<SingleEntry {album_id} {entry_id}/>)
+                }
+                AlbumRoute::Manage => not_yet("Album verwalten"),
             },
+            AppRoute::Overview => not_yet("Übersicht"),
+            AppRoute::Admin { .. } => not_yet("Verwaltung"),
+            AppRoute::Import => not_yet("Import"),
+            AppRoute::Sync => not_yet("Sync"),
+            AppRoute::Presentation => not_yet("Präsentation"),
         }
     }
     pub fn switch_header(self, login_button: Html) -> Html {
         let breadcrumbs = match self {
-            AppRoute::Albums { view } => match view {
-                AlbumsRoute::List => {
-                    html! {
+            AppRoute::Album { id: album_id, view } => {
+                let album = AppRoute::album(album_id.clone(), FilterParams::default());
+                match view {
+                    AlbumRoute::Entry { id, filter, info } => {
+                        let to = AppRoute::Album {
+                            id: album_id.clone(),
+                            view: AlbumRoute::Entry { id: id.clone(), filter, info },
+                        };
+                        html! {
+                            <Breadcrumb>
+                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::albums()}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
+                                <BreadcrumbRouterItem<AppRoute> to={album}><AlbumHeader id={album_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
+                                <BreadcrumbRouterItem<AppRoute> {to}><EntryHeader album_id={album_id.clone()} entry_id={id}/></BreadcrumbRouterItem<AppRoute>>
+                            </Breadcrumb>
+                        }
+                    }
+                    _ => html! {
                         <Breadcrumb>
-                            <BreadcrumbRouterItem<AppRoute> to={AppRoute::Albums {view}}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
+                            <BreadcrumbRouterItem<AppRoute> to={AppRoute::albums()}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
+                            <BreadcrumbRouterItem<AppRoute> to={album}><AlbumHeader id={album_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
                         </Breadcrumb>
-                    }
+                    },
                 }
-                AlbumsRoute::Album { id: album_id, view } => match view {
-                    AlbumRoute::List => {
-                        html! {
-                            <Breadcrumb>
-                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::Albums {view: AlbumsRoute::List}}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
-                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::Albums {view: AlbumsRoute::Album {id: album_id.clone(),view: AlbumRoute::List} }}><AlbumHeader id={album_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
-                            </Breadcrumb>
-                        }
-                    }
-                    AlbumRoute::Entry { id: entry_id } => {
-                        html! {
-                            <Breadcrumb>
-                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::Albums {view: AlbumsRoute::List}}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
-                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::Albums {view: AlbumsRoute::Album {id: album_id.clone(),view: AlbumRoute::List} }}><AlbumHeader id={album_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
-                                <BreadcrumbRouterItem<AppRoute> to={AppRoute::Albums {view: AlbumsRoute::Album {id: album_id.clone(),view: AlbumRoute::Entry {id: entry_id.clone()}} }}><EntryHeader album_id={album_id.clone()} entry_id={entry_id.clone()}/></BreadcrumbRouterItem<AppRoute>>
-                            </Breadcrumb>
-                        }
-                    }
-                },
+            }
+            _ => html! {
+                <Breadcrumb>
+                    <BreadcrumbRouterItem<AppRoute> to={AppRoute::albums()}>{"Album List"}</BreadcrumbRouterItem<AppRoute>>
+                </Breadcrumb>
             },
         };
         html! {<Toolbar>
@@ -94,27 +196,155 @@ impl AppRoute {
         </Toolbar>}
     }
 }
+
+fn not_yet(title: &str) -> Html {
+    html! {<p>{format!("{title}: noch nicht im neuen Client vorhanden")}</p>}
+}
+
 #[cfg(test)]
 mod test {
-    use crate::pages::app::routing::{AlbumsRoute, AppRoute};
+    use super::*;
+    use crate::pages::app::params::{Combine, KeywordList, MediaKind};
     use yew_nested_router::prelude::Target;
 
+    /// Parses a path and query like the router gets it from the address (no `/next` base).
+    fn parse(url: &str) -> Option<AppRoute> {
+        let url = url::Url::parse(&format!("http://x{url}")).unwrap();
+        let segments: Vec<String> = url
+            .path_segments()
+            .unwrap()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+        let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+        AppRoute::parse_path(&segments, &url.query_pairs().collect::<Vec<_>>())
+    }
+    /// Renders the address of a route (path and query).
+    fn render(route: &AppRoute) -> String {
+        let mut url = url::Url::parse("http://x/").unwrap();
+        route.append_url(&mut url).unwrap();
+        match url.query() {
+            Some(q) => format!("{}?{q}", url.path()),
+            None => url.path().to_string(),
+        }
+    }
+    fn filter() -> FilterParams {
+        FilterParams {
+            keywords: Some(KeywordList(vec!["Pferd".into(), "Ä b".into()])),
+            combine: Some(Combine::Or),
+            from: Some(1700000000000),
+            until: Some(1700086400000),
+            reduce: Some(3),
+            media: Some(MediaKind::Video),
+        }
+    }
+
     #[test]
-    fn test_parse_album_path() {
-        let found_path = AppRoute::parse_path(&["albums"], &[]);
+    fn index_routes() {
+        assert_eq!(parse("/albums"), Some(AppRoute::albums()));
+        assert_eq!(render(&AppRoute::albums()), "/albums");
+        assert_eq!(parse("/"), Some(AppRoute::Home));
+    }
+    #[test]
+    fn album_list_query() {
+        let route = AppRoute::Albums {
+            search: Some("Pferde 2024".into()),
+            only_offline: Some(true),
+        };
+        assert_eq!(render(&route), "/albums?q=Pferde+2024&offline=true");
+        assert_eq!(parse(&render(&route)), Some(route));
+    }
+    #[test]
+    fn grid_with_filter_round_trip() {
+        let route = AppRoute::album("abc", filter());
+        let url = render(&route);
+        assert!(url.starts_with("/albums/abc?"), "{url}");
+        assert_eq!(parse(&url), Some(route));
+    }
+    #[test]
+    fn entry_keeps_filter() {
+        let route = AppRoute::entry("abc", "e1", filter());
+        let url = render(&route);
+        assert!(url.starts_with("/albums/abc/entry/e1?"), "{url}");
+        assert_eq!(parse(&url), Some(route));
+    }
+    #[test]
+    fn select_mode() {
+        let on = |ids: Option<IdList>| AppRoute::Album {
+            id: "abc".into(),
+            view: AlbumRoute::Grid {
+                filter: FilterParams::default(),
+                select: ids,
+            },
+        };
+        // mode on, nothing selected
+        assert_eq!(render(&on(Some(IdList(vec![])))), "/albums/abc?select=");
+        assert_eq!(parse("/albums/abc?select="), Some(on(Some(IdList(vec![])))));
+        // two selected
+        let two = on(Some(IdList(vec!["e1".into(), "e2".into()])));
+        assert_eq!(render(&two), "/albums/abc?select=e1%2Ce2");
+        assert_eq!(parse(&render(&two)), Some(two));
+        // mode off
+        assert_eq!(parse("/albums/abc"), Some(on(None)));
+    }
+    /// Addresses written by the classic client.
+    #[test]
+    fn classic_filter_query() {
+        let route = parse("/albums/abc?keyword=Pferd,Reiter%2520A&c=o&tf=10&tu=20&tr=2&t=p").unwrap();
         assert_eq!(
-            found_path,
-            Some(AppRoute::Albums {
-                view: AlbumsRoute::List,
-            })
+            route,
+            AppRoute::album(
+                "abc",
+                FilterParams {
+                    keywords: Some(KeywordList(vec!["Pferd".into(), "Reiter A".into()])),
+                    combine: Some(Combine::Or),
+                    from: Some(10),
+                    until: Some(20),
+                    reduce: Some(2),
+                    media: Some(MediaKind::Photo),
+                }
+            )
         );
     }
     #[test]
-    fn test_format_path() {
-        let route = AppRoute::Albums {
-            view: AlbumsRoute::List,
-        };
-        let path = route.render_path();
-        assert_eq!(path, vec!["albums"]);
+    fn manage_and_admin() {
+        for (url, route) in [
+            (
+                "/albums/abc/manage",
+                AppRoute::Album {
+                    id: "abc".into(),
+                    view: AlbumRoute::Manage,
+                },
+            ),
+            ("/overview", AppRoute::Overview),
+            ("/import", AppRoute::Import),
+            ("/sync", AppRoute::Sync),
+            ("/presentation", AppRoute::Presentation),
+            ("/admin", AppRoute::Admin { page: AdminRoute::Overview }),
+            ("/admin/requests", AppRoute::Admin { page: AdminRoute::Requests }),
+            ("/admin/users", AppRoute::Admin { page: AdminRoute::Users }),
+            ("/admin/users/u1", AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } }),
+            ("/admin/groups", AppRoute::Admin { page: AdminRoute::Groups }),
+            ("/admin/groups/g1", AppRoute::Admin { page: AdminRoute::Group { id: "g1".into() } }),
+        ] {
+            assert_eq!(render(&route), url);
+            assert_eq!(parse(url), Some(route), "{url}");
+        }
+    }
+    #[test]
+    fn unknown_address() {
+        assert_eq!(parse("/nirgends"), None);
+        assert_eq!(parse("/albums/abc/nirgends"), None);
+    }
+    #[test]
+    fn parents() {
+        let entry = AppRoute::entry("abc", "e1", filter());
+        assert_eq!(entry.parent(), Some(AppRoute::album("abc", filter())));
+        assert_eq!(AppRoute::album("abc", filter()).parent(), Some(AppRoute::albums()));
+        assert_eq!(AppRoute::albums().parent(), None);
+        let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };
+        let users = user.parent().unwrap();
+        assert_eq!(users, AppRoute::Admin { page: AdminRoute::Users });
+        assert_eq!(users.parent(), Some(AppRoute::Admin { page: AdminRoute::Overview }));
     }
 }

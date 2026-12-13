@@ -16,8 +16,9 @@ use crate::{
     error::FrontendError,
     model::ClientProperties,
 };
-use routing::{AlbumsRoute, AppRoute};
+use routing::AppRoute;
 
+pub mod params;
 pub mod routing;
 
 #[derive(Debug, Default)]
@@ -117,7 +118,7 @@ impl yew::Component for App {
             let login_button = html!(<div ref={self.login_button_ref.clone()}></div>);
             html! {
             <ContextProvider<Rc<DataAccess>> {context}>
-                <Router<AppRoute> default={AppRoute::Albums {view: AlbumsRoute::List}}>
+                <Router<AppRoute> default={AppRoute::albums()}>
                     <MainPage {login_button}/>
                 </Router<AppRoute>>
             </ContextProvider<Rc<DataAccess>>>

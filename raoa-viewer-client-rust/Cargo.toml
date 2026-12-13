@@ -7,6 +7,8 @@ edition = "2021"
 lazy_static = "1.5.0"
 yew = { version = "0.23.0", features = ["csr"] }
 yew-nested-router = "0.9.0"
+percent-encoding = "2.3.2"
+url = "2"
 patternfly-yew = { version = "0.10.0" }
 yew-hooks = "0.6.4"
 graphql_client = { version = "0.16.1", features = ["reqwest-rustls"] }
