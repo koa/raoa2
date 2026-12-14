@@ -4,3 +4,4 @@ pub mod app;
 pub mod import;
 pub mod single_album;
 pub mod single_entry;
+pub mod sync;

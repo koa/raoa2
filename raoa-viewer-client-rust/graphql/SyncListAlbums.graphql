@@ -1,0 +1,9 @@
+query SyncListAlbums {
+    currentUser {
+        id
+    }
+    listAlbums {
+        id
+        albumPath
+    }
+}

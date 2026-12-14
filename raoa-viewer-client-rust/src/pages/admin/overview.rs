@@ -64,6 +64,7 @@ pub fn Overview() -> Html {
                                 link(AppRoute::Admin { page: AdminRoute::Requests }, "Offene Anträge"),
                                 link(AppRoute::Admin { page: AdminRoute::Users }, "Nutzer"),
                                 link(AppRoute::Admin { page: AdminRoute::Groups }, "Gruppen"),
+                                link(AppRoute::Sync, "Alben sichern (Sync)"),
                             ]}
                         </List>
                     </CardBody>

@@ -123,7 +123,11 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
 - „Gruppen von Swiss Equestrian updaten“ (Übersicht): liest die Ranglisten aller Alben mit FNCH-ID und trägt fehlende
   Teams als Betrachter ein. Die vielen „update group“-Commits entstehen hier.
 - „Photos synchronisieren“: erzeugt ein Shell-Skript mit temporärem Passwort und `git clone --bare` oder
-  `git fetch <url> master:master` je Album (mit Fehlersammlung). Das ist die Backup-Funktion.
+  `git fetch <url> master:master` je Album (mit Fehlersammlung). Das ist die Backup-Funktion. Im neuen Client
+  (`pages/sync/`) mit Unterschieden: Namen und Adressen werden mit einfachen Anführungszeichen für die Shell
+  geschützt (auch Apostrophe), Alben auf der obersten Ebene bekommen kein `mkdir -p ''` mehr (das schlug im alten Skript
+  fehl), Alben sind nach Pfad sortiert, und der Text steht in einem Kopierfeld von PatternFly. Der Einstieg „Alben
+  sichern (Sync)" steht im Menü bei der Verwaltung.
 
 ### 2.9 FNCH-Anbindung
 - Der Browser ruft direkt `info.swiss-equestrian.ch` auf (Startlisten, Ergebnisse). Bekannte Reiter (aus Gruppen)
@@ -220,7 +224,8 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Offline-Download, Speicheranzeige, Daten löschen (2.6) | fehlt |
 | Import, Album erstellen (2.7) | vorhanden (neuer Client) |
 | Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
-| Sync-Skript, FNCH-Update (2.8) | fehlt |
+| Sync-Skript (2.8) | vorhanden (neuer Client) |
+| FNCH-Update (2.8) | fehlt |
 | FNCH-Seiten (2.9) | fehlt |
 
 Von 15 Zeilen sind 6 ganz oder teilweise vorhanden. Die Datenschicht (GraphQL, IndexedDB,
