@@ -4,7 +4,7 @@ use crate::{
         params::{FilterParams, IdList},
     },
     components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
-    pages::{import::Import, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
+    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
 };
 use yew::{html, Html};
 use yew_nested_router::{prelude::Target as _, Target};
@@ -216,7 +216,7 @@ impl AppRoute {
             },
             AppRoute::Import => html! {<Import/>},
             AppRoute::Sync => html! {<Sync/>},
-            AppRoute::Presentation => not_yet("Präsentation"),
+            AppRoute::Presentation => html! {<Presentation/>},
             AppRoute::Auth {
                 step:
                     AuthRoute::Callback {

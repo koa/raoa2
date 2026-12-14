@@ -451,6 +451,16 @@ impl DataAccess {
             .await
             .map_err(|e| DataAccessError::Server(e.to_string()))
     }
+    /// The photos of the presentation (`(album id, entry id)`).
+    pub async fn diashow(&self) -> Result<Vec<(String, String)>, DataAccessError> {
+        self.storage().await.list_diashow().await.map_err(DataAccessError::FetchAlbum)
+    }
+    pub async fn add_diashow(&self, entries: &[(String, String)]) -> Result<(), DataAccessError> {
+        self.storage().await.add_diashow(entries).await.map_err(DataAccessError::FetchAlbum)
+    }
+    pub async fn remove_diashow(&self, entries: &[(String, String)]) -> Result<(), DataAccessError> {
+        self.storage().await.remove_diashow(entries).await.map_err(DataAccessError::FetchAlbum)
+    }
     /// The tag changes of an album that wait for "Speichern".
     pub async fn pending_keywords(&self, album_id: &str) -> Result<Vec<PendingKeyword>, DataAccessError> {
         self.storage()

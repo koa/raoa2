@@ -166,7 +166,7 @@ impl Component for Image {
         }
     }
 }
-fn find_target_length(length: u16) -> u16 {
+pub(crate) fn find_target_length(length: u16) -> u16 {
     let mut result = 25;
     while result < length {
         result <<= 1;

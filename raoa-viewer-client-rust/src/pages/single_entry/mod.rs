@@ -33,6 +33,8 @@ pub struct SingleEntry {
     entry: Option<AlbumEntry>,
     next_entry: Option<AlbumEntry>,
     router_context: Option<RouterContext<AppRoute>>,
+    /// whether the entry is among the photos of the presentation
+    in_diashow: bool,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -52,6 +54,11 @@ pub enum SingleEntryMessage {
     ActivateEntry(Box<str>),
     SlidePrev,
     SlideNext,
+    /// (entry id, whether it is in the presentation)
+    DiashowState(Box<str>, bool),
+    ToggleDiashow,
+    /// show the photo in the presentation windows now
+    ShowNow,
 }
 #[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
@@ -85,6 +92,7 @@ impl Component for SingleEntry {
             entry: None,
             next_entry: None,
             router_context,
+            in_diashow: false,
         }
     }
 
@@ -181,6 +189,17 @@ impl Component for SingleEntry {
                         }
                     }
                     self.entry_id = entry_id;
+                    self.in_diashow = false;
+                    if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                        let scope = ctx.link().clone();
+                        let key = (self.album_id.to_string(), self.entry_id.to_string());
+                        spawn_local(async move {
+                            if let Ok(list) = access.diashow().await {
+                                let state = list.contains(&key);
+                                scope.send_message(SingleEntryMessage::DiashowState(key.1.into_boxed_str(), state));
+                            }
+                        });
+                    }
                     let target = AppRoute::entry(
                         self.album_id.to_string(),
                         self.entry_id.to_string(),
@@ -191,6 +210,32 @@ impl Component for SingleEntry {
                     }
                     true
                 }
+            }
+            SingleEntryMessage::DiashowState(entry_id, state) => {
+                if entry_id == self.entry_id && self.in_diashow != state {
+                    self.in_diashow = state;
+                    true
+                } else {
+                    false
+                }
+            }
+            SingleEntryMessage::ToggleDiashow => {
+                let target = !self.in_diashow;
+                self.in_diashow = target;
+                let key = vec![(self.album_id.to_string(), self.entry_id.to_string())];
+                if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                    spawn_local(async move {
+                        let result = if target { access.add_diashow(&key).await } else { access.remove_diashow(&key).await };
+                        if let Err(e) = result {
+                            error!("Cannot change the presentation: {e}");
+                        }
+                    });
+                }
+                true
+            }
+            SingleEntryMessage::ShowNow => {
+                crate::pages::presentation::show(&self.album_id, &self.entry_id);
+                false
             }
             SingleEntryMessage::Noop => false,
         }
@@ -252,6 +297,12 @@ impl Component for SingleEntry {
                         <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_previous} aria_label="Vorheriges Foto" icon={Icon::AngleLeft.as_html()}/>
                     </div>
                     <div class="bottom">
+                        <div>
+                            <Button class="over-image" variant={ButtonVariant::Plain} onclick={ctx.link().callback(|_| SingleEntryMessage::ToggleDiashow)}
+                                label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/>
+                            <Button class="over-image" variant={ButtonVariant::Plain} onclick={ctx.link().callback(|_| SingleEntryMessage::ShowNow)}
+                                label="Jetzt zeigen"/>
+                        </div>
                         <div>{buttons}</div>
                     </div>
                 </div>

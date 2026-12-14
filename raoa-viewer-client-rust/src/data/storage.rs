@@ -15,6 +15,7 @@ const ALBUM_ENTRIES_IDX_ALBUM: &str = "album";
 const PENDING_KEYWORDS: &str = "pending_keywords";
 const PENDING_KEYWORDS_IDX_ALBUM: &str = "album";
 const UPLOADED_FILES: &str = "uploaded_files";
+const DIASHOW: &str = "diashow";
 
 #[derive(Debug)]
 pub struct StorageAccess {
@@ -43,7 +44,7 @@ impl From<rexie::Error> for StorageError {
 impl StorageAccess {
     pub async fn new() -> Result<StorageAccess, StorageError> {
         let db = Rexie::builder(INDEX_DB_NAME)
-            .version(3)
+            .version(4)
             .add_object_store(ObjectStore::new(ALBUM_LIST).key_path("id"))
             .add_object_store(
                 ObjectStore::new(ALBUM_ENTRIES)
@@ -56,9 +57,32 @@ impl StorageAccess {
                     .add_index(Index::new(PENDING_KEYWORDS_IDX_ALBUM, "album_id")),
             )
             .add_object_store(ObjectStore::new(UPLOADED_FILES).key_path("file_id"))
+            .add_object_store(ObjectStore::new(DIASHOW).key_path("key"))
             .build()
             .await?;
         Ok(StorageAccess { db })
+    }
+    /// The photos of the presentation, as `(album id, entry id)`.
+    pub async fn list_diashow(&self) -> Result<Vec<(String, String)>, StorageError> {
+        let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadOnly)?;
+        let values = tx.store(DIASHOW)?.get_all(None, None).await?;
+        Ok(values.iter().filter_map(diashow_from_js).collect())
+    }
+    pub async fn add_diashow(&self, entries: &[(String, String)]) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadWrite)?;
+        let store = tx.store(DIASHOW)?;
+        for (album, entry) in entries {
+            store.put(&diashow_to_js(album, entry), None).await?;
+        }
+        Ok(())
+    }
+    pub async fn remove_diashow(&self, entries: &[(String, String)]) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadWrite)?;
+        let store = tx.store(DIASHOW)?;
+        for (album, entry) in entries {
+            store.delete(JsValue::from_str(&diashow_key(album, entry))).await?;
+        }
+        Ok(())
     }
     /// All files that were uploaded for an import and are not yet deleted from their source directory.
     pub async fn list_uploaded_files(&self) -> Result<Vec<UploadedFile>, StorageError> {
@@ -533,4 +557,19 @@ impl UploadedFile {
             source_directory: get("source_directory")?,
         })
     }
+}
+
+fn diashow_key(album: &str, entry: &str) -> String {
+    format!("{album}/{entry}")
+}
+fn diashow_to_js(album: &str, entry: &str) -> JsValue {
+    let object = js_sys::Object::new();
+    for (name, value) in [("key", diashow_key(album, entry)), ("album_id", album.to_string()), ("entry_id", entry.to_string())] {
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str(name), &JsValue::from_str(&value));
+    }
+    object.into()
+}
+fn diashow_from_js(value: &JsValue) -> Option<(String, String)> {
+    let get = |name: &str| js_sys::Reflect::get(value, &JsValue::from_str(name)).ok()?.as_string();
+    Some((get("album_id")?, get("entry_id")?))
 }

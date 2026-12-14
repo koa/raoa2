@@ -91,6 +91,9 @@
   (`pages/import/fs.rs`), not by switching on `--cfg=web_sys_unstable_apis`. The handles of the import are stored
   in IndexedDB as they are (`UploadedFile`, store `uploaded_files`); a change of the stores raises the version in
   `StorageAccess::new`.
+- The presentation window (`/presentation`, `pages/presentation`) shows random photos of the IndexedDB store `diashow`
+  and takes "Jetzt zeigen" of the single view over a `BroadcastChannel` (`raoa-presentation`); it works only between
+  windows of the same browser and needs no server.
 
 ## Environment
 

@@ -95,6 +95,8 @@ pub enum SingleAlbumMessage {
     /// "Speichern" / "Abbrechen"
     SavePending,
     CancelPending,
+    /// the selected photos into the presentation (`true`) or out of it
+    Diashow(bool),
     /// result of storing or saving
     PendingDone(Result<Vec<AlbumEntry>, DataAccessError>),
 }
@@ -444,6 +446,20 @@ impl Component for SingleAlbum {
                 });
                 true
             }
+            SingleAlbumMessage::Diashow(add) => {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
+                    return false;
+                };
+                let keys: Vec<(String, String)> =
+                    self.selected.iter().map(|entry| (self.id.to_string(), entry.to_string())).collect();
+                spawn_local(async move {
+                    let result = if add { access.add_diashow(&keys).await } else { access.remove_diashow(&keys).await };
+                    if let Err(e) = result {
+                        error!("Cannot change the presentation: {e}");
+                    }
+                });
+                false
+            }
             SingleAlbumMessage::CancelPending => {
                 let Some((access, _)) = ctx
                     .link()
@@ -616,6 +632,8 @@ impl Component for SingleAlbum {
                     <FlexItem>{format!("{} ausgewählt", self.selected.len())}</FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectAll)} label={format!("Alle ({})", self.entries.len())}/></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
                 </Flex>
             }

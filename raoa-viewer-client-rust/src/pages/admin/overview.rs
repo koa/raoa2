@@ -53,7 +53,7 @@ pub fn Overview() -> Html {
             <Card><CardBody>{account}</CardBody></Card>
             <Card>
                 <CardTitle>{"Seiten"}</CardTitle>
-                <CardBody><List r#type={ListType::Bordered}>{for [Some(link(AppRoute::albums(), "Alben")), can_import.then(|| link(AppRoute::Import, "Import"))].into_iter().flatten()}</List></CardBody>
+                <CardBody><List r#type={ListType::Bordered}>{for [Some(link(AppRoute::albums(), "Alben")), can_import.then(|| link(AppRoute::Import, "Import")), Some(link(AppRoute::Presentation, "Präsentation"))].into_iter().flatten()}</List></CardBody>
             </Card>
             if admin {
                 <Card>
