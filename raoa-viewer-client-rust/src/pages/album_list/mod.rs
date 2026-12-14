@@ -1,12 +1,10 @@
 use std::rc::Rc;
 
 use log::error;
-use patternfly_yew::prelude::{
-    Card, CardBody, CardTitle, Gallery, Level, Progress, Spinner, Title,
-};
+use patternfly_yew::prelude::{Card, CardBody, CardTitle, Gallery, Progress, SearchInput, Spinner, Stack};
 use tokio_stream::StreamExt;
-use yew::{html, html::Scope, platform::spawn_local, Component, Context, Html};
-use yew_nested_router::components::Link;
+use yew::{html, html::Scope, platform::spawn_local, Callback, Component, Context, Html, Properties};
+use yew_nested_router::{components::Link, prelude::RouterContext};
 
 use crate::{
     components::image::Image,
@@ -14,6 +12,13 @@ use crate::{
     error::FrontendError,
     pages::app::routing::AppRoute,
 };
+
+#[derive(PartialEq, Properties, Debug, Default)]
+pub struct AlbumListProps {
+    /// the search text (`q` in the address)
+    #[prop_or_default]
+    pub search: Option<String>,
+}
 
 #[derive(Debug, Default)]
 pub struct AlbumList {
@@ -39,7 +44,7 @@ pub enum ProcessingState {
 
 impl Component for AlbumList {
     type Message = AlbumListMessage;
-    type Properties = ();
+    type Properties = AlbumListProps;
 
     fn create(ctx: &Context<Self>) -> Self {
         Default::default()
@@ -77,33 +82,56 @@ impl Component for AlbumList {
             }
             ProcessingState::Error(error) => error.render_error_message(),
         };
-        html! {
-            <>
-            {indicator}
-            <Gallery gutter=true style="margin: 0.5em">
-                {for self
-                    .albums
-                    .iter()
-                    .map(|album| {
-                        let timestamp = album
-                            .timestamp()
-                            .map(|t| crate::utils::locale::date_time(t.as_ref().timestamp_millis()))
-                            .map(|date| html! {<Title level={Level::H4}>{date}</Title>});
-                        let title = html! {<>{timestamp}<Title>{html!(album.name())}</Title></>};
-                        let to = AppRoute::album(album.id.to_string(), Default::default());
-                        let title_image = album.title_image.as_ref().map(|title_image|
-                        {let entry=title_image.clone();
-                        html!(<Image {entry} rendered=true/>) } ).unwrap_or_default();
-
-                        //
-                        html! {<Link<AppRoute> {to}><Card full_height=true>
-                        <CardTitle>{title}</CardTitle>
-                        <CardBody>{title_image}</CardBody>
-                        </Card></Link<AppRoute>>}
-                    })
+        let search = ctx.props().search.clone().unwrap_or_default();
+        let onchange = {
+            let router = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})).map(|(c, _)| c);
+            Callback::from(move |text: String| {
+                if let Some(router) = router.clone() {
+                    let search = Some(text).filter(|t| !t.is_empty());
+                    router.replace(AppRoute::Albums { search, only_offline: None });
                 }
-            </Gallery>
-            </>
+            })
+        };
+        let needle = search.to_lowercase();
+        let albums: Vec<&AlbumDetails> = self
+            .albums
+            .iter()
+            .filter(|album| needle.is_empty() || album.name().to_lowercase().contains(&needle))
+            .collect();
+        let empty = (albums.is_empty() && matches!(self.processing, ProcessingState::None))
+            .then(|| html! {<p>{"Kein Album gefunden."}</p>});
+        html! {
+            <div class="pf-v6-u-p-md"><Stack gutter=true>
+                <div class="album-search"><SearchInput value={search} {onchange} placeholder="Album suchen"/></div>
+                {indicator}
+                <Gallery gutter=true>
+                    {for albums.into_iter().map(|album| {
+                        let meta = [
+                            album.timestamp().map(|t| crate::utils::locale::date(t.as_ref().timestamp_millis())),
+                            Some(format!("{} Medien", album.entry_count())),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                        let to = AppRoute::album(album.id.to_string(), Default::default());
+                        let cover = album.title_image.as_ref().map(|entry| {
+                            let entry = entry.clone();
+                            html!(<div class="album-cover"><Image {entry} rendered=true/></div>)
+                        });
+                        html! {
+                            <Link<AppRoute> {to} class="album-link">
+                                <Card full_height=true>
+                                    {cover}
+                                    <CardTitle>{album.name()}</CardTitle>
+                                    <CardBody>{meta}</CardBody>
+                                </Card>
+                            </Link<AppRoute>>
+                        }
+                    })}
+                </Gallery>
+                {empty}
+            </Stack></div>
         }
     }
 

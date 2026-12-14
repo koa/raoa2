@@ -372,3 +372,35 @@ body {
     color: var(--pf-t--global--text--color--brand--default);
   }
 }
+
+/* Album list: the cover is cropped to 3:2, whatever shape the photo has. */
+.album-search {
+  max-width: 48rem;
+}
+
+.album-cover {
+  & .image-entry {
+    aspect-ratio: 3 / 2 !important;
+    overflow: hidden;
+  }
+
+  & img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+/* the whole card is the link: no underline on its texts */
+a.album-link {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+  height: 100%;
+
+  & * {
+    text-decoration: none;
+    border-bottom: 0;
+  }
+}

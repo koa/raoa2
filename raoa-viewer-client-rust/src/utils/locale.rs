@@ -50,3 +50,8 @@ pub fn time(millis: i64) -> String {
 pub fn date_time(millis: i64) -> String {
     format(&from_millis(millis), &options(&[("dateStyle", "medium"), ("timeStyle", "short")]))
 }
+
+/// "14. Dezember 2026": the date of a point in time, without the time.
+pub fn date(millis: i64) -> String {
+    format(&from_millis(millis), &options(&[("dateStyle", "long")]))
+}
