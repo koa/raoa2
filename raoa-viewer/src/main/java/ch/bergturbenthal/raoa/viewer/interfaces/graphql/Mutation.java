@@ -122,28 +122,6 @@ public class Mutation {
     }
 
     @NotNull
-    private static Optional<Instant> filterEnd(final Optional<Instant> end) {
-        return end.filter(v -> !v.equals(Instant.MAX));
-    }
-
-    @NotNull
-    private static Optional<Instant> filterBegin(final Optional<Instant> begin) {
-        return begin.filter(v -> !v.equals(Instant.MIN));
-    }
-
-    @NotNull
-    private static Optional<Instant> findBeginOfList(final List<GroupMembership> membershipList) {
-        return membershipList.stream().map(membership -> Optional.ofNullable(membership.getFrom()))
-                .map(o -> o.orElse(Instant.MIN)).min(Comparator.naturalOrder());
-    }
-
-    @NotNull
-    private static Optional<Instant> findEndOfList(final List<GroupMembership> membershipList) {
-        return membershipList.stream().map(membership -> Optional.ofNullable(membership.getUntil()))
-                .map(o -> o.orElse(Instant.MAX)).max(Comparator.naturalOrder());
-    }
-
-    @NotNull
     private static <K, V> BiFunction<K, Function<V, V>, Function<V, V>> mergeFunction(
             final Function<V, V> updateFunction) {
         return (id, existingFunction) -> {
@@ -314,75 +292,15 @@ public class Mutation {
                 for (SingleGroupMembershipUpdate groupMembershipUpdate : update.getGroupMembershipUpdates()) {
                     final Function<User, User> updateFunction;
                     final UUID groupId = groupMembershipUpdate.getGroupId();
-                    updateFunction = groupMembershipUpdate.isMember() ? (user -> {
-                        final GroupMembership newMembership = GroupMembership.builder().group(groupId)
-                                .from(groupMembershipUpdate.getFrom()).until(groupMembershipUpdate.getUntil()).build();
-                        Map<UUID, List<GroupMembership>> openMemberships = new HashMap<>();
-                        Set<GroupMembership> resultingMemberships = new HashSet<>();
-                        Stream.concat(user.getGroupMembership().stream(), Stream.of(newMembership))
-                                .sorted(Comparator.comparing(m -> Optional.ofNullable(m.getFrom()).orElse(Instant.MIN)))
-                                .forEach(groupMembership -> {
-                                    final UUID group = groupMembership.getGroup();
-                                    final List<GroupMembership> membershipList = openMemberships.computeIfAbsent(group,
-                                            k -> new ArrayList<>());
-                                    final Optional<Instant> endOfList = findEndOfList(membershipList);
-                                    final Optional<Instant> beginOfList = findBeginOfList(membershipList);
-                                    final Instant entryStart = Optional.ofNullable(groupMembership.getFrom())
-                                            .orElse(Instant.MIN);
-                                    if (endOfList.isPresent() && beginOfList.isPresent()) {
-                                        Instant windowStart = beginOfList.get();
-                                        Instant windowEnd = endOfList.get();
-                                        if (entryStart.isAfter(windowEnd)) {
-                                            resultingMemberships.add(GroupMembership.builder().group(group)
-                                                    .from(filterBegin(Optional.of(windowStart)).orElse(null))
-                                                    .until(filterEnd(Optional.of(windowEnd)).orElse(null)).build());
-                                            membershipList.clear();
-                                        } else {
-                                            membershipList.add(groupMembership);
-                                        }
-                                    } else
-                                        membershipList.add(groupMembership);
-                                });
-                        openMemberships.forEach((group, membershipList) -> {
-                            if (membershipList.isEmpty())
-                                return;
-                            final Optional<Instant> beginOfList = filterBegin(findBeginOfList(membershipList));
-                            final Optional<Instant> endOfList = filterEnd(findEndOfList(membershipList));
-                            resultingMemberships.add(GroupMembership.builder().group(group)
-                                    .from(beginOfList.orElse(null)).until(endOfList.orElse(null)).build());
-                        });
-
-                        return user.toBuilder().groupMembership(resultingMemberships).build();
-                    }) : (user -> {
-                        final Instant timeWindowBegin = Optional.ofNullable(groupMembershipUpdate.getFrom())
-                                .orElse(Instant.MIN);
-                        final Instant timeWindowEnd = Optional.ofNullable(groupMembershipUpdate.getUntil())
-                                .orElse(Instant.MAX);
-                        return user.toBuilder()
-                                .groupMembership(user.getGroupMembership().stream().flatMap(existingMembership -> {
-                                    if (!existingMembership.getGroup().equals(groupId))
-                                        return Stream.of(existingMembership);
-                                    final Instant membershipBegin = Optional.ofNullable(existingMembership.getFrom())
-                                            .orElse(Instant.MIN);
-                                    final Instant membershipEnd = Optional.ofNullable(existingMembership.getUntil())
-                                            .orElse(Instant.MAX);
-                                    if (membershipEnd.isBefore(timeWindowBegin)
-                                            || membershipBegin.isAfter(timeWindowEnd))
-                                        return Stream.of(existingMembership);
-                                    final Stream.Builder<GroupMembership> remainingSlicesBuilder = Stream.builder();
-                                    if (membershipBegin.isBefore(timeWindowBegin)) {
-                                        remainingSlicesBuilder.add(GroupMembership.builder().group(groupId)
-                                                .from(filterBegin(Optional.of(membershipBegin)).orElse(null))
-                                                .until(filterEnd(Optional.of(timeWindowBegin)).orElse(null)).build());
-                                    }
-                                    if (membershipEnd.isAfter(timeWindowEnd)) {
-                                        remainingSlicesBuilder.add(GroupMembership.builder().group(groupId)
-                                                .from(filterBegin(Optional.of(timeWindowEnd)).orElse(null))
-                                                .until(filterEnd(Optional.of(membershipEnd)).orElse(null)).build());
-                                    }
-                                    return remainingSlicesBuilder.build();
-                                }).collect(Collectors.toSet())).build();
-                    });
+                    updateFunction = groupMembershipUpdate.isMember()
+                            ? (user -> user.toBuilder()
+                                    .groupMembership(GroupMemberships.add(user.getGroupMembership(), groupId,
+                                            groupMembershipUpdate.getFrom(), groupMembershipUpdate.getUntil()))
+                                    .build())
+                            : (user -> user.toBuilder()
+                                    .groupMembership(GroupMemberships.remove(user.getGroupMembership(), groupId,
+                                            groupMembershipUpdate.getFrom(), groupMembershipUpdate.getUntil()))
+                                    .build());
                     userMutations.compute(groupMembershipUpdate.getUserId(), mergeFunction(updateFunction));
                 }
             Map<UUID, Function<ch.bergturbenthal.raoa.elastic.model.Group, ch.bergturbenthal.raoa.elastic.model.Group>> groupMutations = new HashMap<>();
