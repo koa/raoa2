@@ -42,6 +42,7 @@ pub struct SingleEntry {
     /// a download or share is running
     busy: bool,
     action_error: Option<String>,
+    tag_input: NodeRef,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -72,6 +73,8 @@ pub enum SingleEntryMessage {
     Share,
     /// a download or share has ended (the error text, if any)
     ActionDone(Option<String>),
+    /// add (`true`) or remove a tag of the shown entry; it waits for "Speichern" in the album
+    ChangeTag(String, bool),
 }
 #[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
@@ -104,6 +107,7 @@ impl Component for SingleEntry {
             processing_state: Default::default(),
             entries_of_album: Box::new([]),
             pending: Default::default(),
+            tag_input: Default::default(),
             prev_entry: None,
             entry: None,
             next_entry: None,
@@ -148,6 +152,55 @@ impl Component for SingleEntry {
                     }
                 }
                 false
+            }
+            SingleEntryMessage::ChangeTag(keyword, add) => {
+                let keyword = keyword.trim().to_string();
+                let Some(current) = self.entry.clone() else {
+                    return false;
+                };
+                if keyword.is_empty() {
+                    return false;
+                }
+                if let Some(input) = self.tag_input.cast::<web_sys::HtmlInputElement>() {
+                    input.set_value("");
+                }
+                let (store, delete) = crate::pending::change(
+                    &self.pending,
+                    &self.album_id,
+                    &[current.entry_id.to_string()],
+                    &keyword,
+                    add,
+                );
+                for key in &delete {
+                    self.pending.remove(key);
+                }
+                for change in &store {
+                    self.pending.insert(change.key.clone(), change.clone());
+                }
+                let change_keywords = |entry: &mut AlbumEntry| {
+                    let mut keywords = entry.keywords.to_vec();
+                    let present = keywords.iter().position(|k| **k == *keyword);
+                    match (add, present) {
+                        (true, None) => keywords.push(keyword.as_str().into()),
+                        (false, Some(index)) => {
+                            keywords.remove(index);
+                        }
+                        _ => {}
+                    }
+                    entry.keywords = keywords.into_boxed_slice();
+                };
+                if let Some(entry) = self.entry.as_mut() {
+                    change_keywords(entry);
+                }
+                if let Some(entry) = self.entries_of_album.iter_mut().find(|e| e.entry_id == current.entry_id) {
+                    change_keywords(entry);
+                }
+                if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                    spawn_local(async move {
+                        let _ = access.change_pending_keywords(store, delete).await;
+                    });
+                }
+                true
             }
             SingleEntryMessage::PendingLoaded(list) => {
                 self.pending = list.into_iter().map(|p| (p.key.clone(), p)).collect();
@@ -337,8 +390,29 @@ impl Component for SingleEntry {
                 value.map(|value| html! {<div><span class="entry-fact-name">{name}</span>{value}</div>})
             });
             let labels = entry.keywords.iter().map(|keyword| {
-                html_nested! {<FlexItem><Label label={keyword.to_string()} compact=true/></FlexItem>}
+                let name = keyword.to_string();
+                let onclose = link.callback({
+                    let name = name.clone();
+                    move |_| SingleEntryMessage::ChangeTag(name.clone(), false)
+                });
+                html_nested! {<FlexItem key={name.clone()}><Label label={name.clone()} compact=true {onclose}/></FlexItem>}
             });
+            let onsubmit = {
+                let input_ref = self.tag_input.clone();
+                link.batch_callback(move |e: web_sys::SubmitEvent| {
+                    e.prevent_default();
+                    input_ref
+                        .cast::<web_sys::HtmlInputElement>()
+                        .map(|input| SingleEntryMessage::ChangeTag(input.value(), true))
+                })
+            };
+            let mut known: Vec<&str> = self
+                .entries_of_album
+                .iter()
+                .flat_map(|e| e.keywords.iter().map(|k| &**k))
+                .collect();
+            known.sort_unstable();
+            known.dedup();
             let video = entry.is_video();
             html! {
                 <aside class={panel_class} aria-label="Details">
@@ -346,6 +420,24 @@ impl Component for SingleEntry {
                         <StackItem><Title level={Level::H2}>{entry.name.to_string()}</Title></StackItem>
                         <StackItem>{for facts}</StackItem>
                         <StackItem><Flex space_items={[SpaceItems::Small]}>{for labels}</Flex></StackItem>
+                        <StackItem>
+                            <form {onsubmit}>
+                                <Flex space_items={[SpaceItems::Small]}>
+                                    <FlexItem>
+                                        <span class="pf-v6-c-form-control">
+                                            <input type="text" ref={self.tag_input.clone()} placeholder="+ Tag" list="entry-keywords"/>
+                                        </span>
+                                        <datalist id="entry-keywords">
+                                            {for known.iter().map(|k| html!{<option value={k.to_string()}/>})}
+                                        </datalist>
+                                    </FlexItem>
+                                    <FlexItem><Button r#type={patternfly_yew::prelude::ButtonType::Submit} variant={ButtonVariant::Secondary} label="Hinzufügen"/></FlexItem>
+                                </Flex>
+                            </form>
+                            if !self.pending.is_empty() {
+                                <small>{"Tag-Änderungen warten auf „Speichern“ im Album."}</small>
+                            }
+                        </StackItem>
                         <StackItem>
                             <Flex space_items={[SpaceItems::Small]}>
                                 <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
