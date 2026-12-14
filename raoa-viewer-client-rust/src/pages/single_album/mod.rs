@@ -628,7 +628,7 @@ impl Component for SingleAlbum {
         let items = self.layout.items()[range].iter().map(|item| match item {
             Item::Header(date) => html! {
                 <li key={format!("day-{date}")} class="day-header">
-                    {date.format_localized("%A, %-d %B, %C%y", Locale::de_CH).to_string()}
+                    {date.format_localized("%A, %-d. %B %Y", Locale::de_CH).to_string()}
                 </li>
             },
             Item::Row { start, end, height } => {
