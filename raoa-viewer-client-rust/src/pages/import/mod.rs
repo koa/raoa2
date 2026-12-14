@@ -16,7 +16,7 @@ use crate::{
     },
     pages::admin::album_manage::{from_input, INPUT_FORMAT},
 };
-use patternfly_yew::prelude::{
+use patternfly_yew::prelude::{Form, FormGroup, 
     Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, FormSelect,
     FormSelectOption, Progress, SpaceItems, Stack, Switch, TextInput, TextInputType,
 };
@@ -669,27 +669,24 @@ fn CreateAlbum(props: &CreateAlbumProps) -> Html {
         <Card>
             <CardTitle>{"Album erstellen"}</CardTitle>
             <CardBody>
-                <Stack gutter=true>
-                    <Flex space_items={[SpaceItems::Medium]}>
-                        <FlexItem>
-                            <label for="new-album-parent">{"Verzeichnis "}</label>
-                            <FormSelect<String> id="new-album-parent" value={Some((*parent).clone())} onchange={on_parent}>
-                                {for props.parents.iter().map(|p| html_nested! {
-                                    <FormSelectOption<String> value={p.clone()}
-                                        description={if p.is_empty() { "(oberste Ebene)".to_string() } else { p.clone() }}/>
-                                })}
-                            </FormSelect<String>>
-                        </FlexItem>
-                        <FlexItem><TextInput placeholder="Name" value={(*name).clone()} onchange={on_name}/></FlexItem>
-                        <FlexItem>
-                            <label>{"Auto-Add ab "}
-                                <TextInput r#type={TextInputType::DateTimeLocal} value={(*time).clone()} onchange={on_time}/>
-                            </label>
-                        </FlexItem>
-                    </Flex>
+                <Form>
+                    <FormGroup label="Verzeichnis">
+                        <FormSelect<String> value={Some((*parent).clone())} onchange={on_parent}>
+                            {for props.parents.iter().map(|p| html_nested! {
+                                <FormSelectOption<String> value={p.clone()}
+                                    description={if p.is_empty() { "(oberste Ebene)".to_string() } else { p.clone() }}/>
+                            })}
+                        </FormSelect<String>>
+                    </FormGroup>
+                    <FormGroup label="Name">
+                        <TextInput placeholder="Name des Albums" value={(*name).clone()} onchange={on_name}/>
+                    </FormGroup>
+                    <FormGroup label="Auto-Add ab">
+                        <TextInput r#type={TextInputType::DateTimeLocal} value={(*time).clone()} onchange={on_time}/>
+                    </FormGroup>
                     {(*message).clone().map(notice)}
-                    <div><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={create} label="Album erstellen"/></div>
-                </Stack>
+                    <div><Button variant={ButtonVariant::Primary} onclick={create} label="Album erstellen"/></div>
+                </Form>
             </CardBody>
         </Card>
     }
