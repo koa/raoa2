@@ -200,9 +200,9 @@ impl AppRoute {
                 AlbumRoute::Entry {
                     id: entry_id,
                     filter,
-                    ..
+                    info,
                 } => {
-                    html!(<SingleEntry {album_id} {entry_id} {filter}/>)
+                    html!(<SingleEntry {album_id} {entry_id} {filter} info={info.unwrap_or(false)}/>)
                 }
                 AlbumRoute::Manage => html! {<AlbumManage id={album_id}/>},
             },

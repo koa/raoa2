@@ -219,7 +219,8 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Zoom des Rasters (2.3) | fehlt |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige, kein Ändern) |
-| Video, Download, Teilen (2.4) | nicht gefunden |
+| Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung 1600; Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen fehlt |
+| Detailpanel der Einzelansicht (Name, Aufnahme, Kamera, Tags, Aktionen) | vorhanden (neuer Client): rechts neben dem Foto ab 900 px, darunter per Info-Knopf (`info` in der Adresse) |
 | Präsentationsfenster (2.5) | vorhanden (neuer Client): `/next/presentation`, zufälliges Foto der Diashow alle 5 s, Nachricht „Jetzt zeigen“ aus der Einzelansicht über einen `BroadcastChannel`, Doppelklick = Vollbild; Knöpfe „Zur Präsentation“ und „Jetzt zeigen“ in der Einzelansicht, Link im Menü |
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
 | Offline-Download, Speicheranzeige, Daten löschen (2.6) | fehlt |

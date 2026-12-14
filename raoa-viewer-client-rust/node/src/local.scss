@@ -351,7 +351,7 @@ body {
     border-top: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
   }
 
-  .pf-v6-c-page {
+  .pf-v6-c-page:has(~ .bottom-tabs) {
     height: calc(100% - 4rem);
   }
 }
@@ -457,4 +457,68 @@ a.album-link {
   gap: var(--pf-t--global--spacer--sm);
   border-top-width: var(--pf-t--global--border--width--regular);
   box-shadow: var(--pf-t--global--box-shadow--md--top);
+}
+
+/* Single view: the details sit next to the photo on wide screens; on narrow ones they cover its lower part. */
+.entry-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  min-width: 0;
+
+  & > .image {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.entry-panel {
+  flex: none;
+  width: 22rem;
+  overflow-y: auto;
+  padding: var(--pf-t--global--spacer--md);
+  color: var(--pf-t--global--text--color--regular);
+  background: var(--pf-t--global--background--color--primary--default);
+  border-inline-start: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+}
+
+.entry-fact-name {
+  display: inline-block;
+  min-width: 7rem;
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+@media (min-width: 900px) {
+  .info-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .entry-panel {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 70%;
+    border-inline-start: 0;
+    border-top: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    z-index: 5;
+
+    &.open {
+      display: block;
+    }
+  }
+}
+
+/* the single view fills the main part of the page, not the whole window */
+main.pf-v6-c-page__main {
+  position: relative;
+}
+
+.pf-v6-c-page__main-container:has(.entry-view) {
+  align-self: stretch;
 }

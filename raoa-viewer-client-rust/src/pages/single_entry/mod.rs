@@ -1,12 +1,16 @@
+mod actions;
+
 use crate::{
     components::image::Image,
     data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
-    pages::app::{params::FilterParams, routing::AppRoute},
+    pages::app::{params::FilterParams, routing::{AlbumRoute, AppRoute}},
     utils::swiper::Swiper,
 };
 use log::error;
-use patternfly_yew::prelude::{Button, ButtonVariant, Icon};
+use patternfly_yew::prelude::{
+    Alert, AlertType, Button, ButtonVariant, Flex, FlexItem, Icon, Label, Level, SpaceItems, Stack, StackItem, Title,
+};
 use std::ops::Deref;
 use std::{cmp::Ordering, rc::Rc};
 use tokio_stream::StreamExt;
@@ -35,6 +39,9 @@ pub struct SingleEntry {
     router_context: Option<RouterContext<AppRoute>>,
     /// whether the entry is among the photos of the presentation
     in_diashow: bool,
+    /// a download or share is running
+    busy: bool,
+    action_error: Option<String>,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -59,6 +66,12 @@ pub enum SingleEntryMessage {
     ToggleDiashow,
     /// show the photo in the presentation windows now
     ShowNow,
+    /// the details on or off (narrow screens; the address keeps it)
+    ToggleInfo,
+    Download,
+    Share,
+    /// a download or share has ended (the error text, if any)
+    ActionDone(Option<String>),
 }
 #[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
@@ -66,6 +79,9 @@ pub struct SingleEntryProps {
     pub entry_id: String,
     #[prop_or_default]
     pub filter: FilterParams,
+    /// the detail panel is open (`info` in the address)
+    #[prop_or_default]
+    pub info: bool,
 }
 
 impl Component for SingleEntry {
@@ -93,6 +109,8 @@ impl Component for SingleEntry {
             next_entry: None,
             router_context,
             in_diashow: false,
+            busy: false,
+            action_error: None,
         }
     }
 
@@ -200,11 +218,14 @@ impl Component for SingleEntry {
                             }
                         });
                     }
-                    let target = AppRoute::entry(
-                        self.album_id.to_string(),
-                        self.entry_id.to_string(),
-                        ctx.props().filter.clone(),
-                    );
+                    let target = AppRoute::Album {
+                        id: self.album_id.to_string(),
+                        view: AlbumRoute::Entry {
+                            id: self.entry_id.to_string(),
+                            filter: ctx.props().filter.clone(),
+                            info: Some(true).filter(|_| ctx.props().info),
+                        },
+                    };
                     if let Some(mut router_context) = self.router_context.clone() {
                         router_context.replace(target.clone());
                     }
@@ -237,6 +258,47 @@ impl Component for SingleEntry {
                 crate::pages::presentation::show(&self.album_id, &self.entry_id);
                 false
             }
+            SingleEntryMessage::ToggleInfo => {
+                if let Some(mut router) = self.router_context.clone() {
+                    router.replace(AppRoute::Album {
+                        id: self.album_id.to_string(),
+                        view: AlbumRoute::Entry {
+                            id: self.entry_id.to_string(),
+                            filter: ctx.props().filter.clone(),
+                            info: Some(!ctx.props().info).filter(|open| *open),
+                        },
+                    });
+                }
+                false
+            }
+            SingleEntryMessage::Download | SingleEntryMessage::Share => {
+                let (Some(entry), Some((access, _))) =
+                    (self.entry.clone(), ctx.link().context::<Rc<DataAccess>>(Default::default()))
+                else {
+                    return false;
+                };
+                let share = matches!(msg, SingleEntryMessage::Share);
+                self.busy = true;
+                self.action_error = None;
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    let result = match access.download_blob(&entry).await {
+                        Ok(blob) if share => actions::share(&blob, &entry.name, &entry.name).await.map(|_| ()),
+                        Ok(blob) => {
+                            actions::save(&blob, &entry.name);
+                            Ok(())
+                        }
+                        Err(e) => Err(e.to_string()),
+                    };
+                    scope.send_message(SingleEntryMessage::ActionDone(result.err()));
+                });
+                true
+            }
+            SingleEntryMessage::ActionDone(error) => {
+                self.busy = false;
+                self.action_error = error;
+                true
+            }
             SingleEntryMessage::Noop => false,
         }
     }
@@ -246,66 +308,96 @@ impl Component for SingleEntry {
         let video_root_ref = self.video_root_ref.clone();
         let onclick_next = ctx.link().callback(|_| SingleEntryMessage::SlideNext);
         let onclick_previous = ctx.link().callback(|_| SingleEntryMessage::SlidePrev);
-        let buttons = self
-            .entry
-            .as_ref()
-            .map(|entry| {
-                [
-                    entry.created.as_ref().map(|timestamp| {
-                        crate::utils::locale::time(timestamp.as_ref().timestamp_millis()).into_boxed_str()
-                    }),
-                    entry.camera_model.clone(),
+        let link = ctx.link();
+        let position = self.entry.as_ref().and_then(|entry| {
+            self.entries_of_album
+                .iter()
+                .position(|e| e.entry_id == entry.entry_id)
+                .map(|index| format!("{} / {}", index + 1, self.entries_of_album.len()))
+        });
+        let panel_class = if ctx.props().info { "entry-panel open" } else { "entry-panel" };
+        let panel = self.entry.as_ref().map(|entry| {
+            let facts = [
+                ("Aufnahme", entry.created.as_ref().map(|t| crate::utils::locale::date_time(t.as_ref().timestamp_millis()))),
+                ("Kamera", entry.camera_model.as_ref().map(|c| c.to_string())),
+                (
+                    "Belichtung",
                     entry.exposure_time.map(|time| {
                         if time > 0 && time < 1_000_000_000 {
-                            let fraction = 1_000_000_000f64 / time as f64;
-                            format!("1/{fraction:.0}s").into_boxed_str()
+                            format!("1/{:.0} s", 1_000_000_000f64 / time as f64)
                         } else {
-                            let seconds = time as f64 / 1_000_000_000f64;
-                            format!("{seconds:.1}s").into_boxed_str()
+                            format!("{:.1} s", time as f64 / 1_000_000_000f64)
                         }
                     }),
-                    entry
-                        .iso_speed_ratings
-                        .map(|iso| format!("ISO {iso}").into_boxed_str()),
-                    entry
-                        .focal_length_35
-                        .map(|length| format!("{length}mm").into_boxed_str()),
-                ]
-                .into_iter()
-                .flatten()
-                .chain(entry.keywords.iter().cloned())
-                .map(|str| html!(<div class="over-image">{str.as_ref()}</div>))
-                .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+                ),
+                ("ISO", entry.iso_speed_ratings.map(|iso| format!("{iso}"))),
+                ("Brennweite", entry.focal_length_35.map(|length| format!("{length} mm"))),
+            ];
+            let facts = facts.into_iter().filter_map(|(name, value)| {
+                value.map(|value| html! {<div><span class="entry-fact-name">{name}</span>{value}</div>})
+            });
+            let labels = entry.keywords.iter().map(|keyword| {
+                html_nested! {<FlexItem><Label label={keyword.to_string()} compact=true/></FlexItem>}
+            });
+            let video = entry.is_video();
+            html! {
+                <aside class={panel_class} aria-label="Details">
+                    <Stack gutter=true>
+                        <StackItem><Title level={Level::H2}>{entry.name.to_string()}</Title></StackItem>
+                        <StackItem>{for facts}</StackItem>
+                        <StackItem><Flex space_items={[SpaceItems::Small]}>{for labels}</Flex></StackItem>
+                        <StackItem>
+                            <Flex space_items={[SpaceItems::Small]}>
+                                <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
+                                    onclick={link.callback(|_| SingleEntryMessage::Download)}
+                                    label={if video { "Video herunterladen" } else { "Herunterladen" }}/></FlexItem>
+                                {for actions::can_share().then(|| html_nested! {
+                                    <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
+                                        onclick={link.callback(|_| SingleEntryMessage::Share)} label="Teilen"/></FlexItem>
+                                })}
+                                <FlexItem><Button variant={ButtonVariant::Secondary}
+                                    onclick={link.callback(|_| SingleEntryMessage::ToggleDiashow)}
+                                    label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/></FlexItem>
+                                <FlexItem><Button variant={ButtonVariant::Secondary}
+                                    onclick={link.callback(|_| SingleEntryMessage::ShowNow)} label="Jetzt zeigen"/></FlexItem>
+                            </Flex>
+                        </StackItem>
+                        {for self.action_error.as_ref().map(|e| html_nested! {
+                            <StackItem><Alert inline=true r#type={AlertType::Danger} title={e.clone()}/></StackItem>
+                        })}
+                    </Stack>
+                </aside>
+            }
+        });
         html! {
-            <div class="image" ref={video_root_ref}>
-                <swiper-container ref={image_slider_ref} init="true">
-                    <swiper-slide>{render_entry(&self.prev_entry)}</swiper-slide>
-                    <swiper-slide>
-                        <div class="swiper-zoom-container">
-                            {render_entry(&self.entry)}
+            <div class="entry-view">
+                <div class="image" ref={video_root_ref}>
+                    <swiper-container ref={image_slider_ref} init="true">
+                        <swiper-slide>{render_entry(&self.prev_entry)}</swiper-slide>
+                        <swiper-slide>
+                            <div class="swiper-zoom-container">
+                                {render_entry(&self.entry)}
+                            </div>
+                        </swiper-slide>
+                        <swiper-slide>{render_entry(&self.next_entry)}</swiper-slide>
+                    </swiper-container>
+                    <div class="overlay">
+                        <div class="right">
+                            <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_next} aria_label="Nächstes Foto" icon={Icon::AngleRight.as_html()}/>
                         </div>
-                    </swiper-slide>
-                    <swiper-slide>{render_entry(&self.next_entry)}</swiper-slide>
-                </swiper-container>
-                <div class="overlay">
-                    <div class="right">
-                        <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_next} aria_label="Nächstes Foto" icon={Icon::AngleRight.as_html()}/>
-                    </div>
-                    <div class="left">
-                        <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_previous} aria_label="Vorheriges Foto" icon={Icon::AngleLeft.as_html()}/>
-                    </div>
-                    <div class="bottom">
-                        <div>
-                            <Button class="over-image" variant={ButtonVariant::Plain} onclick={ctx.link().callback(|_| SingleEntryMessage::ToggleDiashow)}
-                                label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/>
-                            <Button class="over-image" variant={ButtonVariant::Plain} onclick={ctx.link().callback(|_| SingleEntryMessage::ShowNow)}
-                                label="Jetzt zeigen"/>
+                        <div class="left">
+                            <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_previous} aria_label="Vorheriges Foto" icon={Icon::AngleLeft.as_html()}/>
                         </div>
-                        <div>{buttons}</div>
+                        <div class="bottom">
+                            <div>
+                                <span class="over-image">{position}</span>
+                                <Button class="over-image info-toggle" variant={ButtonVariant::Plain} aria_label="Details ein- oder ausblenden"
+                                    onclick={link.callback(|_| SingleEntryMessage::ToggleInfo)} icon={Icon::InfoCircle.as_html()}/>
+                            </div>
+                        </div>
                     </div>
                 </div>
+                {panel}
             </div>
         }
     }

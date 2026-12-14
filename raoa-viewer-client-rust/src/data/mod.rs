@@ -21,7 +21,7 @@ use std::{
 use thiserror::Error;
 use tokio::sync::{mpsc, watch, Mutex, MutexGuard};
 use tokio_stream::{wrappers::ReceiverStream, Stream, StreamExt};
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{window, Blob, Cache, Navigator, Response, Window};
 use yew::{html, platform::spawn_local, AttrValue, Html};
@@ -450,6 +450,22 @@ impl DataAccess {
         query::<Q>(&token, variables)
             .await
             .map_err(|e| DataAccessError::Server(e.to_string()))
+    }
+    /// The file to save or share: the original of a photo, the converted video of a video.
+    pub async fn download_blob(&self, entry: &AlbumEntry) -> Result<web_sys::Blob, DataAccessError> {
+        let token = self.valid_token_str().await.ok_or(DataAccessError::NotSignedIn)?;
+        let url = if entry.is_video() {
+            server_api::video_url(&entry.album_id, &entry.entry_id, 1600)
+        } else {
+            server_api::original_url(&entry.album_id, &entry.entry_id)
+        };
+        let response = fetch_blob(&token, &url).await.map_err(|e| DataAccessError::Server(e.to_string()))?;
+        let blob = response.blob().map_err(|e| DataAccessError::Server(format!("{e:?}")))?;
+        JsFuture::from(blob)
+            .await
+            .map_err(|e| DataAccessError::Server(format!("{e:?}")))?
+            .dyn_into::<web_sys::Blob>()
+            .map_err(|e| DataAccessError::Server(format!("{e:?}")))
     }
     /// The photos of the presentation (`(album id, entry id)`).
     pub async fn diashow(&self) -> Result<Vec<(String, String)>, DataAccessError> {

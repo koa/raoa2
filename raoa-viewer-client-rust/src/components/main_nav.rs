@@ -174,6 +174,13 @@ pub fn BottomTabs(props: &NavProps) -> Html {
             </Link<AppRoute>>
         }
     };
+    // the photos get the whole screen in the albums and the single view
+    let top_level = route.as_ref().is_some_and(|r| {
+        matches!(r, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Overview | AppRoute::Admin { page: AdminRoute::Overview })
+    });
+    if !top_level {
+        return html! {};
+    }
     html! {
         <nav class="bottom-tabs" aria-label="Hauptnavigation">
             {tab(AppRoute::albums(), Icon::Image, "Alben", current(is_albums), 0)}
