@@ -619,28 +619,37 @@ impl Component for SingleAlbum {
             html! {}
         } else {
             html! {
-                <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
-                    <FlexItem>{format!("{} ausstehende Änderungen", self.pending.len())}</FlexItem>
+                <div class="sticky-top"><Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
+                    <FlexItem><strong>{format!("{} ausstehende Änderungen", self.pending.len())}</strong></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::SavePending)} label={format!("Speichern ({})", self.pending.len())}/></FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::CancelPending)} label="Abbrechen"/></FlexItem>
-                </Flex>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::CancelPending)} label="Verwerfen"/></FlexItem>
+                </Flex></div>
             }
         };
-        let select_bar = if self.select_mode {
-            html! {
-                <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
-                    <FlexItem>{format!("{} ausgewählt", self.selected.len())}</FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectAll)} label={format!("Alle ({})", self.entries.len())}/></FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
-                </Flex>
-            }
+        // selection: the bar sticks to the bottom of the page, with the tags and the presentation
+        let select_start = if self.select_mode {
+            html! {}
         } else {
             html! {
                 <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))} label="Auswählen"/>
             }
+        };
+        let select_bar = if self.select_mode {
+            html! {
+                <div class="sticky-bottom">
+                    {tag_editor.clone()}
+                    <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
+                        <FlexItem><strong>{format!("{} ausgewählt", self.selected.len())}</strong></FlexItem>
+                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectAll)} label={format!("Alle ({})", self.entries.len())}/></FlexItem>
+                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
+                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>
+                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>
+                        <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
+                    </Flex>
+                </div>
+            }
+        } else {
+            html! {}
         };
         let indicator = match &self.processing {
             ProcessingState::None => html! {},
@@ -671,13 +680,12 @@ impl Component for SingleAlbum {
         });
         html! {
             <div>
+                {pending_bar}
                 {indicator}
                 <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
-                    <FlexItem>{select_bar}</FlexItem>
+                    <FlexItem>{select_start}</FlexItem>
                     <FlexItem><crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/></FlexItem>
                 </Flex>
-                {tag_editor}
-                {pending_bar}
                 {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}
                 <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
@@ -685,6 +693,7 @@ impl Component for SingleAlbum {
                     {for items}
                     {after}
                 </ol>
+                {select_bar}
             </div>
         }
     }
