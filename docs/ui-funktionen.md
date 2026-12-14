@@ -213,7 +213,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | fehlt |
 | Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (nur die sichtbaren Reihen im DOM, flüssig mit 20 000 Fotos im Test) |
 | Filter: Medientyp, Tags (und/oder mit Zähler), Tag, Reduktion (2.3) | vorhanden (Panel über dem Raster, alles in der Adresse, gilt auch in der Einzelansicht; alle Einstellungen werden mit „und“ verknüpft, `content_type` kommt neu in die lokale Datenbank) |
-| Auswahlmodus im Raster (Schaltfläche „Auswählen“, Klick wählt, „Alle“/„Keine“, Adresse `select`) (2.3) | vorhanden (ohne Bereichsauswahl mit Shift, ohne Strg-Klick) |
+| Auswahlmodus im Raster (Schaltfläche „Auswählen“, Klick wählt, „Alle“/„Keine“, Adresse `select`) (2.3) | vorhanden (Shift-Klick wählt den Bereich seit dem letzten Klick; Strg-Klick ist im Auswahlmodus nicht nötig) |
 | Stichworte auf der Auswahl hinzufügen und entfernen (2.3) | vorhanden: Änderungen werden lokal gesammelt (IndexedDB `pending_keywords`, überleben Neuladen), „Speichern (n)“ sendet sie in einem `mutate`, „Abbrechen“ verwirft sie; das Gegenteil einer wartenden Änderung hebt sie auf. Speichern braucht eine Verbindung |
 | Diashow (2.3): Auswahl „Zur Präsentation“ / „Aus Präsentation“ | vorhanden (neuer Client; IndexedDB-Store `diashow`) |
 | Zoom des Rasters (2.3) | fehlt |

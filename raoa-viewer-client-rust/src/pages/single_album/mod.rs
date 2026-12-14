@@ -46,6 +46,8 @@ pub struct SingleAlbum {
     /// the selection mode and what is selected; the address carries it only while it is short
     select_mode: bool,
     selected: Rc<HashSet<String>>,
+    /// the entry of the last click in the selection mode (start of a range with shift)
+    last_toggled: Option<String>,
     /// a change of tags is on its way to the server
     busy: bool,
     edit_error: Option<DataAccessError>,
@@ -85,7 +87,8 @@ pub enum SingleAlbumMessage {
     ScrollSettled(u32),
     /// the selection mode on or off
     SelectMode(bool),
-    Toggle(String),
+    /// (entry id, shift held)
+    Toggle(String, bool),
     /// everything that the filter shows
     SelectAll,
     SelectNone,
@@ -305,6 +308,7 @@ impl Component for SingleAlbum {
             filter: props.filter.clone(),
             facets: Default::default(),
             select_mode: props.select.is_some(),
+            last_toggled: None,
             selected: Rc::new(
                 props
                     .select
@@ -366,11 +370,21 @@ impl Component for SingleAlbum {
                 self.write_select(ctx);
                 true
             }
-            SingleAlbumMessage::Toggle(id) => {
+            SingleAlbumMessage::Toggle(id, shift) => {
                 let mut selected = (*self.selected).clone();
-                if !selected.remove(&id) {
-                    selected.insert(id);
+                let anchor = self.last_toggled.clone().filter(|_| shift);
+                let range = anchor.and_then(|anchor| {
+                    let from = self.entries.iter().position(|e| *e.entry_id == *anchor)?;
+                    let to = self.entries.iter().position(|e| *e.entry_id == *id)?;
+                    Some(from.min(to)..=from.max(to))
+                });
+                if let Some(range) = range {
+                    // shift: everything between the last click and this one
+                    selected.extend(self.entries[range].iter().map(|e| e.entry_id.to_string()));
+                } else if !selected.remove(&id) {
+                    selected.insert(id.clone());
                 }
+                self.last_toggled = Some(id);
                 self.selected = Rc::new(selected);
                 self.write_select(ctx);
                 true
@@ -674,7 +688,7 @@ impl Component for SingleAlbum {
                 let key = images[0].entry_id.to_string();
                 let height = *height;
                 let selected = self.select_mode.then(|| self.selected.clone());
-                let on_toggle = _ctx.link().callback(SingleAlbumMessage::Toggle);
+                let on_toggle = _ctx.link().callback(|(id, shift)| SingleAlbumMessage::Toggle(id, shift));
                 html! {<li {key}><ImageRow {images} {height} filter={self.filter.clone()} {selected} {on_toggle}/></li>}
             }
         });
@@ -774,7 +788,7 @@ struct ImageRowProps {
     filter: FilterParams,
     /// `Some` in the selection mode
     selected: Option<Rc<HashSet<String>>>,
-    on_toggle: Callback<String>,
+    on_toggle: Callback<(String, bool)>,
 }
 
 #[function_component]
@@ -805,7 +819,7 @@ fn ImageRow(
             let on_toggle = {
                 let on_toggle = on_toggle.clone();
                 let id = entry.entry_id.to_string();
-                Callback::from(move |_| on_toggle.emit(id.clone()))
+                Callback::from(move |shift: bool| on_toggle.emit((id.clone(), shift)))
             };
             html!(<Image {entry} rendered=true {target} selected={is_selected} on_toggle={Some(on_toggle)}/>)
         })

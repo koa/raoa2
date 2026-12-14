@@ -20,7 +20,8 @@ pub struct ImageProps {
     #[prop_or_default]
     pub selected: Option<bool>,
     #[prop_or_default]
-    pub on_toggle: Option<Callback<()>>,
+    /// the click; `true` when shift was held (extends the selection to a range)
+    pub on_toggle: Option<Callback<bool>>,
 }
 
 pub struct Image {
@@ -122,9 +123,9 @@ impl Component for Image {
             None => html!(<div class="image-entry" {style} ref={div_ref}>{content}</div>),
             Some(selected) => {
                 let on_toggle = ctx.props().on_toggle.clone();
-                let onclick = Callback::from(move |_: MouseEvent| {
+                let onclick = Callback::from(move |e: MouseEvent| {
                     if let Some(on_toggle) = &on_toggle {
-                        on_toggle.emit(());
+                        on_toggle.emit(e.shift_key());
                     }
                 });
                 let class = if selected { "image-entry selectable selected" } else { "image-entry selectable" };
