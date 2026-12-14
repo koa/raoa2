@@ -18,7 +18,10 @@ pub struct ClientProperties {
 pub struct ProviderConfig {
     pub id: Box<str>,
     pub title: Box<str>,
-    /// How the client signs in: `google` (Google Identity Services). More kinds follow with more providers.
+    /// How the client signs in: `google` (Google Identity Services) or `oidc` (redirect with the authorization code).
     pub kind: Box<str>,
     pub client_id: Box<str>,
+    /// Address of the identity provider (`oidc`); Google does not need it.
+    #[serde(default)]
+    pub issuer: Box<str>,
 }

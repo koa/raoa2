@@ -25,7 +25,7 @@ web-sys = { version = "0.3.107", features = ["Blob", 'Headers',
     'RequestInit',
     'RequestMode',
     'Response',
-    'Window', "CacheStorage", "Cache", "ResizeObserver", "ResizeObserverEntry", "History", "Location"] }
+    'Window', "CacheStorage", "Cache", "ResizeObserver", "ResizeObserverEntry", "History", "Location", "Crypto", "Document", "Storage"] }
 js-sys = "0.3.107"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -42,6 +42,8 @@ gloo-events = "0.3.1"
 self_cell = "1.0.4"
 lru = "0.19.2"
 paste = "1.0.15"
+sha2 = "0.10"
+base64 = "0.22"
 
 
 [build-dependencies]

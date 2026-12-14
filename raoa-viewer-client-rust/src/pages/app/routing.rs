@@ -219,8 +219,14 @@ impl AppRoute {
             AppRoute::Sync => not_yet("Sync"),
             AppRoute::Presentation => not_yet("Präsentation"),
             AppRoute::Auth {
-                step: AuthRoute::Callback { provider, .. },
-            } => html! {<AuthCallback {provider}/>},
+                step:
+                    AuthRoute::Callback {
+                        provider,
+                        code,
+                        state,
+                        error,
+                    },
+            } => html! {<AuthCallback {provider} {code} {state} {error}/>},
         }
     }
     pub fn switch_header(self, login_button: Html) -> Html {

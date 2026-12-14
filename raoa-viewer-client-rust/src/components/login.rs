@@ -5,7 +5,7 @@
 
 use crate::{
     data::{DataAccess, LoginState},
-    login::{google, LoginMethod, LoginProvider},
+    login::{google, oidc, LoginMethod, LoginProvider},
 };
 use gloo::events::EventListener;
 use patternfly_yew::prelude::{Button, ButtonVariant};
@@ -113,13 +113,52 @@ struct ProviderButtonProps {
     on_token: Callback<Box<str>>,
 }
 
-/// The sign-in button of one provider. A provider with another way to sign in (redirect) is a further `match` arm.
+/// The sign-in button of one provider; a provider with another way to sign in is a further `match` arm.
 #[function_component]
 fn ProviderButton(props: &ProviderButtonProps) -> Html {
     match &props.provider.method {
         LoginMethod::GoogleIdentity { client_id } => {
             html! {<GoogleButton client_id={client_id.to_string()} on_token={props.on_token.clone()}/>}
         }
+        LoginMethod::Redirect { issuer, client_id } => {
+            html! {<RedirectButton id={props.provider.id.to_string()} title={props.provider.title.to_string()}
+                issuer={issuer.to_string()} client_id={client_id.to_string()}/>}
+        }
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct RedirectButtonProps {
+    id: String,
+    title: String,
+    issuer: String,
+    client_id: String,
+}
+
+/// "Anmelden mit …": leaves the page for the provider and comes back to the callback page.
+#[function_component]
+fn RedirectButton(props: &RedirectButtonProps) -> Html {
+    let error = use_state(|| None::<String>);
+    let onclick = {
+        let error = error.clone();
+        let (id, issuer, client_id) = (props.id.clone(), props.issuer.clone(), props.client_id.clone());
+        Callback::from(move |_| {
+            let (error, id, issuer, client_id) = (error.clone(), id.clone(), issuer.clone(), client_id.clone());
+            error.set(None);
+            spawn_local(async move {
+                if let Err(message) = oidc::start(&id, &issuer, &client_id).await {
+                    error.set(Some(message));
+                }
+            });
+        })
+    };
+    html! {
+        <>
+            <Button variant={ButtonVariant::Primary} label={format!("Anmelden mit {}", props.title)} {onclick}/>
+            if let Some(message) = &*error {
+                <p class="login-error">{format!("Die Anmeldung konnte nicht gestartet werden: {message}")}</p>
+            }
+        </>
     }
 }
 

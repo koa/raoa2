@@ -119,7 +119,7 @@ ist das der Knopf von Google Identity Services, der ein ID-Token liefert. Nach d
 Daten); der Knopf „Anmelden“ in der Kopfzeile öffnet es wieder. Kommt die Seite aus dem Browser-Cache zurück
 (`pageshow`) oder meldet sich ein anderer Tab an (`storage`), wird das gespeicherte Token neu geprüft.
 
-**Vorbereitet (Weiterleitung, noch kein Provider):**
+**Umgesetzt (Weiterleitung, Provider mit `kind: oidc` aus `/config`, `login/oidc.rs`; im Browser nur mit einem Mock-Anbieter getestet):**
 
 ```
 Token ungültig oder fehlt
@@ -132,8 +132,9 @@ Token ungültig oder fehlt
 ```
 
 Die Route `AppRoute::Auth` (`/auth/callback/:provider`, Query `code`, `state`, `error`) und die Seite
-`pages/app/auth_callback.rs` gibt es schon; sie zeigt heute nur einen Hinweis. Ein Provider mit Weiterleitung
-braucht eine weitere `LoginMethod` und einen Knopf in `ProviderButton`.
+`pages/app/auth_callback.rs` tauschen den Code gegen das ID-Token (`LoginMethod::Redirect`, Knopf „Anmelden mit …“).
+Der Server prüft das ID-Token (Audience = Client-ID). Es gibt keinen Refresh: nach Ablauf erscheint das Fenster wieder.
+**Beim Anbieter (PocketID) einzutragen:** `<viewer>/next/auth/callback/<id>` zusätzlich zu `<viewer>/login` (alter Client); `<id>` steht in `/config` unter `loginProviders`.
 
 Das Ziel steht nicht in der Rückkehradresse, sondern wird über die `state`-Nonce in `sessionStorage` gefunden. So
 bleibt die Adresse am Provider kurz, und es lässt sich nichts über sie einschleusen. Die Rückkehradresse ist je

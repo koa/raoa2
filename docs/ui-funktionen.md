@@ -187,7 +187,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 
 | Funktion (Abschnitt oben) | Rust |
 |---|---|
-| Google-Login, Token-Prüfung (2.1) | ja: Anmeldefenster über der Seite (ohne Route), Ablauf des Tokens, „Ohne Anmeldung weiter“, Abmelden; weitere Provider vorbereitet |
+| Google-Login, Token-Prüfung (2.1) | ja: Anmeldefenster über der Seite (ohne Route), Ablauf des Tokens, „Ohne Anmeldung weiter“, Abmelden; weitere OIDC-Anbieter per Weiterleitung (Code mit PKCE) |
 | Verwaltung: Anträge (annehmen, ablehnen, einem Nutzer zuordnen), Nutzerliste mit Suche, Nutzer bearbeiten (Administrator, Editor, Gruppen, Alben, löschen), Gruppenliste mit Anlegen, Gruppe bearbeiten (Name, FNCH-ID, Nutzer, Alben) (2.8) | vorhanden (Seiten `/admin/requests`, `/admin/users[/:id]`, `/admin/groups[/:id]`; die Seite „Menü“ `/overview` zeigt das Konto und die Verwaltung für Administratoren) |
 | Zugang beantragen, Tokens, Hinweis „N neue User“, lokale Daten der Übersicht, Gruppen von Swiss Equestrian updaten (2.1, 2.8) | fehlt |
 | Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
