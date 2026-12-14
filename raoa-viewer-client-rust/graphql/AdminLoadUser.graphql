@@ -12,6 +12,8 @@ query AdminLoadUser($userId: ID!) {
             group {
                 id
             }
+            from
+            until
         }
         canAccessDirect {
             id

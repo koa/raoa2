@@ -1,5 +1,6 @@
 use crate::{
-    components::check_list::CheckList,
+    components::{check_list::CheckList, membership_list::MembershipList},
+    membership::{normalize, Period},
     data::{
         server_api::graphql::model::{
             admin_list_albums, admin_list_users, admin_load_user, admin_remove_user, admin_update_credentials,
@@ -10,7 +11,10 @@ use crate::{
     },
     pages::app::routing::{AdminRoute, AppRoute},
 };
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashSet},
+    rc::Rc,
+};
 use web_sys::HtmlInputElement;
 use yew::{
     function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
@@ -88,7 +92,8 @@ struct UserData {
     is_current: bool,
     can_manage_users: bool,
     is_editor: bool,
-    groups: HashSet<String>,
+    /// the time ranges per group, the groups the user is member of
+    groups: BTreeMap<String, Vec<Period>>,
     albums: HashSet<String>,
     all_groups: Rc<Vec<(String, String)>>,
     all_albums: Rc<Vec<(String, String)>>,
@@ -122,12 +127,57 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
         is_editor: user.is_editor.unwrap_or(false),
         name: user.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default(),
         email: user.info.as_ref().and_then(|i| i.email.clone()).unwrap_or_default(),
-        groups: user.groups.unwrap_or_default().into_iter().flatten().map(|g| g.group.id).collect(),
+        groups: memberships(user.groups.unwrap_or_default().into_iter().flatten().map(|g| {
+            (g.group.id, Period::from_instants(g.from.map(|t| *t.as_ref()), g.until.map(|t| *t.as_ref())))
+        })),
         albums: user.can_access_direct.unwrap_or_default().into_iter().flatten().map(|a| a.id).collect(),
         id: user.id,
         all_groups: Rc::new(all_groups),
         all_albums: Rc::new(all_albums),
     })
+}
+
+/// The ranges of the memberships per group, separate ranges of one group together.
+fn memberships(found: impl Iterator<Item = (String, Period)>) -> BTreeMap<String, Vec<Period>> {
+    let mut result: BTreeMap<String, Vec<Period>> = BTreeMap::new();
+    for (group, period) in found {
+        result.entry(group).or_default().push(period);
+    }
+    result.values_mut().for_each(|periods| *periods = normalize(periods));
+    result
+}
+
+/// The changes of the memberships as updates of the server. A group with changed ranges is removed completely
+/// and added again with the new ranges.
+fn membership_updates(
+    user_id: &str,
+    before: &BTreeMap<String, Vec<Period>>,
+    after: &BTreeMap<String, Vec<Period>>,
+) -> Vec<admin_update_credentials::SingleGroupMembershipUpdate> {
+    let mut updates = Vec::new();
+    let groups: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    for group in groups {
+        let old = before.get(group).map(|p| normalize(p)).unwrap_or_default();
+        let new = after.get(group).map(|p| normalize(p)).unwrap_or_default();
+        if old == new {
+            continue;
+        }
+        let update = |from, until, is_member| admin_update_credentials::SingleGroupMembershipUpdate {
+            user_id: user_id.to_string(),
+            group_id: group.clone(),
+            from,
+            until,
+            is_member,
+        };
+        if !old.is_empty() {
+            updates.push(update(None, None, false));
+        }
+        for period in new {
+            let (from, until) = period.to_instants();
+            updates.push(update(from.map(Into::into), until.map(Into::into), true));
+        }
+    }
+    updates
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -195,7 +245,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
         })
     };
 
-    let changed = edit.groups != before.groups
+    let changed = membership_updates(&edit.id, &before.groups, &edit.groups).len() > 0
         || edit.albums != before.albums
         || edit.can_manage_users != before.can_manage_users
         || edit.is_editor != before.is_editor;
@@ -215,17 +265,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                             is_member: edit.albums.contains(album),
                         })
                         .collect();
-                    let memberships: Vec<_> = edit
-                        .groups
-                        .symmetric_difference(&before.groups)
-                        .map(|group| admin_update_credentials::SingleGroupMembershipUpdate {
-                            user_id: user_id.clone(),
-                            group_id: group.clone(),
-                            from: None,
-                            until: None,
-                            is_member: edit.groups.contains(group),
-                        })
-                        .collect();
+                    let memberships = membership_updates(&user_id, &before.groups, &edit.groups);
                     if !user_updates.is_empty() || !memberships.is_empty() {
                         access
                             .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
@@ -305,7 +345,21 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                 <label><input type="checkbox" checked={edit.is_editor} onchange={set_flag(|d, v| d.is_editor = v)}/>{" Editor"}</label>
             </div>
         },
-        Tab::Groups => html! {<CheckList items={edit.all_groups.clone()} selected={Rc::new(edit.groups.clone())} on_toggle={toggle(|d| &mut d.groups)}/>},
+        Tab::Groups => {
+            let on_change = {
+                let draft = draft.clone();
+                Callback::from(move |(group, periods): (String, Option<Vec<Period>>)| {
+                    if let Some(mut data) = (*draft).clone() {
+                        match periods {
+                            Some(periods) => data.groups.insert(group, periods),
+                            None => data.groups.remove(&group),
+                        };
+                        draft.set(Some(data));
+                    }
+                })
+            };
+            html! {<MembershipList items={edit.all_groups.clone()} memberships={Rc::new(edit.groups.clone())} {on_change}/>}
+        }
         Tab::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
     };
     html! {

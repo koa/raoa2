@@ -438,3 +438,12 @@ body {
   display: block;
   padding: 0.35rem 0;
 }
+
+.membership-list {
+  .admin-hint { margin: 0 0 .5rem; color: var(--pf-t--global--text--color--subtle); }
+  .periods { margin: .25rem 0 .75rem 1.5rem; }
+  .periods ul { list-style: none; margin: 0; padding: 0; }
+  .period { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .25rem; }
+  .period-invalid input { outline: 2px solid var(--pf-t--global--color--status--danger--default, #c9190b); }
+  .period-warning { margin: .25rem 0; color: #8a5d00; }
+}

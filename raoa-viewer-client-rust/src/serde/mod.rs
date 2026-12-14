@@ -31,6 +31,10 @@ pub mod date_time_formatter {
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
+        // the server leaves out zero fractions and may send an offset instead of Z
+        if let Ok(dt) = DateTime::parse_from_rfc3339(&s) {
+            return Ok(dt.with_timezone(&Utc));
+        }
         let dt = NaiveDateTime::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)?;
         Ok(DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc))
     }
@@ -42,6 +46,15 @@ pub mod date_time_formatter {
         #[test]
         fn test_parse_date() {
             NaiveDateTime::parse_from_str("2013-09-14T11:47:04.000Z", FORMAT).unwrap();
+        }
+        #[test]
+        fn the_server_may_leave_out_the_fraction() {
+            #[derive(serde::Deserialize)]
+            struct Wrapper(#[serde(with = "super")] chrono::DateTime<chrono::Utc>);
+            let plain: Wrapper = serde_json::from_str("\"2026-03-01T00:00:00Z\"").unwrap();
+            let offset: Wrapper = serde_json::from_str("\"2026-03-01T01:00:00.5+01:00\"").unwrap();
+            assert_eq!(plain.0.to_rfc3339(), "2026-03-01T00:00:00+00:00");
+            assert_eq!(offset.0.timestamp_millis(), plain.0.timestamp_millis() + 500);
         }
     }
 }
