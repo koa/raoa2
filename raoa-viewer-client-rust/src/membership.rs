@@ -84,16 +84,6 @@ pub fn overlap(periods: &[Period]) -> bool {
     valid.windows(2).any(|pair| pair[1].first() <= pair[0].last())
 }
 
-pub fn describe(period: &Period) -> String {
-    let format = |d: NaiveDate| d.format("%d.%m.%Y").to_string();
-    match (period.from, period.until) {
-        (None, None) => "unbegrenzt".into(),
-        (Some(from), None) => format!("ab {}", format(from)),
-        (None, Some(until)) => format!("bis {}", format(until)),
-        (Some(from), Some(until)) => format!("{} bis {}", format(from), format(until)),
-    }
-}
-
 #[cfg(test)]
 mod test {
     use super::*;
@@ -150,11 +140,5 @@ mod test {
         assert!(overlap(&[period(1, 5), period(5, 8)]));
         assert!(!overlap(&[period(1, 5), period(6, 8)]));
         assert!(!overlap(&[]));
-    }
-    #[test]
-    fn description_in_german() {
-        assert_eq!(describe(&Period::UNLIMITED), "unbegrenzt");
-        assert_eq!(describe(&period(1, 15)), "01.03.2026 bis 15.03.2026");
-        assert_eq!(describe(&Period { from: day(1), until: None }), "ab 01.03.2026");
     }
 }

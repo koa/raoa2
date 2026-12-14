@@ -87,7 +87,7 @@ impl Component for AlbumList {
                     .map(|album| {
                         let timestamp = album
                             .timestamp()
-                            .map(|t| t.as_ref().format("%c").to_string())
+                            .map(|t| crate::utils::locale::date_time(t.as_ref().timestamp_millis()))
                             .map(|date| html! {<Title level={Level::H4}>{date}</Title>});
                         let title = html! {<>{timestamp}<Title>{html!(album.name())}</Title></>};
                         let to = AppRoute::album(album.id.to_string(), Default::default());

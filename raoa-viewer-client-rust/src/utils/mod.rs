@@ -1,4 +1,5 @@
 pub mod iterator;
+pub mod locale;
 pub mod swiper;
 
 pub fn host() -> String {
