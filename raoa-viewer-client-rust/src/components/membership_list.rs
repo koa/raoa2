@@ -32,12 +32,12 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
     let search = use_state(String::new);
     let onsearch = {
         let search = search.clone();
-        Callback::from(move |value: String| search.set(value.to_lowercase()))
+        Callback::from(move |value: String| search.set(value))
     };
     let rows = props
         .items
         .iter()
-        .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.as_str()))
+        .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.to_lowercase().as_str()))
         .map(|(id, label)| {
             let periods = props.memberships.get(id);
             let on_change = props.on_change.clone();
@@ -117,7 +117,7 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
     html! {
         <>
             <HelperText><HelperTextItem>{"Ohne Zeitraum gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</HelperTextItem></HelperText>
-            <SearchInput aria_label="Suchen" placeholder="Suchen" onchange={onsearch}/>
+            <SearchInput aria_label="Suchen" placeholder="Suchen" value={(*search).clone()} onchange={onsearch}/>
             <List r#type={ListType::Plain}>{for rows}</List>
         </>
     }

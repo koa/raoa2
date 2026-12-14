@@ -57,7 +57,7 @@ pub fn UserList() -> Html {
     }
     let onchange = {
         let search = search.clone();
-        Callback::from(move |value: String| search.set(value.to_lowercase()))
+        Callback::from(move |value: String| search.set(value))
     };
     let users = match &*state {
         None => return loading("Lade Nutzer …"),
@@ -68,7 +68,7 @@ pub fn UserList() -> Html {
         let name = user.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| user.id.clone());
         let email = user.info.as_ref().and_then(|i| i.email.clone()).unwrap_or_default();
         let picture = user.info.as_ref().and_then(|i| i.picture.clone());
-        if !search.is_empty() && !name.to_lowercase().contains(search.as_str()) && !email.to_lowercase().contains(search.as_str()) {
+        if !search.is_empty() && !name.to_lowercase().contains(search.to_lowercase().as_str()) && !email.to_lowercase().contains(search.to_lowercase().as_str()) {
             return None;
         }
         let to = AppRoute::Admin { page: AdminRoute::User { id: user.id.clone() } };
@@ -80,7 +80,7 @@ pub fn UserList() -> Html {
     });
     html! {
         <AdminPage>
-            <SearchInput aria_label="Nutzer suchen" placeholder="Nutzer suchen" {onchange}/>
+            <SearchInput aria_label="Nutzer suchen" placeholder="Nutzer suchen" value={(*search).clone()} {onchange}/>
             <List r#type={ListType::Bordered}>{for rows}</List>
         </AdminPage>
     }

@@ -16,12 +16,12 @@ pub fn CheckList(props: &CheckListProps) -> Html {
     let search = use_state(String::new);
     let onchange = {
         let search = search.clone();
-        Callback::from(move |value: String| search.set(value.to_lowercase()))
+        Callback::from(move |value: String| search.set(value))
     };
     let rows = props
         .items
         .iter()
-        .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.as_str()))
+        .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.to_lowercase().as_str()))
         .map(|(id, label)| {
             let onchange = {
                 let (on_toggle, id) = (props.on_toggle.clone(), id.clone());
@@ -35,7 +35,7 @@ pub fn CheckList(props: &CheckListProps) -> Html {
         });
     html! {
         <>
-            <SearchInput aria_label="Suchen" placeholder="Suchen" {onchange}/>
+            <SearchInput aria_label="Suchen" placeholder="Suchen" value={(*search).clone()} {onchange}/>
             <List r#type={ListType::Plain}>{for rows}</List>
         </>
     }

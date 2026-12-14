@@ -80,6 +80,9 @@
   backdrop of the sign-in window is written by hand (patternfly-yew offers it only through its BackdropViewer
   service, the window is shown by state), and the elements on the photo (arrow buttons, tags, selection tick) have
   their own colors so that they read on any photo in both themes.
+- patternfly-yew's `SearchInput` is a controlled field: pass `value` (the text as typed, lower-case it only when
+  filtering), otherwise every key press resets the field and `onchange` gets just the last character. Test inputs
+  with real key events (CDP `Input.insertText`), not only with a dispatched `input` event.
 - Colors only as PatternFly tokens (`var(--pf-t--global--…)`), never fixed values: the dark mode (class
   `pf-v6-theme-dark` on `<html>`, set from `prefers-color-scheme` by a script in `index-yew.html`) depends on it.
 - Dates and times go through `utils::locale` (language of the browser), not a fixed locale or `chrono` formats.

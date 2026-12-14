@@ -56,7 +56,7 @@ pub fn GroupList() -> Html {
     }
     let onchange = {
         let search = search.clone();
-        Callback::from(move |value: String| search.set(value.to_lowercase()))
+        Callback::from(move |value: String| search.set(value))
     };
     let create = {
         let (access, reload, message, new_name) = (access.clone(), reload.clone(), message.clone(), new_name.clone());
@@ -84,7 +84,7 @@ pub fn GroupList() -> Html {
         Some(Err(error)) => return error.render_error_message(),
         Some(Ok(groups)) => groups,
     };
-    let rows = groups.iter().filter(|g| search.is_empty() || g.name.to_lowercase().contains(search.as_str())).map(|group| {
+    let rows = groups.iter().filter(|g| search.is_empty() || g.name.to_lowercase().contains(search.to_lowercase().as_str())).map(|group| {
         let to = AppRoute::Admin { page: AdminRoute::Group { id: group.id.clone() } };
         let fnch = group.labels.iter().find(|l| l.label_name == FNCH_COMPETITOR_ID).map(|l| l.label_value.clone());
         html_nested! {
@@ -112,7 +112,7 @@ pub fn GroupList() -> Html {
                 </FormGroup>
             </Form>
             {(*message).clone().map(notice)}
-            <SearchInput aria_label="Gruppen suchen" placeholder="Gruppen suchen" {onchange}/>
+            <SearchInput aria_label="Gruppen suchen" placeholder="Gruppen suchen" value={(*search).clone()} {onchange}/>
             <List r#type={ListType::Bordered}>{for rows}</List>
         </AdminPage>
     }
