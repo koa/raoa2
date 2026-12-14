@@ -67,7 +67,7 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
 
 ### 2.4 Einzelansicht
 - Swiper mit Vorgänger, aktuellem und nächstem Medium, Zoom, Pfeile und Tastatur (links/rechts), Zurück.
-- Video: Abspielen (`videothumbnail`, MP4-Stufen), sonst Standbild.
+- Video: Abspielen über `videoStreamUri` (signierter Link, MP4-Stufen; neuer Client: Standbild mit „Abspielen“), sonst Standbild.
 - Metadaten: Dateiname, Zeit, Kamera, Belichtung, Blende, Brennweite, ISO, Stichworte; Editor kann Stichworte
   entfernen und hinzufügen (mit Autovervollständigung aus bekannten Tags des Albums, sofort per
   `updateAlbumEntry`).

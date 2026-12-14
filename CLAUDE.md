@@ -95,6 +95,7 @@
   `BottomTabs` (own css `.bottom-tabs`; the hamburger is hidden). Both show what the user may use (`NavInfo`: editor,
   administrator, number of open requests). Top level pages: Alben, Übersicht, Verwalten; they have no parent in the
   breadcrumbs. The mock harness needs `NOCSS=1`, otherwise its stand-in css breaks the page grid.
+- Video in the single view (`pages/single_entry/video.rs`): the still image with "Abspielen"; the button asks `videoStreamUri` (signed link, path and query only) and switches to a `<video controls>`. The converted video is 1600 px at most.
 - The presentation window (`/presentation`, `pages/presentation`) shows random photos of the IndexedDB store `diashow`
   and takes "Jetzt zeigen" of the single view over a `BroadcastChannel` (`raoa-presentation`); it works only between
   windows of the same browser and needs no server.

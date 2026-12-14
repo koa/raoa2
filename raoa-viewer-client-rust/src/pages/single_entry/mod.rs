@@ -1,4 +1,5 @@
 mod actions;
+mod video;
 
 use crate::{
     components::image::Image,
@@ -547,7 +548,7 @@ fn render_entry(option: &Option<AlbumEntry>) -> Option<VNode> {
     option
         .as_ref()
         .cloned()
-        .map(|entry| html!(<Image {entry}/>))
+        .map(|entry| if entry.is_video() { html!(<video::Video {entry}/>) } else { html!(<Image {entry}/>) })
 }
 async fn fetch_album_content(scope: &Scope<SingleEntry>, id: &str) -> Result<(), FrontendError> {
     let (access, _) = scope
