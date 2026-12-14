@@ -4,7 +4,7 @@ use crate::{
         params::{FilterParams, IdList},
     },
     components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
-    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
+    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, manage::Manage, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
 };
 use yew::{html, Html};
 use yew_nested_router::{prelude::Target as _, Target};
@@ -213,7 +213,7 @@ impl AppRoute {
                 AdminRoute::User { id } => html! {<UserEdit {id}/>},
                 AdminRoute::Groups => html! {<GroupList/>},
                 AdminRoute::Group { id } => html! {<GroupEdit {id}/>},
-                AdminRoute::Overview => html! {<Overview/>},
+                AdminRoute::Overview => html! {<Manage/>},
             },
             AppRoute::Import => html! {<Import/>},
             AppRoute::Sync => html! {<Sync/>},
@@ -292,7 +292,7 @@ impl AppRoute {
             },
             AppRoute::Overview => html! {"Übersicht"},
             AppRoute::Admin { page } => match page {
-                AdminRoute::Overview => html! {"Verwaltung"},
+                AdminRoute::Overview => html! {"Verwalten"},
                 AdminRoute::Requests => html! {"Anträge"},
                 AdminRoute::Users => html! {"Benutzer"},
                 AdminRoute::User { .. } => html! {"Benutzer bearbeiten"},

@@ -451,6 +451,18 @@ impl DataAccess {
             .await
             .map_err(|e| DataAccessError::Server(e.to_string()))
     }
+    /// Forgets the loaded albums, entries and pictures (not the changes that wait for "Speichern").
+    pub async fn clear_cached_data(&self) -> Result<(), DataAccessError> {
+        self.storage().await.clear_cached_albums().await.map_err(DataAccessError::StoreAlbum)?;
+        self.thumbnails.lock().await.clear();
+        let keys = JsFuture::from(self.cache_storage.keys())
+            .await
+            .map_err(|e| DataAccessError::Server(format!("{e:?}")))?;
+        for key in js_sys::Array::from(&keys).iter() {
+            let _ = JsFuture::from(self.cache_storage.delete_with_request(&key.unchecked_into())).await;
+        }
+        Ok(())
+    }
     /// The file to save or share: the original of a photo, the converted video of a video.
     pub async fn download_blob(&self, entry: &AlbumEntry) -> Result<web_sys::Blob, DataAccessError> {
         let token = self.valid_token_str().await.ok_or(DataAccessError::NotSignedIn)?;

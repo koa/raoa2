@@ -62,6 +62,16 @@ impl StorageAccess {
             .await?;
         Ok(StorageAccess { db })
     }
+    /// Forgets the albums and their entries that were loaded (they are fetched again when needed). Waiting tag
+    /// changes, the uploads of the import and the presentation stay.
+    pub async fn clear_cached_albums(&self) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[ALBUM_LIST, ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+        tx.store(ALBUM_LIST)?.clear().await?;
+        tx.store(ALBUM_ENTRIES)?.clear().await?;
+        Ok(())
+    }
     /// The photos of the presentation, as `(album id, entry id)`.
     pub async fn list_diashow(&self) -> Result<Vec<(String, String)>, StorageError> {
         let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadOnly)?;
