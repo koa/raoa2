@@ -654,7 +654,10 @@ impl Component for SingleAlbum {
         html! {
             <div>
                 {indicator}
-                {select_bar}
+                <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
+                    <FlexItem>{select_bar}</FlexItem>
+                    <FlexItem><crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/></FlexItem>
+                </Flex>
                 {tag_editor}
                 {pending_bar}
                 {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}

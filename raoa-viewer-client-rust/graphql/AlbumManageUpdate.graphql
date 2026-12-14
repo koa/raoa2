@@ -1,0 +1,5 @@
+mutation AlbumManageUpdate($id: ID!, $update: AlbumUpdate!) {
+    updateAlbum(albumId: $id, update: $update) {
+        id
+    }
+}

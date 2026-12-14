@@ -1,0 +1,28 @@
+query AlbumSettings($albumId: ID!) {
+    albumById(id: $albumId) {
+        id
+        name
+        canAccessedByGroup {
+            id
+        }
+        canAccessedByUser {
+            id
+        }
+        labels {
+            labelName
+            labelValue
+        }
+        autoaddDates
+    }
+    listUsers {
+        id
+        info {
+            name
+            email
+        }
+    }
+    listGroups {
+        id
+        name
+    }
+}

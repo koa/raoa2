@@ -110,7 +110,9 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   Mitglieder nur ganz hinzufügen oder entfernen (Zeiträume dort noch nicht).
 - Gruppen: Suche, anlegen, Name ändern, FNCH-Teilnehmer-ID, Mitglieder und Alben zuordnen, Mitglieder- und
   Albumzahl in der Liste.
-- Album verwalten: Auto-Add-Zeit, FNCH-Veranstaltungs-ID, Nutzer und Gruppen mit Zugriff.
+- Album verwalten: Auto-Add-Zeit, FNCH-Veranstaltungs-ID, Nutzer und Gruppen mit Zugriff. Im neuen Client
+  umgesetzt (`pages/admin/album_manage.rs`); der Einstieg „Verwalten“ steht im Album bei den Administratoren. Die
+  Auto-Add-Zeit zeigt die lokale Zeit auf 15 Minuten gerundet und sendet UTC.
 - „Gruppen von Swiss Equestrian updaten“ (Übersicht): liest die Ranglisten aller Alben mit FNCH-ID und trägt fehlende
   Teams als Betrachter ein. Die vielen „update group“-Commits entstehen hier.
 - „Photos synchronisieren“: erzeugt ein Shell-Skript mit temporärem Passwort und `git clone --bare` oder
@@ -210,7 +212,8 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
 | Offline-Download, Speicheranzeige, Daten löschen (2.6) | fehlt |
 | Import, Album erstellen (2.7) | fehlt |
-| Nutzer, Gruppen, Album verwalten, Sync-Skript, FNCH-Update (2.8) | fehlt |
+| Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
+| Sync-Skript, FNCH-Update (2.8) | fehlt |
 | FNCH-Seiten (2.9) | fehlt |
 
 Von 15 Zeilen sind 6 ganz oder teilweise vorhanden. Die Datenschicht (GraphQL, IndexedDB,
