@@ -1,5 +1,9 @@
 use crate::{
-    components::{check_list::CheckList, membership_list::MembershipList},
+    components::{
+        admin::{loading, notice, AdminPage, PersonRow},
+        check_list::CheckList,
+        membership_list::MembershipList,
+    },
     membership::{normalize, Period},
     data::{
         server_api::graphql::model::{
@@ -15,10 +19,13 @@ use std::{
     collections::{BTreeMap, HashSet},
     rc::Rc,
 };
-use web_sys::HtmlInputElement;
+use patternfly_yew::prelude::{
+    Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Checkbox, CheckboxState, Flex, FlexItem, List,
+    ListItem, ListType, SearchInput, SpaceItems, Tab, Tabs,
+};
 use yew::{
-    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
-    InputEvent, Properties, TargetCast,
+    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
+    Html, Properties,
 };
 use yew_nested_router::{components::Link, prelude::use_router};
 
@@ -48,12 +55,12 @@ pub fn UserList() -> Html {
             }
         });
     }
-    let oninput = {
+    let onchange = {
         let search = search.clone();
-        Callback::from(move |e: InputEvent| search.set(e.target_unchecked_into::<HtmlInputElement>().value().to_lowercase()))
+        Callback::from(move |value: String| search.set(value.to_lowercase()))
     };
     let users = match &*state {
-        None => return html! {<p class="admin-empty">{"Lade Nutzer …"}</p>},
+        None => return loading("Lade Nutzer …"),
         Some(Err(error)) => return error.render_error_message(),
         Some(Ok(users)) => users,
     };
@@ -65,22 +72,17 @@ pub fn UserList() -> Html {
             return None;
         }
         let to = AppRoute::Admin { page: AdminRoute::User { id: user.id.clone() } };
-        Some(html! {
-            <li key={user.id.clone()}>
-                <Link<AppRoute> {to}>
-                    <span class="admin-person">
-                        {picture.map(|src| html!{<img class="admin-avatar" {src} alt="" referrerpolicy="no-referrer"/>})}
-                        <span><strong>{name}</strong><br/>{email}</span>
-                    </span>
-                </Link<AppRoute>>
-            </li>
+        Some(html_nested! {
+            <ListItem key={user.id.clone()}>
+                <Link<AppRoute> {to}><PersonRow {name} {email} {picture}/></Link<AppRoute>>
+            </ListItem>
         })
     });
     html! {
-        <div class="admin-page">
-            <input type="search" placeholder="Nutzer suchen" {oninput} aria-label="Nutzer suchen"/>
-            <ul class="admin-list">{for rows}</ul>
-        </div>
+        <AdminPage>
+            <SearchInput aria_label="Nutzer suchen" placeholder="Nutzer suchen" {onchange}/>
+            <List r#type={ListType::Bordered}>{for rows}</List>
+        </AdminPage>
     }
 }
 
@@ -180,8 +182,8 @@ fn membership_updates(
     updates
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Tab {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
     Details,
     Groups,
     Albums,
@@ -201,7 +203,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
     let original = use_state(|| None::<Result<UserData, DataAccessError>>);
     // the edited state
     let draft = use_state(|| None::<UserData>);
-    let tab = use_state(|| Tab::Details);
+    let tab = use_state(|| Section::Details);
     let message = use_state(|| None::<String>);
     {
         let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
@@ -218,7 +220,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
     let (Some(access), Some(Ok(before)), Some(edit)) = (access, (*original).clone(), (*draft).clone()) else {
         return match &*original {
             Some(Err(error)) => error.render_error_message(),
-            _ => html! {<p class="admin-empty">{"Lade Nutzer …"}</p>},
+            _ => loading("Lade Nutzer …"),
         };
     };
 
@@ -236,8 +238,8 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
     };
     let set_flag = |apply: fn(&mut UserData, bool)| {
         let draft = draft.clone();
-        Callback::from(move |e: yew::Event| {
-            let checked = e.target_unchecked_into::<HtmlInputElement>().checked();
+        Callback::from(move |state: CheckboxState| {
+            let checked: bool = state.into();
             if let Some(mut data) = (*draft).clone() {
                 apply(&mut data, checked);
                 draft.set(Some(data));
@@ -328,24 +330,21 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                 }
             });
         });
-        html! {<button type="button" class="pf-v6-c-button pf-m-danger pf-m-small" {onclick}>{"Nutzer löschen"}</button>}
+        html_nested! {<FlexItem><Button variant={ButtonVariant::Danger} size={ButtonSize::Small} {onclick} label="Nutzer löschen"/></FlexItem>}
     });
 
-    let tab_button = |label: &str, value: Tab| {
-        let tab = tab.clone();
-        let class = if *tab == value { "pf-v6-c-button pf-m-primary pf-m-small" } else { "pf-v6-c-button pf-m-secondary pf-m-small" };
-        html! {<button type="button" {class} onclick={Callback::from(move |_| tab.set(value))}>{label.to_string()}</button>}
-    };
     let body = match *tab {
-        Tab::Details => html! {
-            <div class="admin-card">
-                <strong>{edit.name.clone()}</strong>
-                <div>{edit.email.clone()}</div>
-                <label><input type="checkbox" checked={edit.can_manage_users} onchange={set_flag(|d, v| d.can_manage_users = v)}/>{" Administrator"}</label>
-                <label><input type="checkbox" checked={edit.is_editor} onchange={set_flag(|d, v| d.is_editor = v)}/>{" Editor"}</label>
-            </div>
+        Section::Details => html! {
+            <Card>
+                <CardTitle>{edit.name.clone()}</CardTitle>
+                <CardBody>
+                    <div>{edit.email.clone()}</div>
+                    <Checkbox checked={edit.can_manage_users} onchange={set_flag(|d, v| d.can_manage_users = v)} label="Administrator"/>
+                    <Checkbox checked={edit.is_editor} onchange={set_flag(|d, v| d.is_editor = v)} label="Editor"/>
+                </CardBody>
+            </Card>
         },
-        Tab::Groups => {
+        Section::Groups => {
             let on_change = {
                 let draft = draft.clone();
                 Callback::from(move |(group, periods): (String, Option<Vec<Period>>)| {
@@ -360,22 +359,26 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
             };
             html! {<MembershipList items={edit.all_groups.clone()} memberships={Rc::new(edit.groups.clone())} {on_change}/>}
         }
-        Tab::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+        Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+    };
+    let onselect = {
+        let tab = tab.clone();
+        Callback::from(move |value: Section| tab.set(value))
     };
     html! {
-        <div class="admin-page">
-            <div class="filter-group">
-                {tab_button("Details", Tab::Details)}
-                {tab_button(&format!("Gruppen ({})", edit.groups.len()), Tab::Groups)}
-                {tab_button(&format!("Alben ({})", edit.albums.len()), Tab::Albums)}
-            </div>
+        <AdminPage>
+            <Tabs<Section> detached=true selected={*tab} {onselect}>
+                <Tab<Section> index={Section::Details} title="Details"/>
+                <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
+                <Tab<Section> index={Section::Albums} title={format!("Alben ({})", edit.albums.len())}/>
+            </Tabs<Section>>
             {body}
-            {(*message).clone().map(|text| html!{<div class="admin-message" role="status">{text}</div>})}
-            <div class="filter-group">
-                <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={!changed} onclick={save}>{"Speichern"}</button>
-                <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" disabled={!changed} onclick={discard}>{"Verwerfen"}</button>
-                {delete}
-            </div>
-        </div>
+            {(*message).clone().map(notice)}
+            <Flex space_items={[SpaceItems::Small]}>
+                <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
+                <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
+                {for delete}
+            </Flex>
+        </AdminPage>
     }
 }

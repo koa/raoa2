@@ -1,8 +1,11 @@
 use crate::membership::{overlap, Period};
 use chrono::{Local, NaiveDate};
+use patternfly_yew::prelude::{
+    Button, ButtonVariant, Checkbox, Flex, FlexItem, HelperText, HelperTextItem, List, ListItem, ListType,
+    SearchInput, SpaceItems, TextInput, TextInputType,
+};
 use std::{collections::BTreeMap, rc::Rc};
-use web_sys::HtmlInputElement;
-use yew::{function_component, html, use_state, Callback, Html, InputEvent, Properties, TargetCast};
+use yew::{function_component, html, html_nested, use_state, Callback, Html, Properties};
 
 #[derive(Properties, PartialEq)]
 pub struct MembershipListProps {
@@ -27,11 +30,9 @@ fn format_day(day: Option<NaiveDate>) -> String {
 #[function_component]
 pub fn MembershipList(props: &MembershipListProps) -> Html {
     let search = use_state(String::new);
-    let oninput = {
+    let onsearch = {
         let search = search.clone();
-        Callback::from(move |e: InputEvent| {
-            search.set(e.target_unchecked_into::<HtmlInputElement>().value().to_lowercase())
-        })
+        Callback::from(move |value: String| search.set(value.to_lowercase()))
     };
     let rows = props
         .items
@@ -41,17 +42,19 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
             let periods = props.memberships.get(id);
             let on_change = props.on_change.clone();
             let toggle = {
-                let (on_change, id, member) = (on_change.clone(), id.clone(), periods.is_some());
-                Callback::from(move |_| on_change.emit((id.clone(), (!member).then(|| vec![Period::UNLIMITED]))))
+                let (on_change, id) = (on_change.clone(), id.clone());
+                Callback::from(move |state: patternfly_yew::prelude::CheckboxState| {
+                    let member: bool = state.into();
+                    on_change.emit((id.clone(), member.then(|| vec![Period::UNLIMITED])))
+                })
             };
             let editor = periods.map(|periods| {
                 let ranges = periods.iter().enumerate().map(|(index, period)| {
                     let change = |apply: fn(&mut Period, Option<NaiveDate>)| {
                         let (on_change, id, periods) = (on_change.clone(), id.clone(), periods.clone());
-                        Callback::from(move |e: yew::Event| {
-                            let value = parse_day(&e.target_unchecked_into::<HtmlInputElement>().value());
+                        Callback::from(move |value: String| {
                             let mut periods = periods.clone();
-                            apply(&mut periods[index], value);
+                            apply(&mut periods[index], parse_day(&value));
                             on_change.emit((id.clone(), Some(periods)));
                         })
                     };
@@ -63,15 +66,19 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                             on_change.emit((id.clone(), (!periods.is_empty()).then_some(periods)));
                         })
                     };
-                    html! {
-                        <li class={if period.is_valid() {"period"} else {"period period-invalid"}} key={index}>
-                            <label>{"von "}<input type="date" value={format_day(period.from)}
-                                onchange={change(|p, v| p.from = v)} aria-label="Erster Tag"/></label>
-                            <label>{" bis "}<input type="date" value={format_day(period.until)}
-                                onchange={change(|p, v| p.until = v)} aria-label="Letzter Tag"/></label>
-                            <button type="button" class="pf-v6-c-button pf-m-link pf-m-inline" onclick={remove}>
-                                {"Entfernen"}</button>
-                        </li>
+                    let state = if period.is_valid() { patternfly_yew::prelude::InputState::Default } else { patternfly_yew::prelude::InputState::Error };
+                    html_nested! {
+                        <ListItem key={index}>
+                            <Flex space_items={[SpaceItems::Small]}>
+                                <FlexItem>{"von"}</FlexItem>
+                                <FlexItem><TextInput r#type={TextInputType::Date} value={format_day(period.from)}
+                                    {state} onchange={change(|p, v| p.from = v)}/></FlexItem>
+                                <FlexItem>{"bis"}</FlexItem>
+                                <FlexItem><TextInput r#type={TextInputType::Date} value={format_day(period.until)}
+                                    {state} onchange={change(|p, v| p.until = v)}/></FlexItem>
+                                <FlexItem><Button variant={ButtonVariant::InlineLink} onclick={remove} label="Entfernen"/></FlexItem>
+                            </Flex>
+                        </ListItem>
                     }
                 });
                 let add = {
@@ -84,32 +91,34 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                     })
                 };
                 html! {
-                    <div class="periods">
-                        <ul>{for ranges}</ul>
+                    <div class="pf-v6-u-ml-lg pf-v6-u-mb-md">
+                        <List r#type={ListType::Plain}>{for ranges}</List>
                         if overlap(periods) {
-                            <p class="period-warning">{"Die Zeiträume überschneiden sich und werden beim Speichern zusammengefasst."}</p>
+                            <HelperText><HelperTextItem variant={patternfly_yew::prelude::HelperTextItemVariant::Warning}>
+                                {"Die Zeiträume überschneiden sich und werden beim Speichern zusammengefasst."}
+                            </HelperTextItem></HelperText>
                         }
                         if periods.iter().any(|p| !p.is_valid()) {
-                            <p class="period-warning">{"Ein Zeitraum endet vor seinem Beginn und wird nicht gespeichert."}</p>
+                            <HelperText><HelperTextItem variant={patternfly_yew::prelude::HelperTextItemVariant::Warning}>
+                                {"Ein Zeitraum endet vor seinem Beginn und wird nicht gespeichert."}
+                            </HelperTextItem></HelperText>
                         }
-                        <button type="button" class="pf-v6-c-button pf-m-link pf-m-inline" onclick={add}>
-                            {"Zeitraum hinzufügen"}</button>
+                        <Button variant={ButtonVariant::InlineLink} onclick={add} label="Zeitraum hinzufügen"/>
                     </div>
                 }
             });
-            html! {
-                <li key={id.clone()}>
-                    <label class="check-row"><input type="checkbox" checked={periods.is_some()} onchange={toggle}/>
-                        {" "}{label.clone()}</label>
+            html_nested! {
+                <ListItem key={id.clone()}>
+                    <Checkbox checked={periods.is_some()} onchange={toggle} label={label.clone()}/>
                     {editor}
-                </li>
+                </ListItem>
             }
         });
     html! {
-        <div class="check-list membership-list">
-            <p class="admin-hint">{"Ohne Zeitraum gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</p>
-            <input type="search" placeholder="Suchen" {oninput} aria-label="Suchen"/>
-            <ul>{for rows}</ul>
-        </div>
+        <>
+            <HelperText><HelperTextItem>{"Ohne Zeitraum gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</HelperTextItem></HelperText>
+            <SearchInput aria_label="Suchen" placeholder="Suchen" onchange={onsearch}/>
+            <List r#type={ListType::Plain}>{for rows}</List>
+        </>
     }
 }

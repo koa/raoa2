@@ -12,10 +12,12 @@ use crate::{
         single_album::layout::{Item, Layout, HEIGHT_SCALE},
     },
 };
-use chrono::Locale;
 use gloo::events::EventListener;
 use log::error;
-use patternfly_yew::prelude::{Progress, Spinner};
+use patternfly_yew::prelude::{
+    Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress, SpaceItems,
+    Spinner, Stack,
+};
 use std::{cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
 use std::time::Duration;
 use tokio_stream::StreamExt;
@@ -554,9 +556,12 @@ impl Component for SingleAlbum {
             let chips = counts.into_iter().map(|(keyword, count)| {
                 let name = keyword.to_string();
                 let onclick = link.callback(move |_| SingleAlbumMessage::ChangeTag(name.clone(), false));
-                html! {
-                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" {onclick} disabled={self.busy}
-                        title="Bei allen ausgewählten entfernen (wird erst mit Speichern gesendet)">{format!("{keyword} ({count}/{total}) ×")}</button>
+                yew::html_nested! {
+                    <FlexItem>
+                        <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} {onclick} disabled={self.busy}
+                            aria_label={format!("{keyword} bei allen ausgewählten entfernen (wird erst mit Speichern gesendet)")}
+                            label={format!("{keyword} ({count}/{total}) ×")}/>
+                    </FlexItem>
                 }
             });
             let input_ref = self.tag_input.clone();
@@ -571,17 +576,25 @@ impl Component for SingleAlbum {
             };
             let error = self.edit_error.as_ref().map(|e| e.render_error_message());
             html! {
-                <div class="tag-editor">
-                    <form {onsubmit} class="filter-group">
-                        <input type="text" ref={input_ref} placeholder="Stichwort für alle ausgewählten (Speichern sendet)" list="album-keywords" disabled={self.busy}/>
-                        <datalist id="album-keywords">
-                            {for self.facets.keywords.iter().map(|(k, _)| html!{<option value={k.clone()}/>})}
-                        </datalist>
-                        <button type="submit" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={self.busy}>{"Hinzufügen"}</button>
+                <Stack gutter=true>
+                    <form {onsubmit}>
+                        <Flex space_items={[SpaceItems::Small]}>
+                            // the native input stays: patternfly-yew's TextInput has no `list` attribute for the
+                            // suggestions of the existing tags; the PatternFly wrapper class styles it
+                            <FlexItem>
+                                <span class="pf-v6-c-form-control">
+                                    <input type="text" ref={input_ref} placeholder="Stichwort für alle ausgewählten (Speichern sendet)" list="album-keywords" disabled={self.busy}/>
+                                </span>
+                                <datalist id="album-keywords">
+                                    {for self.facets.keywords.iter().map(|(k, _)| html!{<option value={k.clone()}/>})}
+                                </datalist>
+                            </FlexItem>
+                            <FlexItem><Button r#type={ButtonType::Submit} variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={self.busy} label="Hinzufügen"/></FlexItem>
+                        </Flex>
                     </form>
-                    <div class="filter-group">{for chips}</div>
+                    <Flex space_items={[SpaceItems::Small]}>{for chips}</Flex>
                     {error}
-                </div>
+                </Stack>
             }
         } else {
             html! {}
@@ -590,27 +603,25 @@ impl Component for SingleAlbum {
             html! {}
         } else {
             html! {
-                <div class="select-bar">
-                    <span>{format!("{} ausstehende Änderungen", self.pending.len())}</span>
-                    <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::SavePending)}>{format!("Speichern ({})", self.pending.len())}</button>
-                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::CancelPending)}>{"Abbrechen"}</button>
-                </div>
+                <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
+                    <FlexItem>{format!("{} ausstehende Änderungen", self.pending.len())}</FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::SavePending)} label={format!("Speichern ({})", self.pending.len())}/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::CancelPending)} label="Abbrechen"/></FlexItem>
+                </Flex>
             }
         };
         let select_bar = if self.select_mode {
             html! {
-                <div class="select-bar">
-                    <span>{format!("{} ausgewählt", self.selected.len())}</span>
-                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectAll)}>{format!("Alle ({})", self.entries.len())}</button>
-                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectNone)}>{"Keine"}</button>
-                    <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))}>{"Fertig"}</button>
-                </div>
+                <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
+                    <FlexItem>{format!("{} ausgewählt", self.selected.len())}</FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectAll)} label={format!("Alle ({})", self.entries.len())}/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
+                </Flex>
             }
         } else {
             html! {
-                <div class="select-bar">
-                    <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))}>{"Auswählen"}</button>
-                </div>
+                <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))} label="Auswählen"/>
             }
         };
         let indicator = match &self.processing {
@@ -628,7 +639,7 @@ impl Component for SingleAlbum {
         let items = self.layout.items()[range].iter().map(|item| match item {
             Item::Header(date) => html! {
                 <li key={format!("day-{date}")} class="day-header">
-                    {date.format_localized("%A, %-d. %B %Y", Locale::de_CH).to_string()}
+                    {crate::utils::locale::day_long(*date)}
                 </li>
             },
             Item::Row { start, end, height } => {

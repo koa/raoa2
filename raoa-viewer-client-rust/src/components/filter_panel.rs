@@ -5,11 +5,12 @@ use crate::{
         routing::AppRoute,
     },
 };
-use chrono::{DateTime, Locale, Local, Utc};
 use std::rc::Rc;
-use wasm_bindgen::JsCast;
-use web_sys::{HtmlSelectElement};
-use yew::{function_component, html, Callback, Event, Html, MouseEvent, Properties, TargetCast};
+use patternfly_yew::prelude::{
+    Button, ButtonSize, ButtonVariant, ExpandableSection, Flex, FlexItem, FlexModifier, FormSelect, FormSelectOption,
+    SpaceItems, ToggleGroup, ToggleGroupItem,
+};
+use yew::{function_component, html, html_nested, Callback, Html, MouseEvent, Properties};
 use yew_nested_router::prelude::use_router;
 
 #[derive(Properties, PartialEq)]
@@ -19,12 +20,7 @@ pub struct FilterPanelProps {
 }
 
 fn day_label(start: i64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(start)
-        .map(|t| {
-            let local: DateTime<Local> = t.into();
-            local.format_localized("%a, %-d. %B %Y", Locale::de_CH).to_string()
-        })
-        .unwrap_or_default()
+    crate::utils::locale::day_short(start)
 }
 
 /// The settings that narrow the album down. Every change replaces the address (the filter lives in the URL), the
@@ -48,120 +44,128 @@ pub fn FilterPanel(props: &FilterPanelProps) -> Html {
         }
     };
 
-    let media_button = |label: &str, kind: Option<MediaKind>, count: usize| {
-        let active = filter.media == kind;
+    let media_item = |label: &str, kind: Option<MediaKind>, count: usize| {
         let apply = change(Rc::new(move |f: FilterParams| f.with_media(kind)));
-        let onclick = Callback::from(move |_: MouseEvent| apply.emit(()));
-        let class = if active { "pf-v6-c-button pf-m-primary pf-m-small" } else { "pf-v6-c-button pf-m-secondary pf-m-small" };
-        html! {<button type="button" {class} {onclick}>{format!("{label} ({count})")}</button>}
+        let onchange = Callback::from(move |_: ()| apply.emit(()));
+        html_nested! {<ToggleGroupItem text={format!("{label} ({count})")} selected={filter.media == kind} {onchange}/>}
     };
     let media = if facets.photos > 0 && facets.videos > 0 || filter.media.is_some() {
-        html! {
-            <div class="filter-group" role="group" aria-label="Medientyp">
-                {media_button("Alle", None, facets.photos + facets.videos)}
-                {media_button("Fotos", Some(MediaKind::Photo), facets.photos)}
-                {media_button("Videos", Some(MediaKind::Video), facets.videos)}
-            </div>
-        }
+        Some(html_nested! {
+            <FlexItem>
+                <ToggleGroup>
+                    {media_item("Alle", None, facets.photos + facets.videos)}
+                    {media_item("Fotos", Some(MediaKind::Photo), facets.photos)}
+                    {media_item("Videos", Some(MediaKind::Video), facets.videos)}
+                </ToggleGroup>
+            </FlexItem>
+        })
     } else {
-        html! {}
+        None
     };
 
     let day = {
         let apply = change.clone();
-        let selected = filter.day();
-        let onchange = Callback::from(move |e: Event| {
-            let value = e.target_unchecked_into::<HtmlSelectElement>().value();
-            let day = value.parse::<i64>().ok();
+        let selected = filter.day().map(|d| d.to_string());
+        let onchange = Callback::from(move |value: Option<String>| {
+            let day = value.and_then(|v| v.parse::<i64>().ok());
             apply(Rc::new(move |f: FilterParams| f.with_day(day))).emit(());
         });
-        html! {
-            <label class="filter-group">{"Tag "}
-                <select {onchange}>
-                    <option value="" selected={selected.is_none()}>{format!("Alle Tage ({})", facets.days.iter().map(|d| d.1).sum::<usize>())}</option>
-                    {for facets.days.iter().map(|(start, count)| html!{
-                        <option value={start.to_string()} selected={selected == Some(*start)}>{format!("{} ({count})", day_label(*start))}</option>
+        html_nested! {
+            <FlexItem>
+                <label for="filter-day">{"Tag "}</label>
+                <FormSelect<String> id="filter-day" value={selected} {onchange}
+                    placeholder={format!("Alle Tage ({})", facets.days.iter().map(|d| d.1).sum::<usize>())}>
+                    {for facets.days.iter().map(|(start, count)| html_nested!{
+                        <FormSelectOption<String> value={start.to_string()}
+                            description={format!("{} ({count})", day_label(*start))}/>
                     })}
-                </select>
-            </label>
+                </FormSelect<String>>
+            </FlexItem>
         }
     };
-    let day = if facets.days.len() > 1 || filter.day().is_some() { day } else { html! {} };
+    let day = (facets.days.len() > 1 || filter.day().is_some()).then_some(day);
 
     let reduce = {
         let apply = change.clone();
         let current = filter.reduce.unwrap_or(0);
-        let onchange = Callback::from(move |e: Event| {
-            let step = e.target_unchecked_into::<HtmlSelectElement>().value().parse::<u32>().unwrap_or(0);
+        let onchange = Callback::from(move |value: Option<String>| {
+            let step = value.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
             apply(Rc::new(move |f: FilterParams| f.with_reduce(step))).emit(());
         });
-        html! {
-            <label class="filter-group">{"Anzahl Fotos reduzieren: höchstens eines pro "}
-                <select {onchange}>
-                    {for REDUCE_STEPS.iter().map(|(step, label)| html!{
-                        <option value={step.to_string()} selected={current == *step}>{*label}</option>
+        html_nested! {
+            <FlexItem>
+                <label for="filter-reduce">{"Anzahl Fotos reduzieren: höchstens eines pro "}</label>
+                <FormSelect<String> id="filter-reduce" value={Some(current.to_string())} {onchange}>
+                    {for REDUCE_STEPS.iter().map(|(step, label)| html_nested!{
+                        <FormSelectOption<String> value={step.to_string()} description={label.to_string()}/>
                     })}
-                </select>
-            </label>
+                </FormSelect<String>>
+            </FlexItem>
         }
     };
 
     let tags = if facets.keywords.is_empty() {
-        html! {}
+        None
     } else {
         let selected = filter.keyword_list().to_vec();
         let combine = {
             let apply = change.clone();
             let or = filter.combine_or();
-            let onchange = Callback::from(move |e: Event| {
-                let or = e.target_unchecked_into::<HtmlSelectElement>().value() == "o";
+            let onchange = Callback::from(move |value: Option<String>| {
+                let or = value.as_deref() == Some("o");
                 apply(Rc::new(move |f: FilterParams| f.with_combine_or(or))).emit(());
             });
             if selected.len() > 1 {
                 html! {
-                    <select {onchange} aria-label="Verknüpfung der Tags">
-                        <option value="a" selected={!or}>{"alle gewählten"}</option>
-                        <option value="o" selected={or}>{"mindestens eines"}</option>
-                    </select>
+                    <FormSelect<String> value={Some(if or { "o" } else { "a" }.to_string())} {onchange}>
+                        <FormSelectOption<String> value="a" description="alle gewählten"/>
+                        <FormSelectOption<String> value="o" description="mindestens eines"/>
+                    </FormSelect<String>>
                 }
             } else {
                 html! {}
             }
         };
-        html! {
-            <div class="filter-group" role="group" aria-label="Tags">
-                {for facets.keywords.iter().map(|(keyword, count)| {
-                    let active = selected.contains(keyword);
-                    let name = keyword.clone();
-                    let apply = change(Rc::new(move |f: FilterParams| f.toggle_keyword(&name)));
-                    let onclick = Callback::from(move |_: MouseEvent| apply.emit(()));
-                    let class = if active { "pf-v6-c-button pf-m-primary pf-m-small" } else { "pf-v6-c-button pf-m-secondary pf-m-small" };
-                    html! {<button type="button" {class} {onclick} aria-pressed={active.to_string()}>{format!("{keyword} ({count})")}</button>}
-                })}
-                {combine}
-            </div>
-        }
+        Some(html_nested! {
+            <FlexItem>
+                <Flex space_items={[SpaceItems::Small]}>
+                    {for facets.keywords.iter().map(|(keyword, count)| {
+                        let active = selected.contains(keyword);
+                        let name = keyword.clone();
+                        let apply = change(Rc::new(move |f: FilterParams| f.toggle_keyword(&name)));
+                        let onclick = Callback::from(move |_: MouseEvent| apply.emit(()));
+                        let variant = if active { ButtonVariant::Primary } else { ButtonVariant::Secondary };
+                        html_nested! {
+                            <FlexItem>
+                                <Button {variant} size={ButtonSize::Small} {onclick}
+                                    label={format!("{keyword} ({count})")}/>
+                            </FlexItem>
+                        }
+                    })}
+                    <FlexItem>{combine}</FlexItem>
+                </Flex>
+            </FlexItem>
+        })
     };
 
     let reset = if filter.is_empty() {
-        html! {}
+        None
     } else {
         let apply = change(Rc::new(|_| FilterParams::default()));
         let onclick = Callback::from(move |_: MouseEvent| apply.emit(()));
-        html! {<button type="button" class="pf-v6-c-button pf-m-link pf-m-small" {onclick}>{"Filter zurücksetzen"}</button>}
+        Some(html_nested! {<FlexItem><Button variant={ButtonVariant::Link} size={ButtonSize::Small} {onclick} label="Filter zurücksetzen"/></FlexItem>})
     };
     let active = filter.active();
     let summary = if active == 0 { "Filter".to_string() } else { format!("Filter ({active} aktiv)") };
     html! {
-        <details class="filter-panel" open={active > 0}>
-            <summary>{summary}</summary>
-            <div class="filter-body">
-                {media}
-                {day}
-                {tags}
-                {reduce}
-                {reset}
-            </div>
-        </details>
+        <ExpandableSection toggle_text_hidden={summary.clone()} toggle_text_expanded={summary} initially_open={active > 0}>
+            <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Column]}>
+                {for media}
+                {for day}
+                {for tags}
+                {for Some(reduce)}
+                {for reset}
+            </Flex>
+        </ExpandableSection>
     }
 }

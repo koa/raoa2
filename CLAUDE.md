@@ -71,6 +71,20 @@
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 
+## Rust client (`raoa-viewer-client-rust`)
+
+- UI elements come from `patternfly-yew` (Button, Checkbox, TextInput, FormSelect, SearchInput, Card, List, Tabs,
+  Modal, Alert, Avatar, Flex/Stack, ToggleGroup, ExpandableSection); own CSS (`node/src/local.scss`) only for what
+  PatternFly does not have (photo grid, single view, overlay, header). Exceptions with a reason: the tag input of the
+  album uses a native `<input list>` (TextInput has no `list` for the suggestions of existing tags), the dimming
+  backdrop of the sign-in window is written by hand (patternfly-yew offers it only through its BackdropViewer
+  service, the window is shown by state), and the elements on the photo (arrow buttons, tags, selection tick) have
+  their own colors so that they read on any photo in both themes.
+- Colors only as PatternFly tokens (`var(--pf-t--global--…)`), never fixed values: the dark mode (class
+  `pf-v6-theme-dark` on `<html>`, set from `prefers-color-scheme` by a script in `index-yew.html`) depends on it.
+- Dates and times go through `utils::locale` (language of the browser), not a fixed locale or `chrono` formats.
+  The texts of the interface are German only (no translation layer yet).
+
 ## Environment
 
 - Claude runs in a Podman container; anything written outside the project directory (including

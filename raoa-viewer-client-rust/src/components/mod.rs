@@ -1,4 +1,5 @@
 pub mod album_header;
+pub mod admin;
 pub mod check_list;
 pub mod membership_list;
 pub mod entry_header;

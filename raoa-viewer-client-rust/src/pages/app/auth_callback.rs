@@ -53,12 +53,12 @@ pub fn AuthCallback(props: &AuthCallbackProps) -> Html {
     }
     match &*failure {
         Some(message) => html! {
-            <div class="auth-callback">
+            <div class="pf-v6-u-p-md">
                 <p>{format!("Die Anmeldung über „{}“ ist fehlgeschlagen: {message}", props.provider)}</p>
                 <Link<AppRoute> to={AppRoute::albums()}>{"Zu den Alben"}</Link<AppRoute>>
             </div>
         },
-        None => html! {<div class="auth-callback"><p>{"Anmeldung wird abgeschlossen …"}</p></div>},
+        None => html! {<div class="pf-v6-u-p-md"><p>{"Anmeldung wird abgeschlossen …"}</p></div>},
     }
 }
 

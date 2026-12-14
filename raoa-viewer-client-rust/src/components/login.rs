@@ -8,7 +8,9 @@ use crate::{
     login::{google, oidc, LoginMethod, LoginProvider},
 };
 use gloo::events::EventListener;
-use patternfly_yew::prelude::{Button, ButtonVariant};
+use patternfly_yew::prelude::{
+    Alert, AlertType, Bullseye, Button, ButtonVariant, Modal, ModalBody, ModalFooter, ModalHeader, ModalVariant, Stack,
+};
 use std::{cell::Cell, rc::Rc};
 use tokio::sync::watch;
 use web_sys::HtmlElement;
@@ -76,33 +78,32 @@ pub fn LoginOverlay(props: &LoginOverlayProps) -> Html {
     };
     let dismiss = {
         let access = access.clone();
-        Callback::from(move |_| access.dismiss_login())
+        Callback::from(move |()| access.dismiss_login())
     };
     let providers = access.providers().iter().map(|provider| {
         html! {
-            <div class="login-provider" key={provider.id.to_string()}>
-                <ProviderButton provider={provider.clone()} on_token={on_token.clone()}/>
-            </div>
+            <ProviderButton key={provider.id.to_string()} provider={provider.clone()} on_token={on_token.clone()}/>
         }
     });
+    // PatternFly dims the page with a backdrop; patternfly-yew offers it only through its BackdropViewer (a
+    // service that opens content on request), but this window is shown by state, so the backdrop element is
+    // written here and the window itself is the Modal of patternfly-yew
     html! {
         <div class="pf-v6-c-backdrop login-overlay">
-            <div class="pf-v6-l-bullseye">
-                <div class="pf-v6-c-modal-box pf-m-sm" role="dialog" aria-modal="true" aria-labelledby="login-title">
-                    <div class="pf-v6-c-modal-box__header">
-                        <h1 class="pf-v6-c-modal-box__title" id="login-title">
-                            <span class="pf-v6-c-modal-box__title-text">{"Anmeldung erforderlich"}</span>
-                        </h1>
-                    </div>
-                    <div class="pf-v6-c-modal-box__body">
-                        <p>{"Du bist nicht angemeldet oder die Sitzung ist abgelaufen. Melde dich an, um die aktuellen Inhalte zu laden."}</p>
-                        {for providers}
-                    </div>
-                    <div class="pf-v6-c-modal-box__footer">
-                        <Button variant={ButtonVariant::Link} label="Ohne Anmeldung weiter" onclick={dismiss}/>
-                    </div>
-                </div>
-            </div>
+            <Bullseye plain=true>
+                <Modal variant={ModalVariant::Small} onclose={dismiss.clone()} close_button_aria_label="Schliessen">
+                    <ModalHeader title="Anmeldung erforderlich"/>
+                    <ModalBody>
+                        <Stack gutter=true>
+                            <p>{"Du bist nicht angemeldet oder die Sitzung ist abgelaufen. Melde dich an, um die aktuellen Inhalte zu laden."}</p>
+                            {for providers}
+                        </Stack>
+                    </ModalBody>
+                    <ModalFooter>
+                        <Button variant={ButtonVariant::Link} label="Ohne Anmeldung weiter" onclick={dismiss.reform(|_| ())}/>
+                    </ModalFooter>
+                </Modal>
+            </Bullseye>
         </div>
     }
 }
@@ -154,9 +155,9 @@ fn RedirectButton(props: &RedirectButtonProps) -> Html {
     };
     html! {
         <>
-            <Button variant={ButtonVariant::Primary} label={format!("Anmelden mit {}", props.title)} {onclick}/>
+            <Button variant={ButtonVariant::Primary} block=true label={format!("Anmelden mit {}", props.title)} {onclick}/>
             if let Some(message) = &*error {
-                <p class="login-error">{format!("Die Anmeldung konnte nicht gestartet werden: {message}")}</p>
+                <Alert inline=true r#type={AlertType::Danger} title="Die Anmeldung konnte nicht gestartet werden"><span>{message.clone()}</span></Alert>
             }
         </>
     }

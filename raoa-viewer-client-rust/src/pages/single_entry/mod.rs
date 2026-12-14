@@ -5,8 +5,8 @@ use crate::{
     pages::app::{params::FilterParams, routing::AppRoute},
     utils::swiper::Swiper,
 };
-use chrono::{DateTime, Local};
 use log::error;
+use patternfly_yew::prelude::{Button, ButtonVariant, Icon};
 use std::ops::Deref;
 use std::{cmp::Ordering, rc::Rc};
 use tokio_stream::StreamExt;
@@ -207,8 +207,7 @@ impl Component for SingleEntry {
             .map(|entry| {
                 [
                     entry.created.as_ref().map(|timestamp| {
-                        let x: DateTime<Local> = (*timestamp.as_ref()).into();
-                        x.format("%H:%M:%S").to_string().into_boxed_str()
+                        crate::utils::locale::time(timestamp.as_ref().timestamp_millis()).into_boxed_str()
                     }),
                     entry.camera_model.clone(),
                     entry.exposure_time.map(|time| {
@@ -247,10 +246,10 @@ impl Component for SingleEntry {
                 </swiper-container>
                 <div class="overlay">
                     <div class="right">
-                        <button class="over-image" onclick={onclick_next}>{">"}</button>
+                        <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_next} aria_label="Nächstes Foto" icon={Icon::AngleRight.as_html()}/>
                     </div>
                     <div class="left">
-                        <button class="over-image" onclick={onclick_previous}>{"<"}</button>
+                        <Button class="over-image" variant={ButtonVariant::Plain} onclick={onclick_previous} aria_label="Vorheriges Foto" icon={Icon::AngleLeft.as_html()}/>
                     </div>
                     <div class="bottom">
                         <div>{buttons}</div>

@@ -1,5 +1,8 @@
 use crate::{
-    components::check_list::CheckList,
+    components::{
+        admin::{loading, notice, AdminPage},
+        check_list::CheckList,
+    },
     data::{
         server_api::graphql::model::{
             admin_create_group, admin_list_albums, admin_list_groups, admin_list_users, admin_load_group,
@@ -11,10 +14,13 @@ use crate::{
     pages::app::routing::{AdminRoute, AppRoute},
 };
 use std::{collections::HashSet, rc::Rc};
-use web_sys::HtmlInputElement;
+use patternfly_yew::prelude::{
+    Button, ButtonSize, ButtonType, ButtonVariant, Card, CardBody, Flex, FlexItem, Form, FormGroup, List, ListItem,
+    ListType, SearchInput, SpaceItems, Tab, Tabs, TextInput,
+};
 use yew::{
-    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
-    InputEvent, Properties, SubmitEvent, TargetCast, use_node_ref,
+    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
+    Html, Properties, SubmitEvent,
 };
 use yew_nested_router::components::Link;
 
@@ -29,7 +35,7 @@ pub fn GroupList() -> Html {
     let search = use_state(String::new);
     let reload = use_state(|| 0u32);
     let message = use_state(|| None::<String>);
-    let name_input = use_node_ref();
+    let new_name = use_state(String::new);
     {
         let (access, state) = (access.clone(), state.clone());
         use_effect_with((*reload, access.is_some()), move |_| {
@@ -48,25 +54,24 @@ pub fn GroupList() -> Html {
             }
         });
     }
-    let oninput = {
+    let onchange = {
         let search = search.clone();
-        Callback::from(move |e: InputEvent| search.set(e.target_unchecked_into::<HtmlInputElement>().value().to_lowercase()))
+        Callback::from(move |value: String| search.set(value.to_lowercase()))
     };
     let create = {
-        let (access, reload, message, name_input) = (access.clone(), reload.clone(), message.clone(), name_input.clone());
+        let (access, reload, message, new_name) = (access.clone(), reload.clone(), message.clone(), new_name.clone());
         Callback::from(move |e: SubmitEvent| {
             e.prevent_default();
-            let Some(input) = name_input.cast::<HtmlInputElement>() else { return };
-            let name = input.value().trim().to_string();
+            let name = new_name.trim().to_string();
             let Some(access) = access.clone() else { return };
             if name.is_empty() {
                 return;
             }
-            let (reload, message) = (reload.clone(), message.clone());
+            let (reload, message, new_name) = (reload.clone(), message.clone(), new_name.clone());
             spawn_local(async move {
                 match access.graphql::<AdminCreateGroup>(admin_create_group::Variables { name }).await {
                     Ok(_) => {
-                        input.set_value("");
+                        new_name.set(String::new());
                         reload.set(*reload + 1);
                     }
                     Err(e) => message.set(Some(e.to_string())),
@@ -75,33 +80,41 @@ pub fn GroupList() -> Html {
         })
     };
     let groups = match &*state {
-        None => return html! {<p class="admin-empty">{"Lade Gruppen …"}</p>},
+        None => return loading("Lade Gruppen …"),
         Some(Err(error)) => return error.render_error_message(),
         Some(Ok(groups)) => groups,
     };
     let rows = groups.iter().filter(|g| search.is_empty() || g.name.to_lowercase().contains(search.as_str())).map(|group| {
         let to = AppRoute::Admin { page: AdminRoute::Group { id: group.id.clone() } };
         let fnch = group.labels.iter().find(|l| l.label_name == FNCH_COMPETITOR_ID).map(|l| l.label_value.clone());
-        html! {
-            <li key={group.id.clone()}>
+        html_nested! {
+            <ListItem key={group.id.clone()}>
                 <Link<AppRoute> {to}>
                     <strong>{group.name.clone()}</strong><br/>
                     {format!("{} Mitglieder, {} Alben", group.members.len(), group.can_access.len())}
                     {fnch.map(|id| format!(", FNCH ID {id}"))}
                 </Link<AppRoute>>
-            </li>
+            </ListItem>
         }
     });
+    let oninput_name = {
+        let new_name = new_name.clone();
+        Callback::from(move |value: String| new_name.set(value))
+    };
     html! {
-        <div class="admin-page">
-            <form class="filter-group" onsubmit={create}>
-                <input type="text" ref={name_input} placeholder="Neue Gruppe: Name" aria-label="Name der neuen Gruppe"/>
-                <button type="submit" class="pf-v6-c-button pf-m-primary pf-m-small">{"Gruppe erstellen"}</button>
-            </form>
-            {(*message).clone().map(|text| html!{<div class="admin-message" role="status">{text}</div>})}
-            <input type="search" placeholder="Gruppen suchen" {oninput} aria-label="Gruppen suchen"/>
-            <ul class="admin-list">{for rows}</ul>
-        </div>
+        <AdminPage>
+            <Form onsubmit={create}>
+                <FormGroup label="Neue Gruppe">
+                    <Flex space_items={[SpaceItems::Small]}>
+                        <FlexItem><TextInput value={(*new_name).clone()} placeholder="Name" onchange={oninput_name}/></FlexItem>
+                        <FlexItem><Button r#type={ButtonType::Submit} variant={ButtonVariant::Primary} size={ButtonSize::Small} label="Gruppe erstellen"/></FlexItem>
+                    </Flex>
+                </FormGroup>
+            </Form>
+            {(*message).clone().map(notice)}
+            <SearchInput aria_label="Gruppen suchen" placeholder="Gruppen suchen" {onchange}/>
+            <List r#type={ListType::Bordered}>{for rows}</List>
+        </AdminPage>
     }
 }
 
@@ -157,8 +170,8 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
     })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Tab {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
     Details,
     Users,
     Albums,
@@ -176,7 +189,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     let reload = use_state(|| 0u32);
     let original = use_state(|| None::<Result<GroupData, DataAccessError>>);
     let draft = use_state(|| None::<GroupData>);
-    let tab = use_state(|| Tab::Details);
+    let tab = use_state(|| Section::Details);
     let message = use_state(|| None::<String>);
     {
         let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
@@ -193,7 +206,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     let (Some(access), Some(Ok(before)), Some(edit)) = (access, (*original).clone(), (*draft).clone()) else {
         return match &*original {
             Some(Err(error)) => error.render_error_message(),
-            _ => html! {<p class="admin-empty">{"Lade Gruppe …"}</p>},
+            _ => loading("Lade Gruppe …"),
         };
     };
     let toggle = |select: fn(&mut GroupData) -> &mut HashSet<String>| {
@@ -210,8 +223,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     };
     let text = |apply: fn(&mut GroupData, String)| {
         let draft = draft.clone();
-        Callback::from(move |e: InputEvent| {
-            let value = e.target_unchecked_into::<HtmlInputElement>().value();
+        Callback::from(move |value: String| {
             if let Some(mut data) = (*draft).clone() {
                 apply(&mut data, value);
                 draft.set(Some(data));
@@ -300,34 +312,41 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
         let (draft, before) = (draft.clone(), before.clone());
         Callback::from(move |_| draft.set(Some(before.clone())))
     };
-    let tab_button = |label: &str, value: Tab| {
-        let tab = tab.clone();
-        let class = if *tab == value { "pf-v6-c-button pf-m-primary pf-m-small" } else { "pf-v6-c-button pf-m-secondary pf-m-small" };
-        html! {<button type="button" {class} onclick={Callback::from(move |_| tab.set(value))}>{label.to_string()}</button>}
-    };
     let body = match *tab {
-        Tab::Details => html! {
-            <div class="admin-card">
-                <label>{"Name "}<input type="text" value={edit.name.clone()} oninput={text(|d, v| d.name = v)}/></label>
-                <label>{"FNCH Teilnehmer-ID "}<input type="text" value={edit.fnch.clone()} oninput={text(|d, v| d.fnch = v)}/></label>
-            </div>
+        Section::Details => html! {
+            <Card>
+                <CardBody>
+                    <Form>
+                        <FormGroup label="Name">
+                            <TextInput value={edit.name.clone()} onchange={text(|d, v| d.name = v)}/>
+                        </FormGroup>
+                        <FormGroup label="FNCH Teilnehmer-ID">
+                            <TextInput value={edit.fnch.clone()} onchange={text(|d, v| d.fnch = v)}/>
+                        </FormGroup>
+                    </Form>
+                </CardBody>
+            </Card>
         },
-        Tab::Users => html! {<CheckList items={edit.all_users.clone()} selected={Rc::new(edit.users.clone())} on_toggle={toggle(|d| &mut d.users)}/>},
-        Tab::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+        Section::Users => html! {<CheckList items={edit.all_users.clone()} selected={Rc::new(edit.users.clone())} on_toggle={toggle(|d| &mut d.users)}/>},
+        Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+    };
+    let onselect = {
+        let tab = tab.clone();
+        Callback::from(move |value: Section| tab.set(value))
     };
     html! {
-        <div class="admin-page">
-            <div class="filter-group">
-                {tab_button("Details", Tab::Details)}
-                {tab_button(&format!("Nutzer ({})", edit.users.len()), Tab::Users)}
-                {tab_button(&format!("Alben ({})", edit.albums.len()), Tab::Albums)}
-            </div>
+        <AdminPage>
+            <Tabs<Section> detached=true selected={*tab} {onselect}>
+                <Tab<Section> index={Section::Details} title="Details"/>
+                <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
+                <Tab<Section> index={Section::Albums} title={format!("Alben ({})", edit.albums.len())}/>
+            </Tabs<Section>>
             {body}
-            {(*message).clone().map(|text| html!{<div class="admin-message" role="status">{text}</div>})}
-            <div class="filter-group">
-                <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" disabled={!changed} onclick={save}>{"Speichern"}</button>
-                <button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" disabled={!changed} onclick={discard}>{"Verwerfen"}</button>
-            </div>
-        </div>
+            {(*message).clone().map(notice)}
+            <Flex space_items={[SpaceItems::Small]}>
+                <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
+                <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
+            </Flex>
+        </AdminPage>
     }
 }

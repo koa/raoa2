@@ -34,7 +34,7 @@ tokio = { version = "1.54.2", features = ["sync"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 wasm-timer = "0.2.5"
 rexie = "0.6.2"
-chrono = { version = "0.4.46", features = ["unstable-locales"] }
+chrono = "0.4.46"
 ordered-float = { version = "5.5.1", features = ["serde"] }
 wasm-bindgen-futures = "0.4.80"
 itertools = "0.15.0"

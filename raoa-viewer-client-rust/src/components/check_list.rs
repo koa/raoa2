@@ -1,5 +1,6 @@
+use patternfly_yew::prelude::{Checkbox, List, ListItem, ListType, SearchInput};
 use std::{collections::HashSet, rc::Rc};
-use yew::{function_component, html, use_state, Callback, Html, InputEvent, Properties, TargetCast};
+use yew::{function_component, html, html_nested, use_state, Callback, Html, Properties};
 
 #[derive(Properties, PartialEq)]
 pub struct CheckListProps {
@@ -13,32 +14,29 @@ pub struct CheckListProps {
 #[function_component]
 pub fn CheckList(props: &CheckListProps) -> Html {
     let search = use_state(String::new);
-    let oninput = {
+    let onchange = {
         let search = search.clone();
-        Callback::from(move |e: InputEvent| {
-            search.set(e.target_unchecked_into::<web_sys::HtmlInputElement>().value().to_lowercase())
-        })
+        Callback::from(move |value: String| search.set(value.to_lowercase()))
     };
     let rows = props
         .items
         .iter()
         .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.as_str()))
         .map(|(id, label)| {
-            let checked = props.selected.contains(id);
             let onchange = {
                 let (on_toggle, id) = (props.on_toggle.clone(), id.clone());
                 Callback::from(move |_| on_toggle.emit(id.clone()))
             };
-            html! {
-                <li key={id.clone()}>
-                    <label class="check-row"><input type="checkbox" {checked} {onchange}/>{" "}{label.clone()}</label>
-                </li>
+            html_nested! {
+                <ListItem>
+                    <Checkbox checked={props.selected.contains(id)} {onchange} label={label.clone()}/>
+                </ListItem>
             }
         });
     html! {
-        <div class="check-list">
-            <input type="search" placeholder="Suchen" {oninput} aria-label="Suchen"/>
-            <ul>{for rows}</ul>
-        </div>
+        <>
+            <SearchInput aria_label="Suchen" placeholder="Suchen" {onchange}/>
+            <List r#type={ListType::Plain}>{for rows}</List>
+        </>
     }
 }

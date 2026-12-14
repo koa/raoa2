@@ -1,4 +1,5 @@
 use crate::{
+    components::admin::{loading, notice, AdminPage, PersonRow},
     data::{
         server_api::graphql::model::{
             accept_request, admin_list_users, link_request_to_user, list_pending_requests, remove_request, AcceptRequest,
@@ -9,11 +10,13 @@ use crate::{
     pages::app::routing::{AdminRoute, AppRoute},
 };
 use std::{collections::HashMap, rc::Rc};
-use wasm_bindgen::JsCast;
-use web_sys::HtmlSelectElement;
+use patternfly_yew::prelude::{
+    Button, ButtonSize, ButtonVariant, Card, CardBody, Flex, FlexItem, FormGroup, FormSelect, FormSelectOption,
+    SpaceItems, Stack,
+};
 use yew::{
-    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Event, Html,
-    TargetCast,
+    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
+    Html,
 };
 use yew_nested_router::prelude::use_router;
 
@@ -85,15 +88,15 @@ pub fn Requests() -> Html {
         });
     }
     let Some(access) = access else {
-        return html! {<p>{"Warte auf die Anmeldung …"}</p>};
+        return loading("Warte auf die Anmeldung …");
     };
     let loaded = match &*state {
-        None => return html! {<p>{"Lade Anträge …"}</p>},
+        None => return loading("Lade Anträge …"),
         Some(Err(error)) => return error.render_error_message(),
         Some(Ok(loaded)) => loaded.clone(),
     };
     if loaded.requests.is_empty() {
-        return html! {<p class="admin-empty">{"Keine offenen Anträge."}</p>};
+        return html! {<AdminPage><p>{"Keine offenen Anträge."}</p></AdminPage>};
     }
 
     let cards = loaded.requests.iter().map(|request| {
@@ -144,14 +147,12 @@ pub fn Requests() -> Html {
         };
         let choose = {
             let (chosen, request_key) = (chosen.clone(), request_key.clone());
-            Callback::from(move |e: Event| {
-                let value = e.target_unchecked_into::<HtmlSelectElement>().value();
+            Callback::from(move |value: Option<String>| {
                 let mut map = (*chosen).clone();
-                if value.is_empty() {
-                    map.remove(&request_key);
-                } else {
-                    map.insert(request_key.clone(), value);
-                }
+                match value {
+                    Some(value) => map.insert(request_key.clone(), value),
+                    None => map.remove(&request_key),
+                };
                 chosen.set(map);
             })
         };
@@ -185,40 +186,41 @@ pub fn Requests() -> Html {
                     }
                 });
             });
-            html! {<button type="button" class="pf-v6-c-button pf-m-secondary pf-m-small" {onclick}>{"Diesem Benutzer zuordnen"}</button>}
+            html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} {onclick} label="Diesem Benutzer zuordnen"/></FlexItem>}
         });
         html! {
-            <div class="admin-card" key={request_key.clone()}>
-                <div class="admin-person">
-                    {picture.map(|src| html!{<img class="admin-avatar" {src} alt={name.clone()} referrerpolicy="no-referrer"/>})}
-                    <div>
-                        <strong>{name.clone()}</strong>
-                        <div>{email}</div>
-                    </div>
-                </div>
-                {request.reason.clone().filter(|r| !r.is_empty()).map(|reason| html!{<p>{reason}</p>})}
-                <div class="filter-group">
-                    <button type="button" class="pf-v6-c-button pf-m-primary pf-m-small" onclick={accept}>{"Annehmen"}</button>
-                    <button type="button" class="pf-v6-c-button pf-m-danger pf-m-small" onclick={refuse}>{"Ablehnen"}</button>
-                </div>
-                if !loaded.users.is_empty() {
-                    <label class="filter-group">{"Gehört zu einem bestehenden Benutzer "}
-                        <select onchange={choose}>
-                            <option value="" selected={selected.is_none()}>{"Benutzer wählen"}</option>
-                            {for loaded.users.iter().map(|(user_id, label)| html!{
-                                <option value={user_id.clone()} selected={selected.as_deref() == Some(user_id.as_str())}>{label.clone()}</option>
-                            })}
-                        </select>
-                    </label>
-                }
-                {link}
-            </div>
+            <Card key={request_key.clone()}>
+                <CardBody>
+                    <Stack gutter=true>
+                    <PersonRow name={name.clone()} {email} {picture}/>
+                    {request.reason.clone().filter(|r| !r.is_empty()).map(|reason| html!{<p>{reason}</p>})}
+                    <Flex space_items={[SpaceItems::Small]}>
+                        <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={accept} label="Annehmen"/></FlexItem>
+                        <FlexItem><Button variant={ButtonVariant::Danger} size={ButtonSize::Small} onclick={refuse} label="Ablehnen"/></FlexItem>
+                    </Flex>
+                    if !loaded.users.is_empty() {
+                        <FormGroup label="Gehört zu einem bestehenden Benutzer">
+                            <Flex space_items={[SpaceItems::Small]}>
+                                <FlexItem>
+                                    <FormSelect<String> value={selected.clone()} onchange={choose} placeholder="Benutzer wählen">
+                                        {for loaded.users.iter().map(|(user_id, label)| html_nested!{
+                                            <FormSelectOption<String> value={user_id.clone()} description={label.clone()}/>
+                                        })}
+                                    </FormSelect<String>>
+                                </FlexItem>
+                                {for link}
+                            </Flex>
+                        </FormGroup>
+                    }
+                    </Stack>
+                </CardBody>
+            </Card>
         }
     });
     html! {
-        <div class="admin-page">
-            {(*message).clone().map(|text| html!{<div class="admin-message" role="status">{text}</div>})}
+        <AdminPage>
+            {(*message).clone().map(notice)}
             {for cards}
-        </div>
+        </AdminPage>
     }
 }
