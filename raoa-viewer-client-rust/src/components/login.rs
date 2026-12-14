@@ -21,7 +21,7 @@ use yew::{
 
 /// The current value of a watch channel; the component renders again when it changes.
 #[hook]
-fn use_watch<T: Clone + PartialEq + 'static>(receiver: watch::Receiver<T>) -> T {
+pub fn use_watch<T: Clone + PartialEq + 'static>(receiver: watch::Receiver<T>) -> T {
     let state = use_state(|| receiver.borrow().clone());
     {
         let state = state.clone();

@@ -323,3 +323,52 @@ body {
     opacity: 0.8;
   }
 }
+
+/* Navigation: the sidebar from 1200 px (PatternFly's own width for it), below it tabs at the bottom. The hamburger
+   of the page is not needed: the pages of the navigation are the same in both. */
+.pf-v6-c-masthead__toggle {
+  display: none;
+}
+
+.bottom-tabs {
+  display: none;
+}
+
+@media (max-width: 1199px) {
+  .pf-v6-c-page__sidebar {
+    display: none;
+  }
+
+  .bottom-tabs {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4rem;
+    z-index: 200;
+    background: var(--pf-t--global--background--color--primary--default);
+    border-top: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+  }
+
+  .pf-v6-c-page {
+    height: calc(100% - 4rem);
+  }
+}
+
+.bottom-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  font-size: var(--pf-t--global--font--size--sm);
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+  color: var(--pf-t--global--text--color--regular);
+  text-decoration: none;
+
+  &.current {
+    color: var(--pf-t--global--text--color--brand--default);
+  }
+}

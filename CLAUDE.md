@@ -91,6 +91,10 @@
   (`pages/import/fs.rs`), not by switching on `--cfg=web_sys_unstable_apis`. The handles of the import are stored
   in IndexedDB as they are (`UploadedFile`, store `uploaded_files`); a change of the stores raises the version in
   `StorageAccess::new`.
+- Navigation (`components/main_nav.rs`): `Page` sidebar (PatternFly shows it from 1200 px) and, below that, the
+  `BottomTabs` (own css `.bottom-tabs`; the hamburger is hidden). Both show what the user may use (`NavInfo`: editor,
+  administrator, number of open requests). Top level pages: Alben, Übersicht, Verwalten; they have no parent in the
+  breadcrumbs. The mock harness needs `NOCSS=1`, otherwise its stand-in css breaks the page grid.
 - The presentation window (`/presentation`, `pages/presentation`) shows random photos of the IndexedDB store `diashow`
   and takes "Jetzt zeigen" of the single view over a `BroadcastChannel` (`raoa-presentation`); it works only between
   windows of the same browser and needs no server.

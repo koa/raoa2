@@ -153,7 +153,7 @@ impl AppRoute {
     pub fn parent(&self) -> Option<AppRoute> {
         match self {
             AppRoute::Home | AppRoute::Overview => None,
-            AppRoute::Albums { .. } => Some(AppRoute::Overview),
+            AppRoute::Albums { .. } => None,
             AppRoute::Album { id, view } => Some(match view {
                 AlbumRoute::Entry {
                     id: entry, filter, ..
@@ -169,7 +169,7 @@ impl AppRoute {
                 AlbumRoute::Grid { .. } => AppRoute::albums(),
             }),
             AppRoute::Admin { page } => match page {
-                AdminRoute::Overview => Some(AppRoute::Overview),
+                AdminRoute::Overview => None,
                 AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups => {
                     Some(AppRoute::Admin {
                         page: AdminRoute::Overview,
@@ -289,7 +289,7 @@ impl AppRoute {
                 }
                 AlbumRoute::Manage => html! {"Album verwalten"},
             },
-            AppRoute::Overview => html! {"Menü"},
+            AppRoute::Overview => html! {"Übersicht"},
             AppRoute::Admin { page } => match page {
                 AdminRoute::Overview => html! {"Verwaltung"},
                 AdminRoute::Requests => html! {"Anträge"},
@@ -509,7 +509,6 @@ mod test {
         assert_eq!(
             entry.trail(),
             vec![
-                AppRoute::Overview,
                 AppRoute::albums(),
                 // the crumb of the album leads back to the entry as well
                 entry.parent().unwrap(),
@@ -518,8 +517,8 @@ mod test {
         );
         assert_eq!(AppRoute::Overview.trail(), vec![AppRoute::Overview]);
         let group = AppRoute::Admin { page: AdminRoute::Group { id: "g".into() } };
-        assert_eq!(group.trail().len(), 4);
-        assert_eq!(group.trail()[0], AppRoute::Overview);
+        assert_eq!(group.trail().len(), 3);
+        assert_eq!(group.trail()[0], AppRoute::Admin { page: AdminRoute::Overview });
     }
     #[test]
     fn manage_goes_up_to_the_album() {
@@ -541,14 +540,14 @@ mod test {
         assert_eq!(entry.parent(), Some(grid.clone()));
         assert_eq!(parse(&render(&grid)), Some(grid));
         assert_eq!(AppRoute::album("abc", filter()).parent(), Some(AppRoute::albums()));
-        // the menu is the first element of every trail
-        assert_eq!(AppRoute::albums().parent(), Some(AppRoute::Overview));
+        // the three main pages (the navigation) are the first element of a trail
+        assert_eq!(AppRoute::albums().parent(), None);
         assert_eq!(AppRoute::Overview.parent(), None);
         let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };
         let users = user.parent().unwrap();
         assert_eq!(users, AppRoute::Admin { page: AdminRoute::Users });
         let admin = AppRoute::Admin { page: AdminRoute::Overview };
         assert_eq!(users.parent(), Some(admin.clone()));
-        assert_eq!(admin.parent(), Some(AppRoute::Overview));
+        assert_eq!(admin.parent(), None);
     }
 }

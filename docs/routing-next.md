@@ -100,8 +100,9 @@ Grenze ist noch offen. Umgesetzt: bis 50 Einträge stehen in der Adresse, bei me
 
 „Aufwärts“ steht in der Kopfzeile (am Handy als Pfeil, am Desktop als Brotkrumen). Es nimmt `AppRoute::parent()`:
 Einzelansicht zum Raster mit dem gleichen Filter, Raster zur Albumliste, Antrag zur Verwaltung.
-Das Menü (`/overview`) ist die Wurzel: jede Brotkrumenspur beginnt mit „Menü“ (Alben, Verwaltung, Import, Sync und Präsentation
-liegen direkt darunter), und der Pfeil „aufwärts“ der Albumliste führt dorthin. Einen eigenen Menü-Link gibt es nicht mehr.
+Die Navigation (Seitenleiste ab 1200 px, darunter Tabs am unteren Rand) führt zu den Hauptseiten Alben, Übersicht und
+Verwalten. Jede Brotkrumenspur beginnt mit einer dieser Seiten; der Pfeil „aufwärts“ der Albumliste und der
+Verwaltung entfällt, weil sie oben stehen.
 
 ### Das Problem im alten Client [Vermutung aus dem Code]
 

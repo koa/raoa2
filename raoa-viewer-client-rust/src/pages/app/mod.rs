@@ -1,16 +1,16 @@
 use std::rc::Rc;
 
 use log::warn;
-use patternfly_yew::prelude::{BackdropViewer, Page, Spinner, ToastViewer};
+use patternfly_yew::prelude::{BackdropViewer, Page, PageSidebar, Spinner, ToastViewer};
 use web_sys::{Event, HtmlElement};
 use yew::{
-    function_component, html, platform::spawn_local, use_state_eq, Callback, Context,
+    function_component, html, html_nested, platform::spawn_local, use_state_eq, Callback, Context,
     ContextProvider, Html, Properties, TargetCast,
 };
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
 
 use crate::{
-    components::login::{LoginControl, LoginOverlay},
+    components::{login::{LoginControl, LoginOverlay}, main_nav::{use_nav_info, BottomTabs, SideNav}},
     data::{server_api::fetch_settings, DataAccess, DataAccessError},
     error::FrontendError,
     login,
@@ -132,6 +132,7 @@ fn main_page(props: &MainProps) -> Html {
             }
         })
     };
+    let nav_info = use_nav_info();
     let login_button = props.login_button.clone();
     let tools = html! {
         <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header(login_button.clone())}/>
@@ -139,11 +140,12 @@ fn main_page(props: &MainProps) -> Html {
     html! {
         <BackdropViewer>
             <ToastViewer>
-                <Page {on_main_scroll} {tools}>
+                <Page {on_main_scroll} {tools} sidebar={html_nested!(<PageSidebar><SideNav info={nav_info.clone()}/></PageSidebar>)}>
                     <RouterSwitch<AppRoute>
                         render = {move |route:AppRoute| route.switch_main(*top, *height, *scroll_top)}
                     />
                 </Page>
+                <BottomTabs info={nav_info}/>
             </ToastViewer>
         </BackdropViewer>
     }

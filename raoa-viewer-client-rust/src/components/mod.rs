@@ -7,3 +7,4 @@ pub mod filter_panel;
 pub mod image;
 pub mod login;
 pub mod page_header;
+pub mod main_nav;
