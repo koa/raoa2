@@ -33,6 +33,8 @@ type Mutation{
     updateUser(userId: ID!, update: UserUpdate): User
     createGroup(name: String!): Group
     updateGroup(groupId: ID!, update: GroupUpdate): Group
+    "Deletes the group and removes it from the memberships of all users"
+    removeGroup(id: ID!): Boolean
     updateCredentials(update: CredentialUpgrade!): UpdateResult
     updateAlbum(albumId: ID!, update: AlbumUpdate!):Album
     updateAlbumEntry(albumId: ID!, albumEntryId: ID!, update: AlbumEntryUpdate): AlbumEntry

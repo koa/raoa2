@@ -139,6 +139,14 @@ public class GitUserManager implements UserManager {
     }
 
     @Override
+    public Mono<Boolean> removeGroup(final UUID id, final Updater.CommitContext context) {
+        final String groupFileName = createGroupFile(id);
+        return metaIdMono.flatMap(albumList::getAlbum).flatMap(GitAccess::createUpdater)
+                .flatMap(u -> u.removeFile(groupFileName).filter(t -> t).flatMap(t -> u.commit(context)))
+                .defaultIfEmpty(false);
+    }
+
+    @Override
     public void assignNewIdentity(final UUID existingId, final AuthenticationId baseRequest,
             final Updater.CommitContext context) {
         context(existingId,

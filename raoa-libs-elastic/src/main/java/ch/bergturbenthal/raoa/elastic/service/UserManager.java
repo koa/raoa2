@@ -21,6 +21,12 @@ public interface UserManager {
 
     Mono<Boolean> removeUser(UUID id, final Updater.CommitContext context);
 
+    /**
+     * Deletes the file of the group. The memberships of the users are not touched, see {@code removeGroup} of the
+     * viewer.
+     */
+    Mono<Boolean> removeGroup(UUID id, final Updater.CommitContext context);
+
     void assignNewIdentity(UUID existingId, AuthenticationId baseRequest, final Updater.CommitContext context);
 
     Flux<User> listUsers();

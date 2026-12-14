@@ -350,6 +350,29 @@ public class Mutation {
                         : Mono.just(false));
     }
 
+    /**
+     * Deletes a group. The memberships of the users go first, so that no user keeps a reference to a group that does
+     * not exist any more; the album visibility of the group is part of the group and goes with it.
+     */
+    @MutationMapping
+    public Mono<Boolean> removeGroup(@Argument("id") UUID groupId) {
+        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
+                .flatMap(queryContext -> userManager.listUsers()
+                        .filter(user -> user.getGroupMembership().stream()
+                                .anyMatch(membership -> groupId.equals(membership.getGroup())))
+                        .concatMap(user -> userManager.context(user.getId(),
+                                u -> u.toBuilder()
+                                        .groupMembership(u.getGroupMembership().stream()
+                                                .filter(membership -> !groupId.equals(membership.getGroup()))
+                                                .collect(Collectors.toSet()))
+                                        .build(),
+                                createCommitContext(queryContext, "remove group " + groupId + " from user")))
+                        .then(userManager.removeGroup(groupId,
+                                createCommitContext(queryContext, "remove group " + groupId)))
+                        .flatMap(removed -> dataViewService.updateUserData().thenReturn(removed)))
+                .defaultIfEmpty(false);
+    }
+
     @MutationMapping
     public Mono<RequestAccessResult> requestAccess(@Argument String comment) {
         return queryContextSupplier.createContext()
