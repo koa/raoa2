@@ -25,7 +25,7 @@ pub const HEIGHT_SCALE: f64 = 100_000.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    Header(NaiveDate),
+    Header(NaiveDate, usize),
     /// The entries `start..end`; `height` in `1 / HEIGHT_SCALE` of the width.
     Row {
         start: usize,
@@ -38,12 +38,12 @@ impl Item {
     /// Height in units of the width.
     fn fraction(&self) -> f64 {
         match self {
-            Item::Header(_) => 0.0,
+            Item::Header(..) => 0.0,
             Item::Row { height, .. } => *height as f64 / HEIGHT_SCALE,
         }
     }
     fn headers(&self) -> u32 {
-        matches!(self, Item::Header(_)) as u32
+        matches!(self, Item::Header(..)) as u32
     }
 }
 
@@ -84,7 +84,7 @@ impl Layout {
                 .position(|e| day(e) != group_day)
                 .map_or(entries.len(), |p| group_start + p);
             if let Some(date) = group_day {
-                items.push(Item::Header(date));
+                items.push(Item::Header(date, group_end - group_start));
             }
             let mut row_start = group_start;
             let mut sum = 0.0;
@@ -226,7 +226,7 @@ mod test {
             })
             .collect();
         assert_eq!(rows, vec![(0, 4), (4, 5)]);
-        assert!(matches!(layout.items()[0], Item::Header(_)));
+        assert!(matches!(layout.items()[0], Item::Header(..)));
     }
     #[test]
     fn item_at_finds_the_row_of_a_position() {

@@ -664,9 +664,9 @@ impl Component for SingleAlbum {
         let before = spacer("before", self.layout.extent(0..range.start));
         let after = spacer("after", self.layout.extent(range.end..end));
         let items = self.layout.items()[range].iter().map(|item| match item {
-            Item::Header(date) => html! {
+            Item::Header(date, count) => html! {
                 <li key={format!("day-{date}")} class="day-header">
-                    {crate::utils::locale::day_long(*date)}
+                    {format!("{} · {} {}", crate::utils::locale::day_long(*date), count, if *count == 1 { "Medium" } else { "Medien" })}
                 </li>
             },
             Item::Row { start, end, height } => {
