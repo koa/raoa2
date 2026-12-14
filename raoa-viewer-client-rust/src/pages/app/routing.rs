@@ -149,11 +149,11 @@ impl AppRoute {
             },
         }
     }
-    /// One level up in the route tree (not the browser history); `None` on the top level.
+    /// One level up in the route tree (not the browser history); `None` on the top level, which is the menu.
     pub fn parent(&self) -> Option<AppRoute> {
         match self {
             AppRoute::Home | AppRoute::Overview => None,
-            AppRoute::Albums { .. } => None,
+            AppRoute::Albums { .. } => Some(AppRoute::Overview),
             AppRoute::Album { id, view } => Some(match view {
                 AlbumRoute::Entry {
                     id: entry, filter, ..
@@ -169,7 +169,7 @@ impl AppRoute {
                 AlbumRoute::Grid { .. } => AppRoute::albums(),
             }),
             AppRoute::Admin { page } => match page {
-                AdminRoute::Overview => None,
+                AdminRoute::Overview => Some(AppRoute::Overview),
                 AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups => {
                     Some(AppRoute::Admin {
                         page: AdminRoute::Overview,
@@ -182,9 +182,8 @@ impl AppRoute {
                     page: AdminRoute::Groups,
                 }),
             },
-            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation | AppRoute::Auth { .. } => {
-                None
-            }
+            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation => Some(AppRoute::Overview),
+            AppRoute::Auth { .. } => None,
         }
     }
 }
@@ -290,12 +289,14 @@ impl AppRoute {
                 }
                 AlbumRoute::Manage => html! {"Album verwalten"},
             },
-            AppRoute::Overview => html! {"Übersicht"},
+            AppRoute::Overview => html! {"Menü"},
             AppRoute::Admin { page } => match page {
                 AdminRoute::Overview => html! {"Verwaltung"},
                 AdminRoute::Requests => html! {"Anträge"},
-                AdminRoute::Users | AdminRoute::User { .. } => html! {"Benutzer"},
-                AdminRoute::Groups | AdminRoute::Group { .. } => html! {"Gruppen"},
+                AdminRoute::Users => html! {"Benutzer"},
+                AdminRoute::User { .. } => html! {"Benutzer bearbeiten"},
+                AdminRoute::Groups => html! {"Gruppen"},
+                AdminRoute::Group { .. } => html! {"Gruppe bearbeiten"},
             },
             AppRoute::Import => html! {"Import"},
             AppRoute::Sync => html! {"Sync"},
@@ -508,6 +509,7 @@ mod test {
         assert_eq!(
             entry.trail(),
             vec![
+                AppRoute::Overview,
                 AppRoute::albums(),
                 // the crumb of the album leads back to the entry as well
                 entry.parent().unwrap(),
@@ -516,7 +518,8 @@ mod test {
         );
         assert_eq!(AppRoute::Overview.trail(), vec![AppRoute::Overview]);
         let group = AppRoute::Admin { page: AdminRoute::Group { id: "g".into() } };
-        assert_eq!(group.trail().len(), 3);
+        assert_eq!(group.trail().len(), 4);
+        assert_eq!(group.trail()[0], AppRoute::Overview);
     }
     #[test]
     fn manage_goes_up_to_the_album() {
@@ -538,10 +541,14 @@ mod test {
         assert_eq!(entry.parent(), Some(grid.clone()));
         assert_eq!(parse(&render(&grid)), Some(grid));
         assert_eq!(AppRoute::album("abc", filter()).parent(), Some(AppRoute::albums()));
-        assert_eq!(AppRoute::albums().parent(), None);
+        // the menu is the first element of every trail
+        assert_eq!(AppRoute::albums().parent(), Some(AppRoute::Overview));
+        assert_eq!(AppRoute::Overview.parent(), None);
         let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };
         let users = user.parent().unwrap();
         assert_eq!(users, AppRoute::Admin { page: AdminRoute::Users });
-        assert_eq!(users.parent(), Some(AppRoute::Admin { page: AdminRoute::Overview }));
+        let admin = AppRoute::Admin { page: AdminRoute::Overview };
+        assert_eq!(users.parent(), Some(admin.clone()));
+        assert_eq!(admin.parent(), Some(AppRoute::Overview));
     }
 }

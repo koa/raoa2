@@ -42,9 +42,6 @@ pub fn PageHeader(props: &PageHeaderProps) -> Html {
                     </div>
                 </ToolbarItem>
                 <ToolbarItem modifiers={[ToolbarElementModifier::End]}>
-                    <Link<AppRoute> to={AppRoute::Overview}>{"Menü"}</Link<AppRoute>>
-                </ToolbarItem>
-                <ToolbarItem>
                     <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln"><span class="ui-switch-long">{"Klassische Oberfläche"}</span><span class="ui-switch-short">{"Klassisch"}</span></a>
                 </ToolbarItem>
                 <ToolbarItem>
