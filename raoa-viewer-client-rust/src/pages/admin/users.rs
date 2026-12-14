@@ -2,9 +2,9 @@ use crate::{
     components::{
         admin::{loading, notice, AdminPage, PersonRow},
         check_list::CheckList,
-        membership_list::MembershipList,
+        membership_list::{memberships, membership_updates, MembershipList},
     },
-    membership::{normalize, Period},
+    membership::Period,
     data::{
         server_api::graphql::model::{
             admin_list_albums, admin_list_users, admin_load_user, admin_remove_user, admin_update_credentials,
@@ -139,49 +139,6 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
     })
 }
 
-/// The ranges of the memberships per group, separate ranges of one group together.
-fn memberships(found: impl Iterator<Item = (String, Period)>) -> BTreeMap<String, Vec<Period>> {
-    let mut result: BTreeMap<String, Vec<Period>> = BTreeMap::new();
-    for (group, period) in found {
-        result.entry(group).or_default().push(period);
-    }
-    result.values_mut().for_each(|periods| *periods = normalize(periods));
-    result
-}
-
-/// The changes of the memberships as updates of the server. A group with changed ranges is removed completely
-/// and added again with the new ranges.
-fn membership_updates(
-    user_id: &str,
-    before: &BTreeMap<String, Vec<Period>>,
-    after: &BTreeMap<String, Vec<Period>>,
-) -> Vec<admin_update_credentials::SingleGroupMembershipUpdate> {
-    let mut updates = Vec::new();
-    let groups: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-    for group in groups {
-        let old = before.get(group).map(|p| normalize(p)).unwrap_or_default();
-        let new = after.get(group).map(|p| normalize(p)).unwrap_or_default();
-        if old == new {
-            continue;
-        }
-        let update = |from, until, is_member| admin_update_credentials::SingleGroupMembershipUpdate {
-            user_id: user_id.to_string(),
-            group_id: group.clone(),
-            from,
-            until,
-            is_member,
-        };
-        if !old.is_empty() {
-            updates.push(update(None, None, false));
-        }
-        for period in new {
-            let (from, until) = period.to_instants();
-            updates.push(update(from.map(Into::into), until.map(Into::into), true));
-        }
-    }
-    updates
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     Details,
@@ -247,7 +204,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
         })
     };
 
-    let changed = membership_updates(&edit.id, &before.groups, &edit.groups).len() > 0
+    let changed = membership_updates(&before.groups, &edit.groups, |group| (edit.id.clone(), group.to_string())).len() > 0
         || edit.albums != before.albums
         || edit.can_manage_users != before.can_manage_users
         || edit.is_editor != before.is_editor;
@@ -267,7 +224,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                             is_member: edit.albums.contains(album),
                         })
                         .collect();
-                    let memberships = membership_updates(&user_id, &before.groups, &edit.groups);
+                    let memberships = membership_updates(&before.groups, &edit.groups, |group| (user_id.clone(), group.to_string()));
                     if !user_updates.is_empty() || !memberships.is_empty() {
                         access
                             .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {

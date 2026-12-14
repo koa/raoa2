@@ -6,6 +6,8 @@ query AdminLoadGroup($id: ID!) {
             user {
                 id
             }
+            from
+            until
         }
         canAccess {
             id

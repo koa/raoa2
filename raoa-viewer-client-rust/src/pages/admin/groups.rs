@@ -1,7 +1,9 @@
 use crate::{
+    membership::Period,
     components::{
         admin::{loading, notice, AdminPage},
         check_list::CheckList,
+        membership_list::{memberships, membership_updates, MembershipList},
     },
     data::{
         server_api::graphql::model::{
@@ -13,7 +15,7 @@ use crate::{
     },
     pages::app::routing::{AdminRoute, AppRoute},
 };
-use std::{collections::HashSet, rc::Rc};
+use std::{collections::{BTreeMap, HashSet}, rc::Rc};
 use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonType, ButtonVariant, Card, CardBody, Flex, FlexItem, Form, FormGroup, List, ListItem,
     ListType, SearchInput, SpaceItems, Tab, Tabs, TextInput,
@@ -91,7 +93,7 @@ pub fn GroupList() -> Html {
             <ListItem key={group.id.clone()}>
                 <Link<AppRoute> {to}>
                     <strong>{group.name.clone()}</strong><br/>
-                    {format!("{} Mitglieder, {} Alben", group.members.len(), group.can_access.len())}
+                    {format!("{} Mitglieder, {} Alben", group.members.iter().map(|m| &m.user.id).collect::<HashSet<_>>().len(), group.can_access.len())}
                     {fnch.map(|id| format!(", FNCH ID {id}"))}
                 </Link<AppRoute>>
             </ListItem>
@@ -123,7 +125,8 @@ struct GroupData {
     id: String,
     name: String,
     fnch: String,
-    users: HashSet<String>,
+    /// the time ranges per user, the users that are member
+    users: BTreeMap<String, Vec<Period>>,
     albums: HashSet<String>,
     all_users: Rc<Vec<(String, String)>>,
     all_albums: Rc<Vec<(String, String)>>,
@@ -161,7 +164,9 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
             .find(|l| l.label_name == FNCH_COMPETITOR_ID)
             .map(|l| l.label_value.clone())
             .unwrap_or_default(),
-        users: group.members.iter().map(|m| m.user.id.clone()).collect(),
+        users: memberships(group.members.iter().map(|m| {
+            (m.user.id.clone(), Period::from_instants(m.from.as_ref().map(|t| *t.as_ref()), m.until.as_ref().map(|t| *t.as_ref())))
+        })),
         albums: group.can_access.iter().map(|a| a.id.clone()).collect(),
         id: group.id,
         name: group.name,
@@ -232,7 +237,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     };
     let changed = edit.name != before.name
         || edit.fnch != before.fnch
-        || edit.users != before.users
+        || membership_updates(&before.users, &edit.users, |user| (user.to_string(), edit.id.clone())).len() > 0
         || edit.albums != before.albums;
     let save = {
         let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());
@@ -240,17 +245,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
             let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());
             spawn_local(async move {
                 let result: Result<(), DataAccessError> = async {
-                    let memberships: Vec<_> = edit
-                        .users
-                        .symmetric_difference(&before.users)
-                        .map(|user| admin_update_credentials::SingleGroupMembershipUpdate {
-                            user_id: user.clone(),
-                            group_id: edit.id.clone(),
-                            from: None,
-                            until: None,
-                            is_member: edit.users.contains(user),
-                        })
-                        .collect();
+                    let memberships = membership_updates(&before.users, &edit.users, |user| (user.to_string(), edit.id.clone()));
                     let visibility: Vec<_> = edit
                         .albums
                         .symmetric_difference(&before.albums)
@@ -327,7 +322,21 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                 </CardBody>
             </Card>
         },
-        Section::Users => html! {<CheckList items={edit.all_users.clone()} selected={Rc::new(edit.users.clone())} on_toggle={toggle(|d| &mut d.users)}/>},
+        Section::Users => {
+            let on_change = {
+                let draft = draft.clone();
+                Callback::from(move |(user, periods): (String, Option<Vec<Period>>)| {
+                    if let Some(mut data) = (*draft).clone() {
+                        match periods {
+                            Some(periods) => data.users.insert(user, periods),
+                            None => data.users.remove(&user),
+                        };
+                        draft.set(Some(data));
+                    }
+                })
+            };
+            html! {<MembershipList items={edit.all_users.clone()} memberships={Rc::new(edit.users.clone())} {on_change}/>}
+        }
         Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
     };
     let onselect = {

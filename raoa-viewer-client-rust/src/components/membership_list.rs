@@ -1,4 +1,7 @@
-use crate::membership::{overlap, Period};
+use crate::{
+    data::server_api::graphql::model::admin_update_credentials,
+    membership::{normalize, overlap, Period},
+};
 use chrono::{Local, NaiveDate};
 use patternfly_yew::prelude::{
     Button, ButtonVariant, Checkbox, Flex, FlexItem, HelperText, HelperTextItem, List, ListItem, ListType,
@@ -15,6 +18,50 @@ pub struct MembershipListProps {
     pub memberships: Rc<BTreeMap<String, Vec<Period>>>,
     /// the new ranges of a group, `None` when the user leaves it
     pub on_change: Callback<(String, Option<Vec<Period>>)>,
+}
+
+/// The ranges of the memberships per key (group or user), separate ranges of one key together.
+pub fn memberships(found: impl Iterator<Item = (String, Period)>) -> BTreeMap<String, Vec<Period>> {
+    let mut result: BTreeMap<String, Vec<Period>> = BTreeMap::new();
+    for (key, period) in found {
+        result.entry(key).or_default().push(period);
+    }
+    result.values_mut().for_each(|periods| *periods = normalize(periods));
+    result
+}
+
+/// The changes of the memberships as updates of the server. `ids` gives user id and group id for a key of the maps.
+/// A key with changed ranges is removed completely and added again with the new ranges.
+pub fn membership_updates(
+    before: &BTreeMap<String, Vec<Period>>,
+    after: &BTreeMap<String, Vec<Period>>,
+    ids: impl Fn(&str) -> (String, String),
+) -> Vec<admin_update_credentials::SingleGroupMembershipUpdate> {
+    let mut updates = Vec::new();
+    let keys: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    for key in keys {
+        let old = before.get(key).map(|p| normalize(p)).unwrap_or_default();
+        let new = after.get(key).map(|p| normalize(p)).unwrap_or_default();
+        if old == new {
+            continue;
+        }
+        let (user_id, group_id) = ids(key);
+        let update = |from, until, is_member| admin_update_credentials::SingleGroupMembershipUpdate {
+            user_id: user_id.clone(),
+            group_id: group_id.clone(),
+            from,
+            until,
+            is_member,
+        };
+        if !old.is_empty() {
+            updates.push(update(None, None, false));
+        }
+        for period in new {
+            let (from, until) = period.to_instants();
+            updates.push(update(from.map(Into::into), until.map(Into::into), true));
+        }
+    }
+    updates
 }
 
 fn parse_day(value: &str) -> Option<NaiveDate> {

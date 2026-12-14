@@ -112,8 +112,8 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   Die Mitgliedschaft in einer Gruppe kann zeitlich begrenzt sein: mehrere getrennte Zeiträume je Gruppe, auf den Tag
   genau (erster und letzter Tag einschliesslich, Ortszeit des Browsers; der Server speichert `[from, until)`).
   Umgesetzt im neuen Client (`membership.rs`, `components/membership_list.rs`); der alte Client sendet nur „immer“.
-  Der Server prüft die Zeiträume bei jedem Zugriff (`DefaultAuthorizationManager`). Auf der Gruppenseite lassen sich
-  Mitglieder nur ganz hinzufügen oder entfernen (Zeiträume dort noch nicht).
+  Der Server prüft die Zeiträume bei jedem Zugriff (`DefaultAuthorizationManager`). Die Zeiträume lassen sich auf der
+  Nutzerseite (Gruppen) und auf der Gruppenseite (Nutzer) bearbeiten, beide mit `MembershipList`.
 - Gruppen: Suche, anlegen, Name ändern, FNCH-Teilnehmer-ID, Mitglieder und Alben zuordnen, Mitglieder- und
   Albumzahl in der Liste.
 - Album verwalten: Auto-Add-Zeit, FNCH-Veranstaltungs-ID, Nutzer und Gruppen mit Zugriff. Im neuen Client
