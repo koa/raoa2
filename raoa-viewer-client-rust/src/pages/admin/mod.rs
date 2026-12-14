@@ -5,4 +5,5 @@ pub mod groups;
 pub mod overview;
 pub mod requests;
 pub mod users;
+pub mod fnch;
 pub mod manage;

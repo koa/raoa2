@@ -9,7 +9,7 @@ use crate::{
     },
     pages::app::routing::{AdminRoute, AppRoute},
 };
-use patternfly_yew::prelude::{Alert, AlertType, Card, CardBody, CardTitle, List, ListItem, ListType};
+use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonVariant, Card, CardBody, CardTitle, List, ListItem, ListType};
 use std::rc::Rc;
 use yew::{function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Html};
 use yew_nested_router::components::Link;
@@ -37,6 +37,8 @@ async fn load(access: &DataAccess) -> Result<Counts, DataAccessError> {
 pub fn Manage() -> Html {
     let access = use_context::<Rc<DataAccess>>();
     let state = use_state(|| None::<Result<Counts, DataAccessError>>);
+    let update = use_state(|| None::<(bool, String)>);
+    let access_for_update = access.clone();
     {
         let state = state.clone();
         use_effect_with(access.is_some(), move |_| {
@@ -57,6 +59,26 @@ pub fn Manage() -> Html {
         };
         html_nested! {<ListItem><Link<AppRoute> {to}>{text}</Link<AppRoute>></ListItem>}
     };
+    let update_groups = {
+        let update = update.clone();
+        let access = access_for_update.clone();
+        yew::Callback::from(move |_| {
+            let (update, access) = (update.clone(), access.clone());
+            let Some(access) = access else {
+                return;
+            };
+            update.set(Some((true, "Daten von info.swiss-equestrian.ch laden …".to_string())));
+            spawn_local(async move {
+                update.set(Some(match crate::pages::admin::fnch::update_groups(&access).await {
+                    Ok(text) => (true, text),
+                    Err(text) => (false, text),
+                }));
+            });
+        })
+    };
+    let update_result = (*update).clone().map(|(ok, text)| {
+        html! {<Alert inline=true r#type={if ok { AlertType::Info } else { AlertType::Danger }} title={text}/>}
+    });
     let requests = (counts.requests > 0).then(|| {
         html! {
             <Alert r#type={AlertType::Warning} title={format!("{} offene Anträge", counts.requests)}>
@@ -77,6 +99,11 @@ pub fn Manage() -> Html {
                             link(AppRoute::Admin { page: AdminRoute::Groups }, "Gruppen", Some(counts.groups)),
                         ]}
                     </List>
+                    <p>
+                        <Button variant={ButtonVariant::Secondary} onclick={update_groups}
+                            label="Gruppen von Swiss Equestrian aktualisieren"/>
+                    </p>
+                    {update_result}
                 </CardBody>
             </Card>
             <Card>

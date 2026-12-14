@@ -1,0 +1,17 @@
+query FnchData{
+    listGroups{
+        id
+        labels{
+            labelName
+            labelValue
+        }
+    }
+    listAlbums{
+        id
+        name
+        labels{
+            labelName
+            labelValue
+        }
+    }
+}
