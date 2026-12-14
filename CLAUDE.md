@@ -84,6 +84,10 @@
   `pf-v6-theme-dark` on `<html>`, set from `prefers-color-scheme` by a script in `index-yew.html`) depends on it.
 - Dates and times go through `utils::locale` (language of the browser), not a fixed locale or `chrono` formats.
   The texts of the interface are German only (no translation layer yet).
+- Browser apis that web-sys has only as unstable api (file system access of the import) are called through `js_sys`
+  (`pages/import/fs.rs`), not by switching on `--cfg=web_sys_unstable_apis`. The handles of the import are stored
+  in IndexedDB as they are (`UploadedFile`, store `uploaded_files`); a change of the stores raises the version in
+  `StorageAccess::new`.
 
 ## Environment
 

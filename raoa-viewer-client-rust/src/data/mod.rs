@@ -214,6 +214,10 @@ impl DataAccess {
         });
         ReceiverStream::new(rx)
     }
+    /// The token to send to the rest api of the viewer (the import), `None` without a valid session.
+    pub async fn bearer_token(&self) -> Option<Box<str>> {
+        self.valid_token_str().await
+    }
     async fn valid_token_str(&self) -> Option<Box<str>> {
         self.valid_user_session()
             .await

@@ -3,6 +3,10 @@ use chrono::Utc;
 use crate::serde::date_time_formatter;
 
 include!(concat!(env!("OUT_DIR"), "/graphql.rs"));
+
+/// The scalar `Long` of the schema.
+pub type Long = i64;
+
 #[derive(Debug, PartialEq, Clone, serde::Deserialize, serde::Serialize, Ord, PartialOrd, Eq)]
 #[serde(transparent)]
 pub struct DateTime {

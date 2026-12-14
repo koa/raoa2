@@ -14,6 +14,7 @@ const ALBUM_ENTRIES: &str = "album_entries";
 const ALBUM_ENTRIES_IDX_ALBUM: &str = "album";
 const PENDING_KEYWORDS: &str = "pending_keywords";
 const PENDING_KEYWORDS_IDX_ALBUM: &str = "album";
+const UPLOADED_FILES: &str = "uploaded_files";
 
 #[derive(Debug)]
 pub struct StorageAccess {
@@ -42,7 +43,7 @@ impl From<rexie::Error> for StorageError {
 impl StorageAccess {
     pub async fn new() -> Result<StorageAccess, StorageError> {
         let db = Rexie::builder(INDEX_DB_NAME)
-            .version(2)
+            .version(3)
             .add_object_store(ObjectStore::new(ALBUM_LIST).key_path("id"))
             .add_object_store(
                 ObjectStore::new(ALBUM_ENTRIES)
@@ -54,9 +55,45 @@ impl StorageAccess {
                     .key_path("key")
                     .add_index(Index::new(PENDING_KEYWORDS_IDX_ALBUM, "album_id")),
             )
+            .add_object_store(ObjectStore::new(UPLOADED_FILES).key_path("file_id"))
             .build()
             .await?;
         Ok(StorageAccess { db })
+    }
+    /// All files that were uploaded for an import and are not yet deleted from their source directory.
+    pub async fn list_uploaded_files(&self) -> Result<Vec<UploadedFile>, StorageError> {
+        let tx = self
+            .db
+            .transaction(&[UPLOADED_FILES], TransactionMode::ReadOnly)?;
+        let values = tx.store(UPLOADED_FILES)?.get_all(None, None).await?;
+        Ok(values.iter().filter_map(UploadedFile::from_js).collect())
+    }
+    pub async fn store_uploaded_files(&self, files: &[UploadedFile]) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
+        let store = tx.store(UPLOADED_FILES)?;
+        for file in files {
+            store.put(&file.to_js(), None).await?;
+        }
+        Ok(())
+    }
+    pub async fn remove_uploaded_files(&self, ids: &[String]) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
+        let store = tx.store(UPLOADED_FILES)?;
+        for id in ids {
+            store.delete(JsValue::from_str(id)).await?;
+        }
+        Ok(())
+    }
+    pub async fn remove_all_uploaded_files(&self) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
+        tx.store(UPLOADED_FILES)?.clear().await?;
+        Ok(())
     }
     pub async fn list_albums(&self) -> Result<Box<[AlbumDetails]>, StorageError> {
         let tx = self
@@ -445,5 +482,55 @@ mod test {
         let copied_entry: [AlbumEntry; 1] = serde_json::from_str(&entry_as_string).unwrap();
         //println!("Restored: {copied_entry:?}");
         assert_eq!(original_entry, copied_entry);
+    }
+}
+
+/// A file of an import that is on the server: where it came from on this device and how far its commit is.
+/// The handles of the file system access api are stored as they are (structured clone), so this is not serde.
+#[derive(Debug, Clone)]
+pub struct UploadedFile {
+    pub file_id: String,
+    pub filename: String,
+    pub size: f64,
+    pub committed: bool,
+    /// the id of the commit job on the server, as long as it runs
+    pub commit_enqueued: Option<String>,
+    pub suggested_album: String,
+    pub source_file: JsValue,
+    pub source_directory: JsValue,
+}
+
+impl UploadedFile {
+    fn to_js(&self) -> JsValue {
+        let object = js_sys::Object::new();
+        let set = |key: &str, value: JsValue| {
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        };
+        set("file_id", JsValue::from_str(&self.file_id));
+        set("filename", JsValue::from_str(&self.filename));
+        set("size", JsValue::from_f64(self.size));
+        set("committed", JsValue::from_bool(self.committed));
+        set(
+            "commit_enqueued",
+            self.commit_enqueued.as_deref().map(JsValue::from_str).unwrap_or(JsValue::NULL),
+        );
+        set("suggested_album", JsValue::from_str(&self.suggested_album));
+        set("source_file", self.source_file.clone());
+        set("source_directory", self.source_directory.clone());
+        object.into()
+    }
+
+    fn from_js(value: &JsValue) -> Option<Self> {
+        let get = |key: &str| js_sys::Reflect::get(value, &JsValue::from_str(key)).ok();
+        Some(UploadedFile {
+            file_id: get("file_id")?.as_string()?,
+            filename: get("filename")?.as_string()?,
+            size: get("size")?.as_f64()?,
+            committed: get("committed")?.as_bool().unwrap_or(false),
+            commit_enqueued: get("commit_enqueued").and_then(|v| v.as_string()),
+            suggested_album: get("suggested_album")?.as_string()?,
+            source_file: get("source_file")?,
+            source_directory: get("source_directory")?,
+        })
     }
 }

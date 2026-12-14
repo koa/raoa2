@@ -2,6 +2,7 @@ query OverviewCurrentUser {
     currentUser {
         id
         canManageUsers
+        canEdit
         info {
             name
             email

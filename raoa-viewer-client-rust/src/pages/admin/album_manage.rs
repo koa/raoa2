@@ -27,7 +27,7 @@ use yew::{
 /// Name of the label with the id of the competition of Swiss Equestrian.
 const FNCH_COMPETITION_ID: &str = "fnch-competition-id";
 /// The format of an `<input type="datetime-local">`.
-const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
+pub(crate) const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
 
 #[derive(Clone, PartialEq)]
 struct AlbumData {
@@ -43,7 +43,7 @@ struct AlbumData {
 }
 
 /// The auto-add time in local time rounded to the quarter hour, as the input wants it.
-fn to_input(time: DateTime<Utc>) -> String {
+pub(crate) fn to_input(time: DateTime<Utc>) -> String {
     let local = time.with_timezone(&Local).naive_local();
     let seconds = local.and_utc().timestamp();
     let rounded = (seconds + 450).div_euclid(900) * 900;
@@ -52,7 +52,7 @@ fn to_input(time: DateTime<Utc>) -> String {
         .unwrap_or_default()
 }
 
-fn from_input(text: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn from_input(text: &str) -> Option<DateTime<Utc>> {
     let naive = NaiveDateTime::parse_from_str(text, INPUT_FORMAT).ok()?;
     Some(Local.from_local_datetime(&naive).earliest()?.with_timezone(&Utc))
 }

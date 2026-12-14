@@ -100,6 +100,12 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   committeten lokalen Einträge.
 - Album erstellen: übergeordneter Ordner, Name, Datum, optional Auto-Add-Zeit (`createAlbum`, `updateAlbum`).
 - Die Commit-Grösse entspricht dem, was beim Upload zusammenkommt (Anzahl Dateien je Commit nicht begrenzt).
+- Neuer Client (`pages/import/`): dasselbe mit Unterschieden: der Upload geht über `XMLHttpRequest` (Fortschritt), die
+  Fortschrittsanzeige zählt nur die neu zu sendenden Dateien, eine Datei mit abweichender Grösse in der Antwort gilt als
+  fehlgeschlagen, ein fehlgeschlagener Commit (`FAILED`) wird gemeldet und lässt die Dateien erneut committen, und „Löschen“
+  fragt vorher nach und bittet den Browser um Schreibrechte auf das Verzeichnis. Die Upload-Liste liegt im Object Store
+  `uploaded_files` der Datenbank `photos` (Version 3). Die Handles der File System Access API werden über `js_sys`
+  aufgerufen (web-sys kennt sie nur als instabile API).
 
 ### 2.8 Administration
 - Nutzer: Suche, Details (Administrator, Editor), Zuordnung zu Gruppen und direkt zu Alben, löschen.
@@ -211,7 +217,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Präsentationsfenster (2.5) | fehlt |
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
 | Offline-Download, Speicheranzeige, Daten löschen (2.6) | fehlt |
-| Import, Album erstellen (2.7) | fehlt |
+| Import, Album erstellen (2.7) | vorhanden (neuer Client) |
 | Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
 | Sync-Skript, FNCH-Update (2.8) | fehlt |
 | FNCH-Seiten (2.9) | fehlt |

@@ -46,13 +46,14 @@ pub fn Overview() -> Html {
             None => html! {<p>{"Du bist nicht angemeldet oder hast noch keinen Zugang."}</p>},
         },
     };
+    let can_import = user.is_some_and(|u| u.can_edit.unwrap_or(false) || u.can_manage_users.unwrap_or(false));
     let admin = user.is_some_and(|u| u.can_manage_users.unwrap_or(false));
     html! {
         <AdminPage>
             <Card><CardBody>{account}</CardBody></Card>
             <Card>
                 <CardTitle>{"Seiten"}</CardTitle>
-                <CardBody><List r#type={ListType::Bordered}>{link(AppRoute::albums(), "Alben")}</List></CardBody>
+                <CardBody><List r#type={ListType::Bordered}>{for [Some(link(AppRoute::albums(), "Alben")), can_import.then(|| link(AppRoute::Import, "Import"))].into_iter().flatten()}</List></CardBody>
             </Card>
             if admin {
                 <Card>

@@ -1,0 +1,5 @@
+mutation ImportCreateAlbum($path: [String!]!, $autoadd: [DateTime!]) {
+    createAlbum(path: $path, autoadd: $autoadd) {
+        id
+    }
+}

@@ -1,0 +1,8 @@
+mutation ImportCommit($data: CommitData!) {
+    enqueueCommit(data: $data) {
+        commitJobId
+        files {
+            fileId
+        }
+    }
+}
