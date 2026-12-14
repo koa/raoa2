@@ -8,8 +8,8 @@ use crate::{
     data::{
         server_api::graphql::model::{
             admin_create_group, admin_list_albums, admin_list_groups, admin_list_users, admin_load_group,
-            admin_update_credentials, admin_update_group, AdminCreateGroup, AdminListAlbums, AdminListGroups,
-            AdminListUsers, AdminLoadGroup, AdminUpdateCredentials, AdminUpdateGroup,
+            admin_remove_group, admin_update_credentials, admin_update_group, AdminCreateGroup, AdminListAlbums, AdminListGroups,
+            AdminListUsers, AdminLoadGroup, AdminRemoveGroup, AdminUpdateCredentials, AdminUpdateGroup,
         },
         DataAccess, DataAccessError,
     },
@@ -24,7 +24,7 @@ use yew::{
     function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
     Html, Properties, SubmitEvent,
 };
-use yew_nested_router::components::Link;
+use yew_nested_router::{components::Link, prelude::use_router};
 
 /// The label that carries the id of a group at the Swiss Equestrian federation (FNCH).
 pub const FNCH_COMPETITOR_ID: &str = "fnch-competitor-id";
@@ -191,6 +191,7 @@ pub struct GroupEditProps {
 #[function_component]
 pub fn GroupEdit(props: &GroupEditProps) -> Html {
     let access = use_context::<Rc<DataAccess>>();
+    let router = use_router::<AppRoute>();
     let reload = use_state(|| 0u32);
     let original = use_state(|| None::<Result<GroupData, DataAccessError>>);
     let draft = use_state(|| None::<GroupData>);
@@ -307,6 +308,34 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
         let (draft, before) = (draft.clone(), before.clone());
         Callback::from(move |_| draft.set(Some(before.clone())))
     };
+    let delete = {
+        let (access, message, router, id, name) =
+            (access.clone(), message.clone(), router.clone(), edit.id.clone(), edit.name.clone());
+        let onclick = Callback::from(move |_| {
+            let confirmed = web_sys::window()
+                .and_then(|w| {
+                    w.confirm_with_message(&format!("Die Gruppe „{name}“ wirklich löschen? Sie wird auch bei allen Nutzern entfernt."))
+                        .ok()
+                })
+                .unwrap_or(false);
+            if !confirmed {
+                return;
+            }
+            let (access, message, router, id) = (access.clone(), message.clone(), router.clone(), id.clone());
+            spawn_local(async move {
+                match access.graphql::<AdminRemoveGroup>(admin_remove_group::Variables { id }).await {
+                    Ok(data) if data.remove_group == Some(true) => {
+                        if let Some(router) = router {
+                            router.push(AppRoute::Admin { page: AdminRoute::Groups });
+                        }
+                    }
+                    Ok(_) => message.set(Some("Die Gruppe konnte nicht gelöscht werden (fehlende Berechtigung?)".into())),
+                    Err(e) => message.set(Some(e.to_string())),
+                }
+            });
+        });
+        html_nested! {<FlexItem><Button variant={ButtonVariant::Danger} size={ButtonSize::Small} {onclick} label="Gruppe löschen"/></FlexItem>}
+    };
     let body = match *tab {
         Section::Details => html! {
             <Card>
@@ -355,6 +384,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
             <Flex space_items={[SpaceItems::Small]}>
                 <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
                 <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
+                {for [delete]}
             </Flex>
         </AdminPage>
     }

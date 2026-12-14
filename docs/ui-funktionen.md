@@ -114,7 +114,8 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   Umgesetzt im neuen Client (`membership.rs`, `components/membership_list.rs`); der alte Client sendet nur „immer“.
   Der Server prüft die Zeiträume bei jedem Zugriff (`DefaultAuthorizationManager`). Die Zeiträume lassen sich auf der
   Nutzerseite (Gruppen) und auf der Gruppenseite (Nutzer) bearbeiten, beide mit `MembershipList`.
-- Gruppen: Suche, anlegen, Name ändern, FNCH-Teilnehmer-ID, Mitglieder und Alben zuordnen, Mitglieder- und
+- Gruppen: Suche, anlegen, löschen (Mutation `removeGroup`, nur neuer Client; entfernt die Gruppe auch aus den
+  Mitgliedschaften aller Nutzer), Name ändern, FNCH-Teilnehmer-ID, Mitglieder und Alben zuordnen, Mitglieder- und
   Albumzahl in der Liste.
 - Album verwalten: Auto-Add-Zeit, FNCH-Veranstaltungs-ID, Nutzer und Gruppen mit Zugriff. Im neuen Client
   umgesetzt (`pages/admin/album_manage.rs`); der Einstieg „Verwalten“ steht im Album bei den Administratoren. Die

@@ -1,0 +1,3 @@
+mutation AdminRemoveGroup($id: ID!) {
+    removeGroup(id: $id)
+}
