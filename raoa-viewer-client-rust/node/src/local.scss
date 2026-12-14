@@ -1,10 +1,3 @@
-ol.image-rows {
-  display: flex;
-  list-style: none;
-  flex-direction: column;
-  width: 100%;
-}
-
 div.image-row {
   display: flex;
 }
@@ -12,27 +5,6 @@ div.image-row {
 div.image-row > div.image-entry {
   align-content: center;
   vertical-align: middle;
-}
-
-dl {
-  display: grid;
-  grid-template-columns: auto;
-  justify-content: start;
-  color: #585858;
-}
-
-dt {
-  grid-column: 1;
-}
-
-dd {
-  grid-column: 2;
-  margin-inline-start: 1em;
-  color: black;
-}
-
-li.pf-v6-c-nav__item {
-  list-style-type: none;
 }
 
 swiper-container {
@@ -309,7 +281,7 @@ body {
 .filter-panel {
   margin: 0.5rem 0;
   padding: 0.5rem 0.75rem;
-  background: var(--pf-t--global--background--color--secondary--default, #f2f2f2);
+  background: var(--pf-t--global--background--color--secondary--default);
   border-radius: 0.5rem;
 }
 
@@ -361,12 +333,12 @@ body {
 }
 
 .image-entry.selectable.selected {
-  outline: 4px solid #0066cc;
+  outline: 4px solid var(--pf-t--global--color--brand--default);
   outline-offset: -4px;
 }
 
 .image-entry.selectable.selected .check {
-  background: #0066cc;
+  background: var(--pf-t--global--color--brand--default);
 }
 
 .tag-editor {
@@ -389,8 +361,8 @@ body {
   flex-direction: column;
   gap: 0.6rem;
   padding: 1rem;
-  background: var(--pf-t--global--background--color--primary--default, #fff);
-  border: 1px solid #d2d2d2;
+  background: var(--pf-t--global--background--color--primary--default);
+  border: 1px solid var(--pf-t--global--border--color--default);
   border-radius: 0.5rem;
 }
 
@@ -409,7 +381,8 @@ body {
 
 .admin-message {
   padding: 0.5rem 0.75rem;
-  background: #e7f1fa;
+  background: var(--pf-t--global--background--color--secondary--default);
+  border-inline-start: 4px solid var(--pf-t--global--border--color--status--info--default);
   border-radius: 0.4rem;
 }
 
@@ -425,7 +398,7 @@ body {
 
 .admin-list li {
   padding: 0.5rem 0;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--pf-t--global--border--color--default);
 }
 
 .check-list ul {
@@ -444,6 +417,6 @@ body {
   .periods { margin: .25rem 0 .75rem 1.5rem; }
   .periods ul { list-style: none; margin: 0; padding: 0; }
   .period { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .25rem; }
-  .period-invalid input { outline: 2px solid var(--pf-t--global--color--status--danger--default, #c9190b); }
-  .period-warning { margin: .25rem 0; color: #8a5d00; }
+  .period-invalid input { outline: 2px solid var(--pf-t--global--color--status--danger--default); }
+  .period-warning { margin: .25rem 0; padding-inline-start: .5rem; border-inline-start: 4px solid var(--pf-t--global--border--color--status--warning--default); }
 }

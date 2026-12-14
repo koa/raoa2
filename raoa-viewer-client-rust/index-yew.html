@@ -3,6 +3,17 @@
 <head>
     <meta http-equiv="Permissions-Policy" content="interest-cohort=()">
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="color-scheme" content="light dark"/>
+    <script>
+        // Dark mode: PatternFly 6 switches with the class pf-v6-theme-dark on <html>. It follows the system setting
+        // of the user, also while the page is open.
+        (function () {
+            var query = window.matchMedia('(prefers-color-scheme: dark)');
+            function apply() { document.documentElement.classList.toggle('pf-v6-theme-dark', query.matches); }
+            apply();
+            if (query.addEventListener) query.addEventListener('change', apply); else query.addListener(apply);
+        })();
+    </script>
     <link data-trunk rel="scss" href="node/src/styles.scss">
     <link data-trunk rel="copy-dir" href="node/node_modules/@patternfly/patternfly/assets">
     <link data-trunk rel="copy-dir" href="assets/img">

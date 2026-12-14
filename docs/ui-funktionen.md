@@ -195,6 +195,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Google-Login, Token-Prüfung (2.1) | ja: Anmeldefenster über der Seite (ohne Route), Ablauf des Tokens, „Ohne Anmeldung weiter“, Abmelden; weitere OIDC-Anbieter per Weiterleitung (Code mit PKCE) |
 | Verwaltung: Anträge (annehmen, ablehnen, einem Nutzer zuordnen), Nutzerliste mit Suche, Nutzer bearbeiten (Administrator, Editor, Gruppen, Alben, löschen), Gruppenliste mit Anlegen, Gruppe bearbeiten (Name, FNCH-ID, Nutzer, Alben) (2.8) | vorhanden (Seiten `/admin/requests`, `/admin/users[/:id]`, `/admin/groups[/:id]`; die Seite „Menü“ `/overview` zeigt das Konto und die Verwaltung für Administratoren) |
 | Zugang beantragen, Tokens, Hinweis „N neue User“, lokale Daten der Übersicht, Gruppen von Swiss Equestrian updaten (2.1, 2.8) | fehlt |
+| Heller und dunkler Modus | vorhanden: `index-yew.html` setzt die Klasse `pf-v6-theme-dark` auf `<html>` nach `prefers-color-scheme` des Systems, auch bei offener Seite; eigene Farben nur als PatternFly-Tokens (`--pf-t--global--…`), ausser auf dem Foto (Overlay, Häkchen) |
 | Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
 | Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | fehlt |
 | Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (nur die sichtbaren Reihen im DOM, flüssig mit 20 000 Fotos im Test) |
