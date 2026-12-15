@@ -1,9 +1,9 @@
-use std::rc::Rc;
+use std::{collections::{HashMap, HashSet}, rc::Rc};
 
 use log::error;
-use patternfly_yew::prelude::{Card, CardBody, CardTitle, Gallery, Progress, SearchInput, Spinner, Stack};
+use patternfly_yew::prelude::{Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Progress, SearchInput, SpaceItems, Spinner, Stack};
 use tokio_stream::StreamExt;
-use yew::{html, html::Scope, platform::spawn_local, Callback, Component, Context, Html, Properties};
+use yew::{html, html_nested, html::Scope, platform::spawn_local, Callback, Component, Context, Html, Properties};
 use yew_nested_router::{components::Link, prelude::RouterContext};
 
 use crate::{
@@ -18,15 +18,28 @@ pub struct AlbumListProps {
     /// the search text (`q` in the address)
     #[prop_or_default]
     pub search: Option<String>,
+    /// only the albums that are kept for offline use (`offline` in the address)
+    #[prop_or_default]
+    pub only_offline: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct AlbumList {
     albums: Box<[AlbumDetails]>,
     processing: ProcessingState,
+    /// the albums that are kept for offline use
+    offline: HashSet<String>,
+    /// albums that are being loaded: (done, total) entries
+    loading: HashMap<String, (usize, usize)>,
+    /// whether the albums for offline use were brought up to date in this visit
+    synced: bool,
 }
 #[derive(Debug)]
 pub enum AlbumListMessage {
+    OfflineList(Vec<String>),
+    ToggleOffline(String),
+    OfflineProgress(String, usize, usize),
+    OfflineDone(String, Option<String>),
     AlbumList(Box<[AlbumDetails]>),
     UpdateProgress(f64),
     StartProgress,
@@ -52,10 +65,61 @@ impl Component for AlbumList {
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            AlbumListMessage::OfflineList(list) => {
+                self.offline = list.into_iter().collect();
+                true
+            }
+            AlbumListMessage::ToggleOffline(id) => {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
+                    return false;
+                };
+                let on = !self.offline.contains(&id);
+                if on {
+                    self.offline.insert(id.clone());
+                    self.loading.insert(id.clone(), (0, 0));
+                    spawn_local(cache(ctx.link().clone(), access.clone(), id.clone()));
+                } else {
+                    self.offline.remove(&id);
+                    self.loading.remove(&id);
+                }
+                spawn_local(async move {
+                    let _ = access.set_offline(&id, on).await;
+                });
+                true
+            }
+            AlbumListMessage::OfflineProgress(id, done, total) => {
+                if self.offline.contains(&id) {
+                    self.loading.insert(id, (done, total));
+                }
+                true
+            }
+            AlbumListMessage::OfflineDone(id, error) => {
+                self.loading.remove(&id);
+                if let Some(error) = error {
+                    error!("Cannot load album {id} for offline use: {error}");
+                }
+                true
+            }
             AlbumListMessage::AlbumList(mut response) => {
                 response.sort_by(|a, b| a.timestamp().cmp(&b.timestamp()).reverse());
                 self.albums = response;
                 self.processing = ProcessingState::None;
+                if !self.synced {
+                    self.synced = true;
+                    // bring the albums for offline use up to date (what is cached already is skipped)
+                    if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                        let scope = ctx.link().clone();
+                        let ids: Vec<String> = self.offline.iter().cloned().collect();
+                        for id in &ids {
+                            self.loading.insert(id.clone(), (0, 0));
+                        }
+                        spawn_local(async move {
+                            for id in ids {
+                                cache(scope.clone(), access.clone(), id).await;
+                            }
+                        });
+                    }
+                }
                 true
             }
             AlbumListMessage::UpdateProgress(v) => {
@@ -83,12 +147,35 @@ impl Component for AlbumList {
             ProcessingState::Error(error) => error.render_error_message(),
         };
         let search = ctx.props().search.clone().unwrap_or_default();
+        let only_offline = ctx.props().only_offline.then_some(true);
+        let offline_filter = {
+            let router = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})).map(|(c, _)| c);
+            let search = ctx.props().search.clone();
+            let chip = |label: &str, value: Option<bool>, active: bool| {
+                let router = router.clone();
+                let search = search.clone();
+                let onclick = Callback::from(move |_| {
+                    if let Some(router) = &router {
+                        router.replace(AppRoute::Albums { search: search.clone(), only_offline: value });
+                    }
+                });
+                html_nested! {
+                    <FlexItem><Button variant={if active { ButtonVariant::Primary } else { ButtonVariant::Secondary }}
+                        size={ButtonSize::Small} {onclick} label={label.to_string()}/></FlexItem>
+                }
+            };
+            html! {
+                <Flex space_items={[SpaceItems::Small]}>
+                    {for [chip("Alle", None, only_offline.is_none()), chip("Offline", Some(true), only_offline.is_some())]}
+                </Flex>
+            }
+        };
         let onchange = {
             let router = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})).map(|(c, _)| c);
             Callback::from(move |text: String| {
                 if let Some(router) = router.clone() {
                     let search = Some(text).filter(|t| !t.is_empty());
-                    router.replace(AppRoute::Albums { search, only_offline: None });
+                    router.replace(AppRoute::Albums { search, only_offline });
                 }
             })
         };
@@ -97,12 +184,14 @@ impl Component for AlbumList {
             .albums
             .iter()
             .filter(|album| needle.is_empty() || album.name().to_lowercase().contains(&needle))
+            .filter(|album| !ctx.props().only_offline || self.offline.contains(&*album.id))
             .collect();
         let empty = (albums.is_empty() && matches!(self.processing, ProcessingState::None))
             .then(|| html! {<p>{"Kein Album gefunden."}</p>});
         html! {
             <div class="pf-v6-u-p-md"><Stack gutter=true>
                 <div class="album-search"><SearchInput value={search} {onchange} placeholder="Album suchen"/></div>
+                {offline_filter}
                 {indicator}
                 <Gallery gutter=true>
                     {for albums.into_iter().map(|album| {
@@ -119,14 +208,32 @@ impl Component for AlbumList {
                             let entry = entry.clone();
                             html!(<div class="album-cover"><Image {entry} rendered=true/></div>)
                         });
+                        let id = album.id.to_string();
+                        let is_offline = self.offline.contains(&id);
+                        let state = match (is_offline, self.loading.get(&id)) {
+                            (false, _) => "Offline laden".to_string(),
+                            (true, Some((done, total))) if *total > 0 => format!("Lade {done}/{total} …"),
+                            (true, Some(_)) => "Lade …".to_string(),
+                            (true, None) => "Offline bereit ✓".to_string(),
+                        };
+                        let toggle = {
+                            let id = id.clone();
+                            ctx.link().callback(move |_| AlbumListMessage::ToggleOffline(id.clone()))
+                        };
                         html! {
-                            <Link<AppRoute> {to} class="album-link">
-                                <Card full_height=true>
-                                    {cover}
-                                    <CardTitle>{album.name()}</CardTitle>
-                                    <CardBody>{meta}</CardBody>
-                                </Card>
-                            </Link<AppRoute>>
+                            <div class="album-card" key={id}>
+                                <Link<AppRoute> {to} class="album-link">
+                                    <Card full_height=true>
+                                        {cover}
+                                        <CardTitle>{album.name()}</CardTitle>
+                                        <CardBody>{meta}</CardBody>
+                                    </Card>
+                                </Link<AppRoute>>
+                                <div class="album-offline">
+                                    <Button variant={if is_offline { ButtonVariant::Primary } else { ButtonVariant::Secondary }}
+                                        size={ButtonSize::Small} onclick={toggle} label={state}/>
+                                </div>
+                            </div>
                         }
                     })}
                 </Gallery>
@@ -139,6 +246,11 @@ impl Component for AlbumList {
         if first_render {
             let scope = ctx.link().clone();
             spawn_local(async move {
+                if let Some((access, _)) = scope.context::<Rc<DataAccess>>(Default::default()) {
+                    if let Ok(list) = access.offline_albums().await {
+                        scope.send_message(AlbumListMessage::OfflineList(list));
+                    }
+                }
                 scope.send_message(AlbumListMessage::StartProgress);
                 if let Err(e) = fetch_albums(&scope).await {
                     error!("Cannot get album list: {e}");
@@ -166,4 +278,16 @@ async fn fetch_albums(scope: &Scope<AlbumList>) -> Result<(), FrontendError> {
         }
     }
     Ok(())
+}
+
+/// Loads an album for offline use and reports the progress to the list.
+async fn cache(scope: Scope<AlbumList>, access: Rc<DataAccess>, id: String) {
+    let progress_scope = scope.clone();
+    let progress_id = id.clone();
+    let result = access
+        .cache_album(&id, move |done, total| {
+            progress_scope.send_message(AlbumListMessage::OfflineProgress(progress_id.clone(), done, total))
+        })
+        .await;
+    scope.send_message(AlbumListMessage::OfflineDone(id, result.err().map(|e| e.to_string())));
 }

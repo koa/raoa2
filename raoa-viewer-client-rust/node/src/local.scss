@@ -541,3 +541,12 @@ main.pf-v6-c-page__main {
   justify-content: center;
   gap: var(--pf-t--global--spacer--md);
 }
+
+.album-card {
+  position: relative;
+}
+.album-offline {
+  position: absolute;
+  top: var(--pf-t--global--spacer--sm);
+  right: var(--pf-t--global--spacer--sm);
+}

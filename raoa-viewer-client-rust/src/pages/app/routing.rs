@@ -192,7 +192,7 @@ impl AppRoute {
     pub fn switch_main(self, top: i32, height: i32, scroll_top: i32) -> Html {
         match self {
             AppRoute::Home => html! {<AlbumList/>},
-            AppRoute::Albums { search, .. } => html! {<AlbumList {search}/>},
+            AppRoute::Albums { search, only_offline } => html! {<AlbumList {search} only_offline={only_offline.unwrap_or(false)}/>},
             AppRoute::Album { id: album_id, view } => match view {
                 AlbumRoute::Grid { focus, filter, select } => {
                     html! {<SingleAlbum id={album_id} {focus} {filter} {select} top={top} height={height} scroll_top={scroll_top}/>}

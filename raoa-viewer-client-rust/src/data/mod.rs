@@ -379,7 +379,7 @@ impl DataAccess {
         if data.is_some() {
             return Ok(data);
         }
-        let mut stream = self.fetch_album_content_interactive(album_id);
+        let mut stream = self.clone().fetch_album_content_interactive(album_id);
         while let Some(msg) = stream.next().await {
             match msg {
                 DataFetchMessage::Progress(_) => {}
@@ -460,6 +460,49 @@ impl DataAccess {
             .map_err(|e| DataAccessError::Server(format!("{e:?}")))?;
         for key in js_sys::Array::from(&keys).iter() {
             let _ = JsFuture::from(self.cache_storage.delete_with_request(&key.unchecked_into())).await;
+        }
+        Ok(())
+    }
+    /// The albums that the user keeps for offline use.
+    pub async fn offline_albums(&self) -> Result<Vec<String>, DataAccessError> {
+        self.storage().await.list_offline().await.map_err(DataAccessError::FetchAlbum)
+    }
+    pub async fn set_offline(&self, album_id: &str, offline: bool) -> Result<(), DataAccessError> {
+        self.storage().await.set_offline(album_id, offline).await.map_err(DataAccessError::StoreAlbum)
+    }
+    /// Loads what the album views need without a connection: the entries and, of every photo, the small preview of
+    /// the grid and the one of the screen size (the same sizes `Image` asks for, so they are found in the cache).
+    /// `progress(done, total)` is called after each entry; what is cached already is skipped quickly.
+    pub async fn cache_album(self: Rc<Self>, album_id: &str, progress: impl Fn(usize, usize)) -> Result<(), DataAccessError> {
+        let mut entries = self.storage().await.list_album_entries(album_id).await.map_err(DataAccessError::FetchAlbum)?;
+        if entries.is_empty() {
+            let mut stream = self.clone().fetch_album_content_interactive(album_id);
+            while let Some(message) = stream.next().await {
+                match message {
+                    DataFetchMessage::Data(data) => entries = data,
+                    DataFetchMessage::Error(error) => return Err(error),
+                    DataFetchMessage::Progress(_) => {}
+                }
+            }
+        }
+        let screen = web_sys::window()
+            .and_then(|w| w.screen().ok())
+            .map(|s| s.width().unwrap_or(0).max(s.height().unwrap_or(0)).max(0) as u16)
+            .unwrap_or(0)
+            .max(100);
+        let sizes = [
+            crate::components::image::find_target_length((screen / 8).max(25)),
+            crate::components::image::find_target_length(screen),
+        ];
+        let total = entries.len();
+        for (index, entry) in entries.iter().enumerate() {
+            for size in sizes {
+                // the object url is dropped at once: only the cache entry counts
+                self.fetch_thumbnail(entry, Some(size))
+                    .await
+                    .map_err(|e| DataAccessError::Server(e.to_string()))?;
+            }
+            progress(index + 1, total);
         }
         Ok(())
     }

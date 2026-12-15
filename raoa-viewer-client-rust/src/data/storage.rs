@@ -16,6 +16,7 @@ const PENDING_KEYWORDS: &str = "pending_keywords";
 const PENDING_KEYWORDS_IDX_ALBUM: &str = "album";
 const UPLOADED_FILES: &str = "uploaded_files";
 const DIASHOW: &str = "diashow";
+const OFFLINE: &str = "offline";
 
 #[derive(Debug)]
 pub struct StorageAccess {
@@ -44,7 +45,7 @@ impl From<rexie::Error> for StorageError {
 impl StorageAccess {
     pub async fn new() -> Result<StorageAccess, StorageError> {
         let db = Rexie::builder(INDEX_DB_NAME)
-            .version(4)
+            .version(5)
             .add_object_store(ObjectStore::new(ALBUM_LIST).key_path("id"))
             .add_object_store(
                 ObjectStore::new(ALBUM_ENTRIES)
@@ -58,6 +59,7 @@ impl StorageAccess {
             )
             .add_object_store(ObjectStore::new(UPLOADED_FILES).key_path("file_id"))
             .add_object_store(ObjectStore::new(DIASHOW).key_path("key"))
+            .add_object_store(ObjectStore::new(OFFLINE).key_path("album_id"))
             .build()
             .await?;
         Ok(StorageAccess { db })
@@ -67,9 +69,32 @@ impl StorageAccess {
     pub async fn clear_cached_albums(&self) -> Result<(), StorageError> {
         let tx = self
             .db
-            .transaction(&[ALBUM_LIST, ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+            .transaction(&[ALBUM_LIST, ALBUM_ENTRIES, OFFLINE], TransactionMode::ReadWrite)?;
         tx.store(ALBUM_LIST)?.clear().await?;
         tx.store(ALBUM_ENTRIES)?.clear().await?;
+        // the pictures are gone with the cache, so no album is "offline" any more
+        tx.store(OFFLINE)?.clear().await?;
+        Ok(())
+    }
+    /// The albums that the user keeps for offline use.
+    pub async fn list_offline(&self) -> Result<Vec<String>, StorageError> {
+        let tx = self.db.transaction(&[OFFLINE], TransactionMode::ReadOnly)?;
+        let values = tx.store(OFFLINE)?.get_all(None, None).await?;
+        Ok(values
+            .iter()
+            .filter_map(|v| js_sys::Reflect::get(v, &JsValue::from_str("album_id")).ok()?.as_string())
+            .collect())
+    }
+    pub async fn set_offline(&self, album_id: &str, offline: bool) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[OFFLINE], TransactionMode::ReadWrite)?;
+        let store = tx.store(OFFLINE)?;
+        if offline {
+            let object = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("album_id"), &JsValue::from_str(album_id));
+            store.put(&object.into(), None).await?;
+        } else {
+            store.delete(JsValue::from_str(album_id)).await?;
+        }
         Ok(())
     }
     /// The photos of the presentation, as `(album id, entry id)`.

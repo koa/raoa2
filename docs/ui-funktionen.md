@@ -210,7 +210,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Zugang beantragen, Tokens, Hinweis „N neue User“, lokale Daten der Übersicht, Gruppen von Swiss Equestrian updaten (2.1, 2.8) | fehlt |
 | Heller und dunkler Modus | vorhanden: `index-yew.html` setzt die Klasse `pf-v6-theme-dark` auf `<html>` nach `prefers-color-scheme` des Systems, auch bei offener Seite; eigene Farben nur als PatternFly-Tokens (`--pf-t--global--…`), ausser auf dem Foto (Overlay, Häkchen) |
 | Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
-| Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | fehlt |
+| Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | Suche und Offline-Schalter vorhanden (Knopf je Karte, Filter „Offline“ in der Adresse `offline`); Live-Updates fehlen |
 | Foto-Raster mit Tagesüberschriften, Laden nach Sichtbarkeit (2.3) | vorhanden (nur die sichtbaren Reihen im DOM, flüssig mit 20 000 Fotos im Test) |
 | Filter: Medientyp, Tags (und/oder mit Zähler), Tag, Reduktion (2.3) | vorhanden (Panel über dem Raster, alles in der Adresse, gilt auch in der Einzelansicht; alle Einstellungen werden mit „und“ verknüpft, `content_type` kommt neu in die lokale Datenbank) |
 | Auswahlmodus im Raster (Schaltfläche „Auswählen“, Klick wählt, „Alle“/„Keine“, Adresse `select`) (2.3) | vorhanden (Shift-Klick wählt den Bereich seit dem letzten Klick; Strg-Klick ist im Auswahlmodus nicht nötig) |
@@ -224,7 +224,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Präsentationsfenster (2.5) | vorhanden (neuer Client): `/next/presentation`, zufälliges Foto der Diashow alle 5 s, Nachricht „Jetzt zeigen“ aus der Einzelansicht über einen `BroadcastChannel`, Doppelklick = Vollbild; Knöpfe „Zur Präsentation“ und „Jetzt zeigen“ in der Einzelansicht, Link im Menü |
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
 | Speicheranzeige, Daten löschen (2.6) | vorhanden (neuer Client, Seite Übersicht: Belegung laut `navigator.storage.estimate`, „Gespeicherte Daten löschen“ leert Alben, Einträge und Bilder, nicht die wartenden Änderungen) |
-| Offline-Download (2.6) | fehlt |
+| Offline-Download (2.6) | vorhanden (neuer Client): je Album ein Schalter in der Albumliste; lädt Einträge und je Foto die Stufen für Raster und Bildschirm, beim Öffnen der Liste nachgeführt, solange die Seite offen ist; Videos nur als Standbild; gegen einen echten Server nicht getestet |
 | Import, Album erstellen (2.7) | vorhanden (neuer Client) |
 | Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
 | Sync-Skript (2.8) | vorhanden (neuer Client) |
