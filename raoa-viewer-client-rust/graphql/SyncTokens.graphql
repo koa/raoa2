@@ -1,0 +1,9 @@
+query SyncTokens {
+    currentUser {
+        id
+        temporaryPasswords {
+            title
+            validUntil
+        }
+    }
+}

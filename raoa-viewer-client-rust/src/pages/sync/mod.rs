@@ -6,16 +6,22 @@ use crate::{
     components::admin::{loading, notice, AdminPage},
     data::{
         server_api::graphql::model::{
-            sync_create_password, sync_list_albums, SyncCreatePassword, SyncListAlbums,
+            admin_update_user, sync_create_password, sync_list_albums, sync_tokens, AdminUpdateUser,
+            SyncCreatePassword, SyncListAlbums, SyncTokens,
         },
         DataAccess, DataAccessError,
     },
     utils::locale::date_time,
 };
-use patternfly_yew::prelude::{Card, CardBody, CardTitle, Clipboard, ClipboardVariant, Stack};
+use patternfly_yew::prelude::{
+    Button, ButtonVariant, Card, CardBody, CardTitle, Clipboard, ClipboardVariant, Flex, FlexItem, SpaceItems, Stack,
+};
 use script::{base_url, script, SyncAlbum};
 use std::rc::Rc;
-use yew::{function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Html};
+use yew::{
+    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
+    MouseEvent,
+};
 
 /// How long the password of the script is valid (seconds).
 const PASSWORD_SECONDS: i64 = 3600;
@@ -89,7 +95,87 @@ pub fn Sync() -> Html {
                         </Stack>
                     </CardBody>
                 </Card>
+                <Tokens/>
             </AdminPage>
         },
+    }
+}
+
+/// The temporary passwords of the user that are still valid, each with a button that revokes it.
+#[function_component]
+fn Tokens() -> Html {
+    let access = use_context::<Rc<DataAccess>>();
+    let reload = use_state(|| 0u32);
+    let state = use_state(|| None::<Result<(String, Vec<(String, i64)>), DataAccessError>>);
+    {
+        let (access, state) = (access.clone(), state.clone());
+        use_effect_with((access.is_some(), *reload), move |_| {
+            if let Some(access) = access {
+                spawn_local(async move {
+                    let result = access.graphql::<SyncTokens>(sync_tokens::Variables {}).await.and_then(|data| {
+                        let user = data.current_user.ok_or_else(|| DataAccessError::Server("Nicht angemeldet".into()))?;
+                        let mut list: Vec<(String, i64)> = user
+                            .temporary_passwords
+                            .into_iter()
+                            .map(|p| (p.title, p.valid_until.as_ref().timestamp_millis()))
+                            .collect();
+                        list.sort_by_key(|(_, until)| *until);
+                        Ok((user.id, list))
+                    });
+                    state.set(Some(result));
+                });
+            }
+        });
+    }
+    let (user, list) = match &*state {
+        None => return html! {},
+        Some(Err(error)) => return error.render_error_message(),
+        Some(Ok(ok)) => ok.clone(),
+    };
+    let now = js_sys::Date::now() as i64;
+    let rows = list.iter().map(|(title, until)| {
+        let revoke = {
+            let (access, user, title, reload) = (access.clone(), user.clone(), title.clone(), reload.clone());
+            Callback::from(move |_: MouseEvent| {
+                if let Some(access) = access.clone() {
+                    let (user, title, reload) = (user.clone(), title.clone(), reload.clone());
+                    spawn_local(async move {
+                        let _ = access
+                            .graphql::<AdminUpdateUser>(admin_update_user::Variables {
+                                user_id: user,
+                                update: admin_update_user::UserUpdate {
+                                    visibility_updates: Vec::new(),
+                                    can_manage_users: None,
+                                    is_editor: None,
+                                    remove_temporary_passwords: Some(vec![title]),
+                                },
+                            })
+                            .await;
+                        reload.set(*reload + 1);
+                    });
+                }
+            })
+        };
+        let text = if *until < now { format!("{title} (abgelaufen {})", date_time(*until)) } else { format!("{title}, gültig bis {}", date_time(*until)) };
+        html_nested! {
+            <FlexItem>
+                <Flex space_items={[SpaceItems::Small]}>
+                    <FlexItem>{text}</FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::DangerSecondary} onclick={revoke} label="Widerrufen"/></FlexItem>
+                </Flex>
+            </FlexItem>
+        }
+    });
+    html! {
+        <Card>
+            <CardTitle>{"Temporäre Passwörter"}</CardTitle>
+            <CardBody>
+                if list.is_empty() {
+                    {"Keine aktiven Passwörter."}
+                } else {
+                    <Stack gutter=true>{for rows}</Stack>
+                }
+            </CardBody>
+        </Card>
     }
 }

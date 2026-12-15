@@ -19,7 +19,7 @@ Der Stand des Rust/Yew-Clients steht in §6. Quellen: Templates (`*.html`), Serv
 | `/manage-users`, `/manage-users/user/:id` | Nutzer | Admin | Liste, Details, Gruppen, Alben |
 | `/manage-teams`, `/manage-teams/:id` | Gruppen | Admin | Liste, Details, Nutzer, Alben |
 | `/process-pending-requests` | Anträge | Admin | Zugangsanträge annehmen oder ablehnen |
-| `/sync` | Synchronisieren | Admin | erzeugt ein Shell-Skript mit `git clone/fetch` aller Alben |
+| `/sync` | Synchronisieren | Admin | erzeugt ein Shell-Skript mit `git clone/fetch` aller Alben; listet die temporären Passwörter und widerruft sie |
 | `/presentation` | Präsentationsfenster | registriert | zweites Fenster für Diashow |
 | `/svps/competition/:id`, `…/day/:d`, `…/startlist/:id` | FNCH-Daten | registriert | Startlisten und Ergebnisse (Swiss Equestrian) |
 
