@@ -16,8 +16,23 @@ pub mod graphql;
 lazy_static! {
     static ref CONFIG_URL: String = format!("{}/config", host());
 }
+const CONFIG_KEY: &str = "raoa.config";
+/// The settings of the server. The last answer is kept in the browser: without a connection the client starts with
+/// it (the sign-in providers are all it needs from the server).
 pub async fn fetch_settings() -> Result<ClientProperties, FrontendError> {
-    Ok(reqwest::get(CONFIG_URL.as_str()).await?.json().await?)
+    use gloo::storage::{LocalStorage, Storage};
+    let loaded: Result<ClientProperties, FrontendError> = async {
+        let response = reqwest::get(CONFIG_URL.as_str()).await?.error_for_status()?;
+        Ok(response.json().await?)
+    }
+    .await;
+    match loaded {
+        Ok(properties) => {
+            let _ = LocalStorage::set(CONFIG_KEY, &properties);
+            Ok(properties)
+        }
+        Err(error) => LocalStorage::get::<ClientProperties>(CONFIG_KEY).map_err(|_| error),
+    }
 }
 pub fn thumbnail_url(album_id: &str, entry_id: &str, max_length: Option<u16>) -> String {
     format!(
