@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod album_list;
+pub mod fnch;
 pub mod app;
 pub mod import;
 pub mod presentation;

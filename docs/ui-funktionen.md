@@ -229,7 +229,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
 | Sync-Skript (2.8) | vorhanden (neuer Client) |
 | FNCH-Update (2.8) | vorhanden (Knopf auf der Seite „Verwalten“, `pages/admin/fnch.rs`: liest die Veranstaltungen im Browser, setzt Gruppen auf die Alben; gegen den echten Dienst nicht getestet) |
-| FNCH-Seiten (2.9) | fehlt |
+| FNCH-Seiten (2.9) | vorhanden (neuer Client): `/fnch/:veranstaltung`, `…/day/:tag`, `…/startlist/:liste`, Link „Startlisten“ im Album; gegen den echten Dienst nicht getestet (nur mit nachgestellten Antworten) |
 
 Von 15 Zeilen sind 6 ganz oder teilweise vorhanden. Die Datenschicht (GraphQL, IndexedDB,
 Thumbnails) ist die brauchbare Grundlage; die Oberfläche ist ein Experiment.

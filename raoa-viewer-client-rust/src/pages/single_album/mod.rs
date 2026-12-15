@@ -699,6 +699,7 @@ impl Component for SingleAlbum {
                 <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
                     <FlexItem>{select_start}</FlexItem>
                     <FlexItem><crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/></FlexItem>
+                    <FlexItem><crate::pages::fnch::FnchLink id={self.id.to_string()}/></FlexItem>
                 </Flex>
                 {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}
                 <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>

@@ -1,0 +1,275 @@
+//! The start lists of a competition of Swiss Equestrian (`info.swiss-equestrian.ch`), read by the browser. Riders
+//! that belong to a group of the viewer (label `fnch-competitor-id`) are highlighted.
+
+use crate::{
+    data::{
+        server_api::graphql::model::{fnch_data, FnchData},
+        DataAccess,
+    },
+    pages::app::routing::{AppRoute, FnchRoute},
+};
+use patternfly_yew::prelude::{Alert, AlertType, Card, CardBody, CardTitle, Spinner, Stack};
+use serde::Deserialize;
+use std::{collections::HashSet, rc::Rc};
+use yew::{
+    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Html, Properties,
+};
+use yew_nested_router::components::Link;
+
+const BASE: &str = "https://info.swiss-equestrian.ch/startlisten";
+
+#[derive(Deserialize, Clone, PartialEq, Default)]
+struct Event {
+    veranstaltung: EventData,
+    startlisten: Vec<List>,
+}
+#[derive(Deserialize, Clone, PartialEq, Default)]
+struct EventData {
+    datum: Option<String>,
+    ort: Option<String>,
+}
+#[derive(Deserialize, Clone, PartialEq, Default)]
+struct List {
+    id: i64,
+    #[serde(default)]
+    nummer: String,
+    #[serde(default)]
+    datum: String,
+    #[serde(default)]
+    uhrzeit: String,
+    #[serde(default)]
+    programm_name: String,
+    #[serde(default)]
+    kategorie_text: String,
+    #[serde(default)]
+    hat_startzeiten: bool,
+    #[serde(default)]
+    zeilen: Vec<Row>,
+}
+#[derive(Deserialize, Clone, PartialEq, Default)]
+struct Row {
+    #[serde(default)]
+    typ: String,
+    #[serde(default)]
+    kein_start: bool,
+    #[serde(default)]
+    startzeit: Option<String>,
+    #[serde(default)]
+    startnummer: Option<i64>,
+    #[serde(default)]
+    reiter_id: Option<i64>,
+    #[serde(default)]
+    reiter_name: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
+    let response = reqwest::get(url).await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("{} von Swiss Equestrian", response.status()));
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// The ids of the riders that belong to a group of the viewer; empty if the groups cannot be read.
+async fn known_riders(access: &DataAccess) -> HashSet<i64> {
+    access
+        .graphql::<FnchData>(fnch_data::Variables {})
+        .await
+        .map(|data| {
+            data.list_groups
+                .iter()
+                .flat_map(|g| g.labels.iter())
+                .filter(|l| l.label_name == "fnch-competitor-id")
+                .filter_map(|l| l.label_value.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[yew::hook]
+/// Loads with `load` once the access is there; shows the spinner or the error meanwhile.
+fn use_loaded<T: Clone + 'static, F, Fut>(key: String, load: F) -> Result<T, Html>
+where
+    F: FnOnce(Rc<DataAccess>) -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<T, String>> + 'static,
+{
+    let access = use_context::<Rc<DataAccess>>();
+    let state = use_state(|| None::<Result<T, String>>);
+    {
+        let state = state.clone();
+        use_effect_with((access.is_some(), key), move |_| {
+            if let Some(access) = access {
+                state.set(None);
+                spawn_local(async move { state.set(Some(load(access).await)) });
+            }
+        });
+    }
+    match &*state {
+        None => Err(html! {<Spinner/>}),
+        Some(Err(e)) => Err(html! {<Alert r#type={AlertType::Danger} title={e.clone()}/>}),
+        Some(Ok(value)) => Ok(value.clone()),
+    }
+}
+
+#[derive(Properties, PartialEq)]
+pub struct EventProps {
+    pub event: String,
+}
+
+/// The days and the start lists of a competition.
+#[function_component]
+pub fn Competition(props: &EventProps) -> Html {
+    let event = props.event.clone();
+    let data = use_loaded(event.clone(), move |_| async move { get::<Event>(&format!("{BASE}/{event}.json")).await });
+    let data = match data {
+        Ok(data) => data,
+        Err(html) => return html! {<div class="pf-v6-u-p-md">{html}</div>},
+    };
+    let mut days: Vec<&str> = data.startlisten.iter().filter(|l| l.hat_startzeiten).map(|l| l.datum.as_str()).collect();
+    days.sort_unstable();
+    days.dedup();
+    let event = props.event.clone();
+    html! {
+        <div class="pf-v6-u-p-md"><Stack gutter=true>
+            <h2>{format!("{} {}", data.veranstaltung.datum.clone().unwrap_or_default(), data.veranstaltung.ort.clone().unwrap_or_default())}</h2>
+            {for days.into_iter().map(|day| {
+                let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Day { day: day.to_string() } };
+                html! {<Card><CardTitle><Link<AppRoute> {to}>{day.to_string()}</Link<AppRoute>></CardTitle></Card>}
+            })}
+            {for data.startlisten.iter().map(|list| {
+                let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Startlist { list: list.id.to_string() } };
+                html! {
+                    <Card>
+                        <CardTitle><Link<AppRoute> {to}>{list.nummer.clone()}</Link<AppRoute>></CardTitle>
+                        <CardBody>{format!("{} {}", list.programm_name, list.kategorie_text)}</CardBody>
+                    </Card>
+                }
+            })}
+        </Stack></div>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+pub struct DayProps {
+    pub event: String,
+    pub day: String,
+}
+
+/// All starts of a day in the order of the start time.
+#[function_component]
+pub fn Day(props: &DayProps) -> Html {
+    let (event, day) = (props.event.clone(), props.day.clone());
+    let data = use_loaded(format!("{event}/{day}"), move |access| async move {
+        let known = known_riders(&access).await;
+        let main: Event = get(&format!("{BASE}/{event}.json")).await?;
+        let mut rows: Vec<(String, Row, bool)> = Vec::new();
+        for list in main.startlisten.iter().filter(|l| l.datum == day && l.hat_startzeiten) {
+            let list: List = get(&format!("{BASE}/{event}.json?startliste_id={}", list.id)).await?;
+            for row in list.zeilen.into_iter().filter(|r| r.typ == "starter" && !r.kein_start) {
+                let is_known = row.reiter_id.is_some_and(|id| known.contains(&id));
+                rows.push((list.kategorie_text.clone(), row, is_known));
+            }
+        }
+        rows.sort_by(|a, b| a.1.startzeit.cmp(&b.1.startzeit));
+        Ok(rows)
+    });
+    let rows = match data {
+        Ok(rows) => rows,
+        Err(html) => return html! {<div class="pf-v6-u-p-md">{html}</div>},
+    };
+    html! {
+        <div class="pf-v6-u-p-md">
+            <h2>{props.day.clone()}</h2>
+            <table class="fnch-table">
+                <tbody>
+                    {for rows.iter().map(|(category, row, known)| html! {
+                        <tr class={if *known { "fnch-known" } else { "" }}>
+                            <td>{row.startzeit.clone().unwrap_or_default()}</td>
+                            <td class="number">{row.startnummer.map(|n| n.to_string()).unwrap_or_default()}</td>
+                            <td>{category.clone()}</td>
+                            <td>{row.reiter_name.clone().unwrap_or_default()}</td>
+                        </tr>
+                    })}
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+pub struct ListProps {
+    pub event: String,
+    pub list: String,
+}
+
+/// One start list.
+#[function_component]
+pub fn Startlist(props: &ListProps) -> Html {
+    let (event, list) = (props.event.clone(), props.list.clone());
+    let data = use_loaded(format!("{event}/{list}"), move |access| async move {
+        let known = known_riders(&access).await;
+        let list: List = get(&format!("{BASE}/{event}.json?startliste_id={list}")).await?;
+        Ok((list, known))
+    });
+    let (list, known) = match data {
+        Ok(data) => data,
+        Err(html) => return html! {<div class="pf-v6-u-p-md">{html}</div>},
+    };
+    html! {
+        <div class="pf-v6-u-p-md">
+            <h2>{list.kategorie_text.clone()}</h2>
+            <table class="fnch-table">
+                <thead><tr>
+                    if list.hat_startzeiten {<th>{"Zeit"}</th>}
+                    <th>{"Nummer"}</th><th>{"Starter"}</th>
+                </tr></thead>
+                <tbody>
+                    {for list.zeilen.iter().map(|row| if row.typ == "starter" {
+                        let is_known = row.reiter_id.is_some_and(|id| known.contains(&id));
+                        html! {
+                            <tr class={if is_known { "fnch-known" } else { "" }}>
+                                if list.hat_startzeiten {<td>{row.startzeit.clone().unwrap_or_default()}</td>}
+                                <td class="number">{row.startnummer.map(|n| n.to_string()).unwrap_or_default()}</td>
+                                <td>{row.reiter_name.clone().unwrap_or_default()}</td>
+                            </tr>
+                        }
+                    } else {
+                        html! {<tr><td colspan="3">{row.text.clone().unwrap_or_default()}</td></tr>}
+                    })}
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+/// The way from an album to the start lists of its competition (when the album has the competition id).
+#[derive(Properties, PartialEq)]
+pub struct FnchLinkProps {
+    pub id: String,
+}
+#[function_component]
+pub fn FnchLink(props: &FnchLinkProps) -> Html {
+    let access = use_context::<Rc<DataAccess>>();
+    let event = use_state(|| None::<String>);
+    {
+        let (event, id) = (event.clone(), props.id.clone());
+        use_effect_with((access.is_some(), props.id.clone()), move |_| {
+            if let Some(access) = access {
+                spawn_local(async move {
+                    if let Ok(Some(album)) = access.album_data(&id).await {
+                        event.set(album.fnch_album_id.map(|e| e.to_string()));
+                    }
+                });
+            }
+        });
+    }
+    match &*event {
+        Some(event) => {
+            let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Overview };
+            html! {<Link<AppRoute> {to}>{"Startlisten"}</Link<AppRoute>>}
+        }
+        None => html! {},
+    }
+}

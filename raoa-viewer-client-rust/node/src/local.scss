@@ -550,3 +550,19 @@ main.pf-v6-c-page__main {
   top: var(--pf-t--global--spacer--sm);
   right: var(--pf-t--global--spacer--sm);
 }
+
+.fnch-table {
+  border-collapse: collapse;
+  & td,
+  & th {
+    padding: var(--pf-t--global--spacer--xs) var(--pf-t--global--spacer--md);
+    text-align: left;
+  }
+  & td.number {
+    text-align: right;
+  }
+  & tr.fnch-known {
+    font-weight: var(--pf-t--global--font--weight--body--bold);
+    background: var(--pf-t--global--background--color--secondary--default);
+  }
+}

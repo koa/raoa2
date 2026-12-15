@@ -4,7 +4,7 @@ use crate::{
         params::{FilterParams, IdList},
     },
     components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
-    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, manage::Manage, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, single_album::SingleAlbum, single_entry::SingleEntry},
+    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, manage::Manage, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, fnch::{Competition, Day, Startlist}, single_album::SingleAlbum, single_entry::SingleEntry},
 };
 use yew::{html, Html};
 use yew_nested_router::{prelude::Target as _, Target};
@@ -38,6 +38,12 @@ pub enum AppRoute {
     Import,
     Sync,
     Presentation,
+    /// `/fnch/:event/…`: start lists of a competition of Swiss Equestrian
+    Fnch {
+        event: String,
+        #[target(nested)]
+        page: FnchRoute,
+    },
     /// Return of a provider that signs in with a redirect; Google signs in without leaving the page.
     Auth {
         #[target(nested)]
@@ -78,6 +84,17 @@ pub enum AlbumRoute {
         info: Option<bool>,
     },
     Manage,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Target)]
+pub enum FnchRoute {
+    #[target(index)]
+    Overview,
+    Day {
+        day: String,
+    },
+    Startlist {
+        list: String,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Target)]
 pub enum AdminRoute {
@@ -183,6 +200,10 @@ impl AppRoute {
                 }),
             },
             AppRoute::Import | AppRoute::Sync | AppRoute::Presentation => Some(AppRoute::Overview),
+            AppRoute::Fnch { event, page } => match page {
+                FnchRoute::Overview => Some(AppRoute::albums()),
+                _ => Some(AppRoute::Fnch { event: event.clone(), page: FnchRoute::Overview }),
+            },
             AppRoute::Auth { .. } => None,
         }
     }
@@ -218,6 +239,11 @@ impl AppRoute {
             AppRoute::Import => html! {<Import/>},
             AppRoute::Sync => html! {<Sync/>},
             AppRoute::Presentation => html! {<Presentation/>},
+            AppRoute::Fnch { event, page } => match page {
+                FnchRoute::Overview => html! {<Competition {event}/>},
+                FnchRoute::Day { day } => html! {<Day {event} {day}/>},
+                FnchRoute::Startlist { list } => html! {<Startlist {event} {list}/>},
+            },
             AppRoute::Auth {
                 step:
                     AuthRoute::Callback {
@@ -254,6 +280,11 @@ impl AppRoute {
             AppRoute::Import => "/import".to_string(),
             AppRoute::Sync => "/sync".to_string(),
             AppRoute::Presentation => "/presentation".to_string(),
+            AppRoute::Fnch { event, page } => match page {
+                FnchRoute::Overview => format!("/svps/competition/{event}"),
+                FnchRoute::Day { day } => format!("/svps/competition/{event}/day/{day}"),
+                FnchRoute::Startlist { list } => format!("/svps/competition/{event}/startlist/{list}"),
+            },
             AppRoute::Auth { .. } => "/album".to_string(),
         };
         // the query of the filter has the same names in both clients
@@ -302,6 +333,11 @@ impl AppRoute {
             AppRoute::Import => html! {"Import"},
             AppRoute::Sync => html! {"Sync"},
             AppRoute::Presentation => html! {"Präsentation"},
+            AppRoute::Fnch { page, .. } => match page {
+                FnchRoute::Overview => html! {"Startlisten"},
+                FnchRoute::Day { .. } => html! {"Tag"},
+                FnchRoute::Startlist { .. } => html! {"Startliste"},
+            },
             AppRoute::Auth { .. } => html! {"Anmeldung"},
         }
     }
