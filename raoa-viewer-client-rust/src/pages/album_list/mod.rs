@@ -191,6 +191,7 @@ impl Component for AlbumList {
         html! {
             <div class="pf-v6-u-p-md"><Stack gutter=true>
                 <div class="album-search"><SearchInput value={search} {onchange} placeholder="Album suchen"/></div>
+                <crate::components::access::AccessCard/>
                 {offline_filter}
                 {indicator}
                 <Gallery gutter=true>

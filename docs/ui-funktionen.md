@@ -207,7 +207,8 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 |---|---|
 | Google-Login, Token-Prüfung (2.1) | ja: Anmeldefenster über der Seite (ohne Route), Ablauf des Tokens, „Ohne Anmeldung weiter“, Abmelden; weitere OIDC-Anbieter per Weiterleitung (Code mit PKCE) |
 | Verwaltung: Anträge (annehmen, ablehnen, einem Nutzer zuordnen), Nutzerliste mit Suche, Nutzer bearbeiten (Administrator, Editor, Gruppen, Alben, löschen), Gruppenliste mit Anlegen, Gruppe bearbeiten (Name, FNCH-ID, Nutzer, Alben) (2.8) | vorhanden (Seiten `/admin/requests`, `/admin/users[/:id]`, `/admin/groups[/:id]`; die Seite „Menü“ `/overview` zeigt das Konto und die Verwaltung für Administratoren) |
-| Zugang beantragen, Tokens, Hinweis „N neue User“, lokale Daten der Übersicht, Gruppen von Swiss Equestrian updaten (2.1, 2.8) | fehlt |
+| Zugang beantragen (2.1) | vorhanden (neuer Client): Karte „Zugang beantragen“ in Albumliste und Übersicht, solange der Nutzer angemeldet, aber nicht freigeschaltet ist; danach „Zugang beantragt“ |
+| Tokens, Hinweis „N neue User“ (2.1, 2.8) | Tokens im neuen Client nur auf der Sync-Seite (anlegen); Hinweis „N offene Anträge“ auf „Verwalten“ vorhanden; Liste und Löschen der Tokens fehlen |
 | Heller und dunkler Modus | vorhanden: `index-yew.html` setzt die Klasse `pf-v6-theme-dark` auf `<html>` nach `prefers-color-scheme` des Systems, auch bei offener Seite; eigene Farben nur als PatternFly-Tokens (`--pf-t--global--…`), ausser auf dem Foto (Overlay, Häkchen) |
 | Albumliste mit Titelbild (2.2) | vorhanden (Karten, Titelbild, Ladefortschritt) |
 | Suche, Offline-Schalter, Live-Updates der Albumliste (2.2) | Suche und Offline-Schalter vorhanden (Knopf je Karte, Filter „Offline“ in der Adresse `offline`); Live-Updates fehlen |
@@ -218,8 +219,8 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Diashow (2.3): Auswahl „Zur Präsentation“ / „Aus Präsentation“ | vorhanden (neuer Client; IndexedDB-Store `diashow`) |
 | Zoom des Rasters (2.3) | fehlt |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
-| Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige, kein Ändern) |
-| Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung 1600; Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen fehlt |
+| Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige; Stichworte ändern im Detailpanel, wartet auf „Speichern“ im Album) |
+| Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung 1600; Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen vorhanden |
 | Detailpanel der Einzelansicht (Name, Aufnahme, Kamera, Tags, Aktionen) | vorhanden (neuer Client): Tags hinzufügen und entfernen (wartet wie im Raster auf „Speichern“ im Album), rechts neben dem Foto ab 900 px, darunter per Info-Knopf (`info` in der Adresse) |
 | Präsentationsfenster (2.5) | vorhanden (neuer Client): `/next/presentation`, zufälliges Foto der Diashow alle 5 s, Nachricht „Jetzt zeigen“ aus der Einzelansicht über einen `BroadcastChannel`, Doppelklick = Vollbild; Knöpfe „Zur Präsentation“ und „Jetzt zeigen“ in der Einzelansicht, Link im Menü |
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |

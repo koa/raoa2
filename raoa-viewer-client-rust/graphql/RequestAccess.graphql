@@ -1,0 +1,6 @@
+mutation RequestAccess($reason: String) {
+    requestAccess(comment: $reason) {
+        ok
+        result
+    }
+}

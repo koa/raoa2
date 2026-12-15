@@ -115,7 +115,7 @@ pub fn Overview() -> Html {
                     </Flex>
                 }
             }
-            None => html! {<p>{"Du bist nicht angemeldet oder hast noch keinen Zugang."}</p>},
+            None => html! {<p>{"Du hast noch keinen Zugang (oder bist nicht angemeldet)."}</p>},
         },
     };
     let stored = (*storage).map(|(used, quota)| {
@@ -136,6 +136,7 @@ pub fn Overview() -> Html {
     html! {
         <AdminPage>
             <Card><CardBody>{account}</CardBody></Card>
+            <crate::components::access::AccessCard/>
             {for stored.map(|stored| html! {
                 <Card>
                     <CardTitle>{"Auf diesem Gerät"}</CardTitle>
