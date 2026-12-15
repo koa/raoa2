@@ -78,6 +78,7 @@ pub fn Sync() -> Html {
         Some(Err(error)) => error.render_error_message(),
         Some(Ok(generated)) => html! {
             <AdminPage>
+                <Tokens/>
                 <Card>
                     <CardTitle>{"Alben sichern"}</CardTitle>
                     <CardBody>
@@ -95,7 +96,6 @@ pub fn Sync() -> Html {
                         </Stack>
                     </CardBody>
                 </Card>
-                <Tokens/>
             </AdminPage>
         },
     }

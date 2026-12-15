@@ -296,17 +296,26 @@ body {
 }
 
 
-/* The presentation window: the photo fills the whole window above the header. */
+/* The presentation: the photo fills the page area next to the navigation (the full screen button of the browser
+   or a double click covers the rest). */
 .presentation {
-  position: fixed;
-  inset: 0;
-  z-index: 1500;
+  position: relative;
+  width: 100%;
+  height: calc(100dvh - 10rem);
+  min-height: 20rem;
   background-color: black;
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
+
+  :root:fullscreen & {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    height: auto;
+  }
 
   & > img {
     width: 100%;
@@ -547,7 +556,7 @@ main.pf-v6-c-page__main {
 }
 .album-offline {
   position: absolute;
-  top: var(--pf-t--global--spacer--sm);
+  bottom: var(--pf-t--global--spacer--sm);
   right: var(--pf-t--global--spacer--sm);
 }
 

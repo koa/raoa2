@@ -99,7 +99,7 @@ pub fn Manage() -> Html {
                             link(AppRoute::Admin { page: AdminRoute::Groups }, "Gruppen", Some(counts.groups)),
                         ]}
                     </List>
-                    <p>
+                    <p style="margin-top: var(--pf-t--global--spacer--md)">
                         <Button variant={ButtonVariant::Secondary} onclick={update_groups}
                             label="Gruppen von Swiss Equestrian aktualisieren"/>
                     </p>

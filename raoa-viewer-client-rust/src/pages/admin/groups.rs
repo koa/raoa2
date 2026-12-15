@@ -93,7 +93,11 @@ pub fn GroupList() -> Html {
             <ListItem key={group.id.clone()}>
                 <Link<AppRoute> {to}>
                     <strong>{group.name.clone()}</strong><br/>
-                    {format!("{} Mitglieder, {} Alben", group.members.iter().map(|m| &m.user.id).collect::<HashSet<_>>().len(), group.can_access.len())}
+                    {{
+                        let members = group.members.iter().map(|m| &m.user.id).collect::<HashSet<_>>().len();
+                        let albums = group.can_access.len();
+                        format!("{} {}, {} {}", members, if members == 1 { "Mitglied" } else { "Mitglieder" }, albums, if albums == 1 { "Album" } else { "Alben" })
+                    }}
                     {fnch.map(|id| format!(", FNCH ID {id}"))}
                 </Link<AppRoute>>
             </ListItem>

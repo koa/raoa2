@@ -65,7 +65,9 @@ struct Row {
 }
 
 async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
-    let response = reqwest::get(url).await.map_err(|e| e.to_string())?;
+    let response = reqwest::get(url)
+        .await
+        .map_err(|_| "Swiss Equestrian ist nicht erreichbar (keine Verbindung?)".to_string())?;
     if !response.status().is_success() {
         return Err(format!("{} von Swiss Equestrian", response.status()));
     }
