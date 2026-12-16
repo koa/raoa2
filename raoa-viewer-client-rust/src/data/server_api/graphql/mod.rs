@@ -1,5 +1,5 @@
 use ::reqwest::{header::HeaderMap, Client};
-use graphql_client::{reqwest::post_graphql, GraphQLQuery};
+use graphql_client::GraphQLQuery;
 use lazy_static::lazy_static;
 use log::warn;
 use reqwest::header::{InvalidHeaderValue, AUTHORIZATION};
@@ -24,6 +24,10 @@ pub struct GraphqlAccessError<Q: GraphQLQuery> {
 }
 
 impl<Q: GraphQLQuery> GraphqlAccessError<Q> {
+    /// The server refused the token, a new sign-in helps.
+    pub fn is_unauthorized(&self) -> bool {
+        matches!(self.detail, GraphqlAccessErrorDetail::Unauthorized)
+    }
     fn type_name() -> &'static str {
         type_name::<Q>()
     }
@@ -62,6 +66,8 @@ pub enum GraphqlAccessErrorDetail {
     InvalidHeaderValue(Rc<InvalidHeaderValue>),
     Reqwest(Rc<reqwest::Error>),
     Response(Box<[graphql_client::Error]>),
+    /// the server does not accept the token (http 401): expired, revoked or not known
+    Unauthorized,
 }
 impl From<InvalidHeaderValue> for GraphqlAccessErrorDetail {
     fn from(value: InvalidHeaderValue) -> Self {
@@ -85,6 +91,7 @@ impl Display for GraphqlAccessErrorDetail {
                 write!(f, "Error on http layer: ")?;
                 std::fmt::Display::fmt(&error, f)
             }
+            GraphqlAccessErrorDetail::Unauthorized => write!(f, "Not signed in (the server refused the token)"),
             GraphqlAccessErrorDetail::Response(errors) => {
                 write!(f, "Error from server:")?;
                 for error in errors.iter() {
@@ -128,9 +135,23 @@ where
             request: request.clone(),
             detail: error.into(),
         })?;
-    let response = post_graphql::<Q, _>(&client, GRAPHQL_URL.as_str(), request.clone())
+    let http = client
+        .post(GRAPHQL_URL.as_str())
+        .json(&Q::build_query(request.clone()))
+        .send()
         .await
         .map_err(|error| GraphqlAccessError {
+            request: request.clone(),
+            detail: error.into(),
+        })?;
+    if http.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(GraphqlAccessError {
+            request,
+            detail: GraphqlAccessErrorDetail::Unauthorized,
+        });
+    }
+    let response: graphql_client::Response<Q::ResponseData> =
+        http.json().await.map_err(|error| GraphqlAccessError {
             request: request.clone(),
             detail: error.into(),
         })?;

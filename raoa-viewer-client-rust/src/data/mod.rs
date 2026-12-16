@@ -3,7 +3,7 @@ use gloo::{
     storage::{LocalStorage, Storage},
 };
 use itertools::Itertools;
-use log::{error, info};
+use log::{error, info, warn};
 use lru::LruCache;
 use ordered_float::OrderedFloat;
 use patternfly_yew::prelude::{Alert, AlertGroup, AlertType};
@@ -187,6 +187,30 @@ impl DataAccess {
             self.login_state.send_replace(LoginState::Idle);
         }
     }
+    /// A graphql call; if the server refuses the token (it looked valid here), the session is dropped, the user signs in
+    /// again and the call is repeated once with the new token.
+    async fn query_signed_in<Q>(
+        &self,
+        token: &str,
+        variables: Q::Variables,
+    ) -> Result<Q::ResponseData, GraphqlAccessError<Q>>
+    where
+        Q: graphql_client::GraphQLQuery,
+        Q::Variables: Clone,
+    {
+        match query::<Q>(token, variables.clone()).await {
+            Err(error) if error.is_unauthorized() => {
+                warn!("The server refused the token, signing in again");
+                self.logout().await;
+                self.login_dismissed.set(false);
+                match self.valid_token_str().await {
+                    Some(new_token) => query::<Q>(&new_token, variables).await,
+                    None => Err(error),
+                }
+            }
+            other => other,
+        }
+    }
     pub async fn logout(&self) {
         LocalStorage::delete(JWT_KEY);
         if let Err(e) = self.login_data_updater.send(None).await {
@@ -243,7 +267,7 @@ impl DataAccess {
                 .map(|e| (e.id(), e))
                 .collect::<HashMap<_, _>>();
             let responses =
-                query::<AllAlbumVersions>(&token, all_album_versions::Variables {}).await?;
+                self.query_signed_in::<AllAlbumVersions>(&token, all_album_versions::Variables {}).await?;
             let album_count = responses.list_albums.len();
             let mut all_albums = Vec::with_capacity(album_count);
             for (idx, album) in responses.list_albums.iter().enumerate() {
@@ -282,7 +306,7 @@ impl DataAccess {
         token: &str,
         album_id: &str,
     ) -> Result<Option<AlbumDetails>, DataAccessError> {
-        let details = query::<GetAlbumDetails>(
+        let details = self.query_signed_in::<GetAlbumDetails>(
             &token,
             get_album_details::Variables {
                 album_id: album_id.to_string(),
@@ -451,7 +475,7 @@ impl DataAccess {
             .valid_token_str()
             .await
             .ok_or(DataAccessError::NotSignedIn)?;
-        query::<Q>(&token, variables)
+        self.query_signed_in::<Q>(&token, variables)
             .await
             .map_err(|e| DataAccessError::Server(e.to_string()))
     }
@@ -613,7 +637,7 @@ impl DataAccess {
                 }
             })
             .collect();
-        let response = query::<Mutate>(&token, mutate::Variables { updates })
+        let response = self.query_signed_in::<Mutate>(&token, mutate::Variables { updates })
             .await
             .map_err(DataAccessError::GraphqlMutate)?;
         if let Some(error) = response.mutate.errors.first() {
@@ -676,7 +700,7 @@ impl DataAccess {
             let mut existing_entries = IntoIterator::into_iter(stored_entries)
                 .map(|e| (e.entry_id().to_string().into_boxed_str(), e))
                 .collect::<HashMap<_, _>>();
-            let responses = query::<AlbumContent>(
+            let responses = self.query_signed_in::<AlbumContent>(
                 &token,
                 album_content::Variables {
                     album_id: id.clone(),
