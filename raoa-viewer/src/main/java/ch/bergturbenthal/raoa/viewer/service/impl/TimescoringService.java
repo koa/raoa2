@@ -52,6 +52,8 @@ public class TimescoringService {
     record EventKey(String path, LocalDate start, LocalDate end) {
     }
 
+    /** a source that does not answer must not hold the album (the running read is shared by all its clients) */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
     private final ObjectMapper mapper = new ObjectMapper();
     private final WebClient client;
     private final Duration refreshInterval;
@@ -131,20 +133,27 @@ public class TimescoringService {
             if (event.isEmpty())
                 return Mono.<String> empty();
             return album.getFullPath().flatMap(key -> running.computeIfAbsent(key,
-                    k -> refresh(album, event.get()).doFinally(s -> running.remove(k)).cache()));
+                    k -> refresh(album, event.get(), k).doFinally(s -> running.remove(k)).cache()));
         });
     }
 
-    private Mono<String> refresh(final GitAccess album, final EventKey event) {
+    /**
+     * @param albumKey
+     *            identifies the album: its question to the source is counted on its own, albums of one event differ
+     */
+    private Mono<String> refresh(final GitAccess album, final EventKey event, final String albumKey) {
         return album.readObject(FILENAME).map(ObjectLoader::getBytes).map(this::parse).map(Optional::of)
-                .defaultIfEmpty(Optional.empty()).flatMap(stored -> {
+                .onErrorResume(ex -> {
+                    log.warn("Ignore the unreadable {} of {}", FILENAME, event.path(), ex);
+                    return Mono.empty();
+                }).defaultIfEmpty(Optional.empty()).flatMap(stored -> {
                     final Instant now = clock.instant();
                     final Instant storedChange = stored
                             .map(d -> Instant.parse(d.path("fetchedAt").asText("1970-01-01T00:00:00Z"))).orElse(null);
                     final Mono<String> storedText = Mono.justOrEmpty(stored.map(JsonNode::toString));
-                    if (!isDue(now, event, storedChange, lastCheck.get(event.path()), refreshInterval))
+                    if (!isDue(now, event, storedChange, lastCheck.get(albumKey), refreshInterval))
                         return storedText;
-                    lastCheck.put(event.path(), now);
+                    lastCheck.put(albumKey, now);
                     return fetch(event, stored.orElse(null)).flatMap(fresh -> {
                         // only a change of the results is written, a read without news leaves the album alone
                         if (stored.isPresent() && fresh.get("parts").equals(stored.get().get("parts")))
@@ -177,7 +186,8 @@ public class TimescoringService {
                     for (final PartResult result : results) {
                         if (result.data() != null) {
                             parts.set(result.part(), result.data());
-                            updates.put(result.part(), result.stamp());
+                            if (!result.stamp().isEmpty())
+                                updates.put(result.part(), result.stamp());
                         }
                     }
                     if (parts.isEmpty())
@@ -194,20 +204,22 @@ public class TimescoringService {
         final String storedStamp = Optional.ofNullable(stamps.get(event.path() + "/" + part))
                 .orElse(stored == null ? null : stored.path("updates").path(part).asText(null));
         final JsonNode storedData = stored == null ? null : stored.path("parts").get(part);
-        return client.get().uri(base + "_update").retrieve().bodyToMono(String.class).map(String::trim)
-                .onErrorResume(ex -> Mono.just("")).flatMap(stamp -> {
+        return client.get().uri(base + "_update").retrieve().bodyToMono(String.class).timeout(REQUEST_TIMEOUT)
+                .map(String::trim).onErrorResume(ex -> Mono.just("")).flatMap(stamp -> {
                     if (!stamp.isEmpty())
                         stamps.put(event.path() + "/" + part, stamp);
                     if (!stamp.isEmpty() && stamp.equals(storedStamp) && storedData != null)
                         return Mono.just(new PartResult(part, stamp, storedData));
                     return client.get().uri(base).exchangeToMono(response -> {
                         final HttpStatusCode status = response.statusCode();
-                        if (status.value() == 404)
-                            return Mono.just(new PartResult(part, "", null));
+                        if (status.value() == 404) {
+                            // a part that is gone from the source stays as it was stored
+                            return Mono.just(new PartResult(part, "", storedData));
+                        }
                         if (!status.is2xxSuccessful())
                             return response.createException().flatMap(Mono::error);
                         return response.bodyToMono(byte[].class).map(body -> new PartResult(part, stamp, parse(body)));
-                    });
+                    }).timeout(REQUEST_TIMEOUT);
                 });
     }
 

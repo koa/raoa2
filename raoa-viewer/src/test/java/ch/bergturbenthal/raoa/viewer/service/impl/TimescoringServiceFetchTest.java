@@ -36,6 +36,7 @@ class TimescoringServiceFetchTest {
     private HttpServer source;
     private final AtomicInteger requests = new AtomicInteger();
     private final AtomicReference<String> version = new AtomicReference<>("1");
+    private volatile boolean dressageGone;
     private final AtomicReference<byte[]> stored = new AtomicReference<>();
     private final AtomicInteger commits = new AtomicInteger();
     private Instant now = Instant.parse("2025-09-19T10:00:00Z");
@@ -48,7 +49,9 @@ class TimescoringServiceFetchTest {
             requests.incrementAndGet();
             final String path = exchange.getRequestURI().getPath();
             byte[] body = null;
-            if (path.endsWith("/JSON/Dressage.json_update") || path.endsWith("/JSON/Marathon.json_update"))
+            if (dressageGone && path.contains("/JSON/Dressage"))
+                body = null;
+            else if (path.endsWith("/JSON/Dressage.json_update") || path.endsWith("/JSON/Marathon.json_update"))
                 body = ("stamp" + version.get()).getBytes(StandardCharsets.UTF_8);
             else if (path.endsWith("/JSON/Dressage.json"))
                 body = ("{\"results\":{\"Class\":{\"results\":[{\"naam\":\"A B\",\"nummer\":1,\"place\":"
@@ -91,6 +94,10 @@ class TimescoringServiceFetchTest {
     }
 
     private GitAccess album() {
+        return album("album-1", stored);
+    }
+
+    private GitAccess album(final String fullPath, final AtomicReference<byte[]> stored) {
         final Updater updater = (Updater) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] { Updater.class }, (proxy, method, args) -> {
                     switch (method.getName()) {
@@ -111,7 +118,7 @@ class TimescoringServiceFetchTest {
                             return Mono.just(AlbumMeta.builder()
                                     .labels(Map.of(TimescoringService.LABEL, "FRA/HARAS.20250917.20250921")).build());
                         case "getFullPath":
-                            return Mono.just("album-1");
+                            return Mono.just(fullPath);
                         case "readObject":
                             final byte[] data = stored.get();
                             return data == null ? Mono.empty()
@@ -139,6 +146,26 @@ class TimescoringServiceFetchTest {
         assertEquals(6, requests.get());
         assertEquals(1, commits.get());
         assertNotNull(stored.get());
+    }
+
+    @Test
+    void aPartThatIsGoneFromTheSourceStaysStored() {
+        askWithClients(1);
+        now = now.plus(Duration.ofMinutes(11));
+        version.set("2");
+        dressageGone = true;
+        askWithClients(1);
+        final String text = new String(stored.get(), StandardCharsets.UTF_8);
+        assertTrue(text.contains("\"Dressage\""), text);
+        assertTrue(text.contains("\"place\":1"), text);
+    }
+
+    @Test
+    void anotherAlbumOfTheSameEventGetsItsOwnCopy() {
+        askWithClients(1);
+        final AtomicReference<byte[]> second = new AtomicReference<>();
+        service.load(album("album-2", second)).block(Duration.ofSeconds(20));
+        assertNotNull(second.get());
     }
 
     @Test
