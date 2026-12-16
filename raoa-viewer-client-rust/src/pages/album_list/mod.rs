@@ -42,6 +42,8 @@ pub struct AlbumList {
     /// when the list was asked for last (ms), the refresh does not repeat within `MIN_REFRESH_MS`
     last_fetch: f64,
     _visible: Option<EventListener>,
+    /// the connection of the live updates, as long as the page is open
+    _live: Option<crate::utils::live::LiveAlbums>,
 }
 
 /// The list is asked again when the tab comes back (but not within this time) and while it stays open.
@@ -59,6 +61,8 @@ pub enum AlbumListMessage {
     DataError(DataAccessError),
     /// the tab came back or the timer ran: ask for new albums
     Refresh,
+    /// the server reports a change of an album: ask at once and bring an offline copy up to date
+    Live(crate::utils::live::AlbumEvent),
 }
 
 #[derive(Debug, Default)]
@@ -105,6 +109,27 @@ impl Component for AlbumList {
                         error!("Cannot refresh the album list: {e}");
                     }
                 });
+                false
+            }
+            AlbumListMessage::Live(event) => {
+                self.last_fetch = js_sys::Date::now();
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    if let Err(e) = fetch_albums(&scope).await {
+                        error!("Cannot refresh the album list: {e}");
+                    }
+                });
+                if event.kind == crate::utils::live::Kind::Modified
+                    && self.offline.contains(&event.id)
+                    && !self.loading.contains_key(&event.id)
+                {
+                    if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                        self.failed.remove(&event.id);
+                        self.loading.insert(event.id.clone(), (0, 0));
+                        spawn_local(cache(ctx.link().clone(), access, event.id));
+                    }
+                    return true;
+                }
                 false
             }
             AlbumListMessage::OfflineList(list) => {
@@ -310,6 +335,12 @@ impl Component for AlbumList {
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
         if first_render {
             self.last_fetch = js_sys::Date::now();
+            if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                self._live = Some(crate::utils::live::LiveAlbums::start(
+                    access,
+                    ctx.link().callback(AlbumListMessage::Live),
+                ));
+            }
             let (alive, link) = (self.alive.clone(), ctx.link().clone());
             spawn_local(async move {
                 loop {

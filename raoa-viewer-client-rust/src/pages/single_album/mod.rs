@@ -48,6 +48,8 @@ pub struct SingleAlbum {
     select_mode: bool,
     /// entering the selection mode added an entry to the history (the back button then ends it)
     select_pushed: bool,
+    /// the connection of the live updates, as long as the page is open
+    _live: Option<crate::utils::live::LiveAlbums>,
     selected: Rc<HashSet<String>>,
     /// the entry of the last click in the selection mode (start of a range with shift)
     last_toggled: Option<String>,
@@ -83,6 +85,8 @@ enum ProcessingState {
 }
 #[derive(Debug)]
 pub enum SingleAlbumMessage {
+    /// the server reports a change of an album: read this one again when it is ours
+    Live(crate::utils::live::AlbumEvent),
     StartProgress,
     FinishProgress,
     EntryList(EntryList),
@@ -393,6 +397,7 @@ impl Component for SingleAlbum {
             facets: Default::default(),
             select_mode: props.select.is_some(),
             select_pushed: false,
+            _live: None,
             last_toggled: None,
             selected: Rc::new(
                 props
@@ -457,6 +462,17 @@ impl Component for SingleAlbum {
             SingleAlbumMessage::UpdateProgress(p) => {
                 self.processing = ProcessingState::Progress(p);
                 true
+            }
+            SingleAlbumMessage::Live(event) => {
+                if event.id == *self.id && event.kind == crate::utils::live::Kind::Modified {
+                    let (scope, id) = (ctx.link().clone(), self.id.clone());
+                    spawn_local(async move {
+                        if let Err(e) = fetch_album_content(&scope, &id).await {
+                            error!("Cannot refresh the album: {e}");
+                        }
+                    });
+                }
+                false
             }
             SingleAlbumMessage::DataError(e) => {
                 self.processing = ProcessingState::Error(e);
@@ -838,6 +854,12 @@ impl Component for SingleAlbum {
 
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
         if first_render {
+            if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                self._live = Some(crate::utils::live::LiveAlbums::start(
+                    access,
+                    ctx.link().callback(SingleAlbumMessage::Live),
+                ));
+            }
             let scope = ctx.link().clone();
             let id = self.id.clone();
             spawn_local(async move {

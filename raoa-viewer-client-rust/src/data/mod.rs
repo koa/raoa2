@@ -242,6 +242,10 @@ impl DataAccess {
     pub async fn bearer_token(&self) -> Option<Box<str>> {
         self.valid_token_str().await
     }
+    /// The token for the connection of a subscription (`None` when nobody is signed in).
+    pub async fn live_token(&self) -> Option<String> {
+        self.valid_token_str().await.map(String::from)
+    }
     async fn valid_token_str(&self) -> Option<Box<str>> {
         self.valid_user_session()
             .await
