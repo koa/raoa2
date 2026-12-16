@@ -282,7 +282,14 @@ pub fn FnchLink(props: &FnchLinkProps) -> Html {
     match &*event {
         Some(event) => {
             let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Overview };
-            html! {<Link<AppRoute> {to}>{"Startlisten"}</Link<AppRoute>>}
+            // the ranking is on the site of the federation (as in the classic client)
+            let ranking = format!("https://info.fnch.ch/#/resultate/veranstaltungen/{event}");
+            html! {
+                <>
+                    <Link<AppRoute> {to}>{"Startlisten"}</Link<AppRoute>>
+                    <a class="pf-v6-u-ml-md" href={ranking} target="_blank" rel="noopener noreferrer">{"Rangliste"}</a>
+                </>
+            }
         }
         None => html! {},
     }

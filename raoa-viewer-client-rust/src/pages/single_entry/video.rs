@@ -84,7 +84,7 @@ pub fn video(props: &VideoProps) -> Html {
             state.set(State::Loading);
             let (state, entry) = (state.clone(), entry.clone());
             spawn_local(async move {
-                match access.download_blob(&entry).await {
+                match access.download_blob(&entry, 1600).await {
                     Ok(blob) => state.set(State::Downloaded(Rc::new(ObjectUrl::from(Blob::from(blob))))),
                     Err(e) => state.set(State::Failed(format!("Das Video kann nicht geladen werden: {e}"))),
                 }

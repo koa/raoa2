@@ -220,7 +220,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Zoom des Rasters (2.3) | vorhanden (neuer Client): Knöpfe „Größer“/„Kleiner“, Strg+Mausrad (Trackpad-Pinch), Zwei-Finger-Pinch; 7 Stufen, gemerkt in localStorage `raoa.zoom` |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige; Stichworte ändern im Detailpanel, wartet auf „Speichern“ im Album) |
-| Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung 1600; Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen vorhanden |
+| Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung in 1600 oder 800 Pixel (Auswahl im Detailpanel, wie im klassischen Client); Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen vorhanden |
 | Detailpanel der Einzelansicht (Name, Aufnahme, Kamera, Tags, Aktionen) | vorhanden (neuer Client): Tags hinzufügen und entfernen (wartet wie im Raster auf „Speichern“ im Album), rechts neben dem Foto ab 900 px, darunter per Info-Knopf (`info` in der Adresse) |
 | Präsentationsfenster (2.5) | vorhanden (neuer Client): `/next/presentation`, zufälliges Foto der Diashow alle 5 s, Nachricht „Jetzt zeigen“ aus der Einzelansicht über einen `BroadcastChannel`, Doppelklick = Vollbild; Knöpfe „Zur Präsentation“ und „Jetzt zeigen“ in der Einzelansicht, Link im Menü |
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
@@ -230,7 +230,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
 | Sync-Skript (2.8) | vorhanden (neuer Client) |
 | FNCH-Update (2.8) | vorhanden (Knopf auf der Seite „Verwalten“, `pages/admin/fnch.rs`: liest die Veranstaltungen im Browser, setzt Gruppen auf die Alben; gegen den echten Dienst nicht getestet) |
-| FNCH-Seiten (2.9) | vorhanden (neuer Client): `/fnch/:veranstaltung`, `…/day/:tag`, `…/startlist/:liste`, Link „Startlisten“ im Album; gegen den echten Dienst getestet (Veranstaltung 59025: Tag- und Startlisten-Seite, Gruppen-Update) |
+| FNCH-Seiten (2.9) | vorhanden (neuer Client): `/fnch/:veranstaltung`, `…/day/:tag`, `…/startlist/:liste`, Links „Startlisten“ und „Rangliste“ (info.fnch.ch, externes Fenster) im Album; gegen den echten Dienst getestet (Veranstaltung 59025: Tag- und Startlisten-Seite, Gruppen-Update) |
 | Timescoring-Ergebnisse (neu, nur neuer Client) | vorhanden: Label `timescoring-event` am Album, Seite `/albums/:id/results?class=…` (Rang, Dressur, Marathon, Hindernisse, Gesamt je Klasse), Label `timescoring-name` an der Gruppe hebt Fahrer hervor (Namen mit `;`). Der Viewer liest menuitslagen.nl nur auf Anfrage (während der Veranstaltung alle 10 Minuten, fehlende Daten auch später) und schreibt `.timescoring.json` im Album nur bei Änderungen. Mit den echten Dateien dreier Veranstaltungen getestet (Parser), der Abruf durch den Viewer selbst nicht |
 
 Von 15 Zeilen sind 6 ganz oder teilweise vorhanden. Die Datenschicht (GraphQL, IndexedDB,

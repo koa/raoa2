@@ -567,10 +567,11 @@ impl DataAccess {
         Ok(())
     }
     /// The file to save or share: the original of a photo, the converted video of a video.
-    pub async fn download_blob(&self, entry: &AlbumEntry) -> Result<web_sys::Blob, DataAccessError> {
+    /// The file of the entry: the original of a photo, a video converted to `video_length` pixels.
+    pub async fn download_blob(&self, entry: &AlbumEntry, video_length: u16) -> Result<web_sys::Blob, DataAccessError> {
         let token = self.valid_token_str().await.ok_or(DataAccessError::NotSignedIn)?;
         let url = if entry.is_video() {
-            server_api::video_url(&entry.album_id, &entry.entry_id, 1600)
+            server_api::video_url(&entry.album_id, &entry.entry_id, video_length)
         } else {
             server_api::original_url(&entry.album_id, &entry.entry_id)
         };

@@ -44,6 +44,8 @@ pub struct SingleEntry {
     busy: bool,
     action_error: Option<String>,
     tag_input: NodeRef,
+    /// the size of a video for download and share (pixels of the longer side)
+    video_length: u16,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -76,6 +78,8 @@ pub enum SingleEntryMessage {
     ActionDone(Option<String>),
     /// add (`true`) or remove a tag of the shown entry; it waits for "Speichern" in the album
     ChangeTag(String, bool),
+    /// the quality of a video for download and share
+    VideoLength(u16),
 }
 #[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
@@ -125,6 +129,7 @@ impl Component for SingleEntry {
             in_diashow: false,
             busy: false,
             action_error: None,
+            video_length: 1600,
         }
     }
 
@@ -341,11 +346,12 @@ impl Component for SingleEntry {
                     return false;
                 };
                 let share = matches!(msg, SingleEntryMessage::Share);
+                let video_length = self.video_length;
                 self.busy = true;
                 self.action_error = None;
                 let scope = ctx.link().clone();
                 spawn_local(async move {
-                    let result = match access.download_blob(&entry).await {
+                    let result = match access.download_blob(&entry, video_length).await {
                         Ok(blob) if share => actions::share(&blob, &entry.name, &entry.name).await.map(|_| ()),
                         Ok(blob) => {
                             actions::save(&blob, &entry.name);
@@ -355,6 +361,10 @@ impl Component for SingleEntry {
                     };
                     scope.send_message(SingleEntryMessage::ActionDone(result.err()));
                 });
+                true
+            }
+            SingleEntryMessage::VideoLength(length) => {
+                self.video_length = length;
                 true
             }
             SingleEntryMessage::ActionDone(error) => {
@@ -458,6 +468,25 @@ impl Component for SingleEntry {
                                 <small>{"Tag-Änderungen warten auf „Speichern“ im Album."}</small>
                             }
                         </StackItem>
+                        {for video.then(|| {
+                            let choose = link.batch_callback(|e: web_sys::Event| {
+                                e.target()
+                                    .and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok())
+                                    .map(|select| SingleEntryMessage::VideoLength(select.value().parse().unwrap_or(1600)))
+                            });
+                            html_nested! {
+                                <StackItem>
+                                    <label>{"Qualität des Videos für Download und Teilen "}
+                                        <span class="pf-v6-c-form-control">
+                                            <select onchange={choose}>
+                                                <option value="1600" selected={self.video_length == 1600}>{"Hoch (1600 Pixel)"}</option>
+                                                <option value="800" selected={self.video_length == 800}>{"Niedrig (800 Pixel)"}</option>
+                                            </select>
+                                        </span>
+                                    </label>
+                                </StackItem>
+                            }
+                        })}
                         <StackItem>
                             <Flex space_items={[SpaceItems::Small]}>
                                 <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
