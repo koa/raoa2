@@ -220,20 +220,20 @@ impl AppRoute {
         match self {
             AppRoute::Home => html! {<AlbumList/>},
             AppRoute::Albums { search, only_offline } => html! {<AlbumList {search} only_offline={only_offline.unwrap_or(false)}/>},
-            AppRoute::Album { id: album_id, view } => match view {
+            AppRoute::Album { id: album_id, view } => { let key = album_id.clone(); match view {
                 AlbumRoute::Grid { focus, filter, select } => {
-                    html! {<SingleAlbum id={album_id} {focus} {filter} {select} top={top} height={height} scroll_top={scroll_top}/>}
+                    html! {<SingleAlbum {key} id={album_id} {focus} {filter} {select} top={top} height={height} scroll_top={scroll_top}/>}
                 }
                 AlbumRoute::Entry {
                     id: entry_id,
                     filter,
                     info,
                 } => {
-                    html!(<SingleEntry {album_id} {entry_id} {filter} info={info.unwrap_or(false)}/>)
+                    html!(<SingleEntry {key} {album_id} {entry_id} {filter} info={info.unwrap_or(false)}/>)
                 }
-                AlbumRoute::Manage => html! {<AlbumManage id={album_id}/>},
-                AlbumRoute::Results { class } => html! {<AlbumResults id={album_id} {class}/>},
-            },
+                AlbumRoute::Manage => html! {<AlbumManage {key} id={album_id}/>},
+                AlbumRoute::Results { class } => html! {<AlbumResults {key} id={album_id} {class}/>},
+            } },
             AppRoute::Overview => html! {<Overview/>},
             AppRoute::Admin { page } => match page {
                 AdminRoute::Requests => html! {<Requests/>},

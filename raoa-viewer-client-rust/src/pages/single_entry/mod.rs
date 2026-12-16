@@ -366,6 +366,16 @@ impl Component for SingleEntry {
         }
     }
 
+    fn changed(&mut self, ctx: &Context<Self>, _old_props: &Self::Properties) -> bool {
+        // an address from outside (not our own `replace`, which carries the entry that is shown already)
+        let props = ctx.props();
+        if *props.entry_id != *self.entry_id && !self.entries_of_album.is_empty() {
+            ctx.link()
+                .send_message(SingleEntryMessage::ActivateEntry(props.entry_id.clone().into_boxed_str()));
+        }
+        true
+    }
+
     fn view(&self, ctx: &Context<Self>) -> Html {
         let image_slider_ref = self.image_slider_ref.clone();
         let video_root_ref = self.video_root_ref.clone();
@@ -566,7 +576,14 @@ fn render_entry(option: &Option<AlbumEntry>) -> Option<VNode> {
     option
         .as_ref()
         .cloned()
-        .map(|entry| if entry.is_video() { html!(<video::Video {entry}/>) } else { html!(<Image {entry}/>) })
+        .map(|entry| {
+            let key = entry.entry_id.to_string();
+            if entry.is_video() {
+                html!(<video::Video {key} {entry}/>)
+            } else {
+                html!(<Image {key} {entry}/>)
+            }
+        })
 }
 async fn fetch_album_content(scope: &Scope<SingleEntry>, id: &str) -> Result<(), FrontendError> {
     let (access, _) = scope
