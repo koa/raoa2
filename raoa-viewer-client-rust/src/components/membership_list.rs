@@ -96,6 +96,20 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                 })
             };
             let editor = periods.map(|periods| {
+                let unlimited = periods.len() == 1 && periods[0] == Period::UNLIMITED;
+                let toggle_unlimited = {
+                    let (on_change, id) = (on_change.clone(), id.clone());
+                    Callback::from(move |state: patternfly_yew::prelude::CheckboxState| {
+                        let unlimited: bool = state.into();
+                        let periods = if unlimited {
+                            vec![Period::UNLIMITED]
+                        } else {
+                            // from today on, without an end: the user changes it from there
+                            vec![Period { from: Some(Local::now().date_naive()), until: None }]
+                        };
+                        on_change.emit((id.clone(), Some(periods)));
+                    })
+                };
                 let ranges = periods.iter().enumerate().map(|(index, period)| {
                     let change = |apply: fn(&mut Period, Option<NaiveDate>)| {
                         let (on_change, id, periods) = (on_change.clone(), id.clone(), periods.clone());
@@ -110,7 +124,11 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                         Callback::from(move |_| {
                             let mut periods = periods.clone();
                             periods.remove(index);
-                            on_change.emit((id.clone(), (!periods.is_empty()).then_some(periods)));
+                            // without a range the membership is unlimited (leaving the group is the check box of the group)
+                            if periods.is_empty() {
+                                periods.push(Period::UNLIMITED);
+                            }
+                            on_change.emit((id.clone(), Some(periods)));
                         })
                     };
                     let state = if period.is_valid() { patternfly_yew::prelude::InputState::Default } else { patternfly_yew::prelude::InputState::Error };
@@ -139,6 +157,8 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                 };
                 html! {
                     <div class="pf-v6-u-ml-lg pf-v6-u-mb-md">
+                        <Checkbox checked={unlimited} onchange={toggle_unlimited} label="Unbegrenzt"/>
+                        if !unlimited {
                         <List r#type={ListType::Plain}>{for ranges}</List>
                         if overlap(periods) {
                             <HelperText><HelperTextItem variant={patternfly_yew::prelude::HelperTextItemVariant::Warning}>
@@ -151,6 +171,7 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                             </HelperTextItem></HelperText>
                         }
                         <Button variant={ButtonVariant::InlineLink} onclick={add} label="Zeitraum hinzufügen"/>
+                        }
                     </div>
                 }
             });
@@ -163,7 +184,7 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
         });
     html! {
         <>
-            <HelperText><HelperTextItem>{"Ohne Zeitraum gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</HelperTextItem></HelperText>
+            <HelperText><HelperTextItem>{"Unbegrenzt gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</HelperTextItem></HelperText>
             <SearchInput aria_label="Suchen" placeholder="Suchen" value={(*search).clone()} onchange={onsearch}/>
             <List r#type={ListType::Plain}>{for rows}</List>
         </>
