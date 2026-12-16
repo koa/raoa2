@@ -1,9 +1,11 @@
-use std::{collections::{HashMap, HashSet}, rc::Rc};
+use std::{cell::Cell, collections::{HashMap, HashSet}, rc::Rc, time::Duration};
+
+use gloo::events::EventListener;
 
 use log::error;
 use patternfly_yew::prelude::{Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Progress, SearchInput, SpaceItems, Spinner, Stack};
 use tokio_stream::StreamExt;
-use yew::{html, html_nested, html::Scope, platform::spawn_local, Callback, Component, Context, Html, Properties};
+use yew::{html, html_nested, html::Scope, platform::{spawn_local, time::sleep}, Callback, Component, Context, Html, Properties};
 use yew_nested_router::{components::Link, prelude::RouterContext};
 
 use crate::{
@@ -33,7 +35,16 @@ pub struct AlbumList {
     loading: HashMap<String, (usize, usize)>,
     /// whether the albums for offline use were brought up to date in this visit
     synced: bool,
+    /// false once the page is gone: ends the timer of the refresh
+    alive: Rc<Cell<bool>>,
+    /// when the list was asked for last (ms), the refresh does not repeat within `MIN_REFRESH_MS`
+    last_fetch: f64,
+    _visible: Option<EventListener>,
 }
+
+/// The list is asked again when the tab comes back (but not within this time) and while it stays open.
+const MIN_REFRESH_MS: f64 = 30_000.0;
+const REFRESH_EVERY: Duration = Duration::from_secs(300);
 #[derive(Debug)]
 pub enum AlbumListMessage {
     OfflineList(Vec<String>),
@@ -44,6 +55,8 @@ pub enum AlbumListMessage {
     UpdateProgress(f64),
     StartProgress,
     DataError(DataAccessError),
+    /// the tab came back or the timer ran: ask for new albums
+    Refresh,
 }
 
 #[derive(Debug, Default)]
@@ -60,11 +73,38 @@ impl Component for AlbumList {
     type Properties = AlbumListProps;
 
     fn create(ctx: &Context<Self>) -> Self {
-        Default::default()
+        let link = ctx.link().clone();
+        let visible = web_sys::window().and_then(|w| w.document()).map(|document| {
+            let watched = document.clone();
+            EventListener::new(&document, "visibilitychange", move |_| {
+                if !watched.hidden() {
+                    link.send_message(AlbumListMessage::Refresh);
+                }
+            })
+        });
+        Self { alive: Rc::new(Cell::new(true)), _visible: visible, ..Default::default() }
+    }
+
+    fn destroy(&mut self, _ctx: &Context<Self>) {
+        self.alive.set(false);
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            AlbumListMessage::Refresh => {
+                let now = js_sys::Date::now();
+                if now - self.last_fetch < MIN_REFRESH_MS {
+                    return false;
+                }
+                self.last_fetch = now;
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    if let Err(e) = fetch_albums(&scope).await {
+                        error!("Cannot refresh the album list: {e}");
+                    }
+                });
+                false
+            }
             AlbumListMessage::OfflineList(list) => {
                 self.offline = list.into_iter().collect();
                 true
@@ -245,6 +285,22 @@ impl Component for AlbumList {
 
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
         if first_render {
+            self.last_fetch = js_sys::Date::now();
+            let (alive, link) = (self.alive.clone(), ctx.link().clone());
+            spawn_local(async move {
+                loop {
+                    sleep(REFRESH_EVERY).await;
+                    if !alive.get() {
+                        break;
+                    }
+                    let visible = web_sys::window()
+                        .and_then(|w| w.document())
+                        .is_some_and(|d| !d.hidden());
+                    if visible {
+                        link.send_message(AlbumListMessage::Refresh);
+                    }
+                }
+            });
             let scope = ctx.link().clone();
             spawn_local(async move {
                 if let Some((access, _)) = scope.context::<Rc<DataAccess>>(Default::default()) {
