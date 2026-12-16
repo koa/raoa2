@@ -228,7 +228,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Speicheranzeige, Daten löschen (2.6) | vorhanden (neuer Client, Seite Übersicht: Belegung laut `navigator.storage.estimate`, „Gespeicherte Daten löschen“ leert Alben, Einträge und Bilder, nicht die wartenden Änderungen) |
 | Offline-Download (2.6) | vorhanden (neuer Client): je Album ein Schalter in der Albumliste; lädt Einträge und je Foto die Stufen für Raster und Bildschirm, beim Öffnen der Liste nachgeführt, solange die Seite offen ist; Videos nur als Standbild; gegen einen echten Server getestet (Album mit 10 Einträgen: 30 Vorschaubilder im Cache, ohne Netz laden Album und Einzelansicht; ohne Verbindung zeigt das Album eine Warnung statt der Fehlerseite) |
 | Import, Album erstellen (2.7) | vorhanden (neuer Client) |
-| Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
+| Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client); das Album lässt sich dort auch umbenennen (neu; der Titel in der Kopfzeile zieht nach, sobald der Server den Namen in seinen Index geschrieben hat, nach etwa 10 Sekunden) |
 | Sync-Skript (2.8) | vorhanden (neuer Client) |
 | FNCH-Update (2.8) | vorhanden (Knopf auf der Seite „Verwalten“, `pages/admin/fnch.rs`: liest die Veranstaltungen im Browser, setzt Gruppen auf die Alben; gegen den echten Dienst nicht getestet) |
 | FNCH-Seiten (2.9) | vorhanden (neuer Client): `/fnch/:veranstaltung`, `…/day/:tag`, `…/startlist/:liste`, Links „Startlisten“ und „Rangliste“ (info.fnch.ch, externes Fenster) im Album; gegen den echten Dienst getestet (Veranstaltung 59025: Tag- und Startlisten-Seite, Gruppen-Update) |

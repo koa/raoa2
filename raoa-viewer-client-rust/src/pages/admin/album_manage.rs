@@ -204,7 +204,7 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                             })
                             .await?;
                     }
-                    if edit.fnch != before.fnch || edit.timescoring != before.timescoring || edit.autoadd != before.autoadd {
+                    if edit.name != before.name || edit.fnch != before.fnch || edit.timescoring != before.timescoring || edit.autoadd != before.autoadd {
                         let mut new_labels = Vec::new();
                         let mut remove_labels = Vec::new();
                         for (name, now, was) in [
@@ -232,7 +232,8 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                             .graphql::<AlbumManageUpdate>(album_manage_update::Variables {
                                 id: id.clone(),
                                 update: album_manage_update::AlbumUpdate {
-                                    new_album_title: None,
+                                    new_album_title: (edit.name != before.name && !edit.name.trim().is_empty())
+                                        .then(|| edit.name.trim().to_string()),
                                     new_title_entry: None,
                                     new_labels,
                                     remove_labels,
@@ -246,6 +247,19 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                 .await;
                 match result {
                     Ok(()) => {
+                        // the stored details (title in the header, album list) follow
+                        // the server writes the new title into its index a few seconds after the change
+                        let (access, id, wanted) = (access.clone(), id.clone(), edit.name.trim().to_string());
+                        spawn_local(async move {
+                            for _ in 0..10 {
+                                match access.refresh_album_details(&id).await {
+                                    Ok(Some(name)) if name == wanted => break,
+                                    Ok(_) if wanted.is_empty() => break,
+                                    _ => {}
+                                }
+                                yew::platform::time::sleep(std::time::Duration::from_secs(3)).await;
+                            }
+                        });
                         message.set(Some("Gespeichert".into()));
                         reload.set(*reload + 1);
                     }
@@ -264,6 +278,11 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                 <CardTitle>{edit.name.clone()}</CardTitle>
                 <CardBody>
                     <Flex space_items={[SpaceItems::Medium]}>
+                        <FlexItem>
+                            <label>{"Name des Albums "}
+                                <TextInput value={edit.name.clone()} onchange={text(|d, v| d.name = v)}/>
+                            </label>
+                        </FlexItem>
                         <FlexItem>
                             <label>{"Auto-Add (neue Dateien ab dieser Zeit) "}
                                 <TextInput r#type={TextInputType::DateTimeLocal} value={edit.autoadd.clone()}
