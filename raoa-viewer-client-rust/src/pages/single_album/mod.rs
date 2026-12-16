@@ -249,18 +249,13 @@ impl SingleAlbum {
         self.written_focus = self.focus.take();
         ctx.link().send_message(SingleAlbumMessage::Recheck);
     }
-    /// Replaces the address by the same one with `focus=<entry in the upper third of the screen>`: whoever comes back
-    /// to this page by the back button of the browser lands where he left. No new history entry.
-    fn write_focus(&mut self, ctx: &Context<Self>) {
-        let Some(list) = self.list_ref.cast::<HtmlElement>() else {
-            return;
-        };
-        let Some(scroller) = list.closest("main").ok().flatten() else {
-            return;
-        };
+    /// The entry in the upper third of the screen (the row that a day header stands for).
+    fn entry_in_view(&self) -> Option<String> {
+        let list = self.list_ref.cast::<HtmlElement>()?;
+        let scroller = list.closest("main").ok().flatten()?;
         let width = list.client_width() as f64;
         if width <= 0.0 || self.entries.is_empty() {
-            return;
+            return None;
         }
         let list_top = list.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top()
             + scroller.scroll_top() as f64;
@@ -275,9 +270,16 @@ impl SingleAlbum {
             .iter()
             .find(|i| matches!(i, Item::Row { .. }))
         else {
+            return None;
+        };
+        Some(self.entries[*start].entry_id.to_string())
+    }
+    /// Replaces the address by the same one with `focus=<entry in the upper third of the screen>`: whoever comes back
+    /// to this page by the back button of the browser lands where he left. No new history entry.
+    fn write_focus(&mut self, ctx: &Context<Self>) {
+        let Some(focus) = self.entry_in_view() else {
             return;
         };
-        let focus = self.entries[*start].entry_id.to_string();
         if self.written_focus.as_deref() == Some(focus.as_str()) {
             return;
         }
@@ -429,6 +431,10 @@ impl Component for SingleAlbum {
                 let zoom = (self.zoom as i32 + delta).clamp(0, ZOOM_RATIOS.len() as i32 - 1) as usize;
                 if zoom == self.zoom {
                     return false;
+                }
+                // the rows change their height: keep the entry that is on screen where it is
+                if self.focus.is_none() {
+                    self.focus = self.entry_in_view();
                 }
                 self.zoom = zoom;
                 if let Err(e) = LocalStorage::set(ZOOM_KEY, zoom) {
