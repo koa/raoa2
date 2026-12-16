@@ -142,6 +142,8 @@ div.overlay {
 }
 
 ol.image-blocks {
+  /* the pinch zooms the grid (see `gestures`), not the page */
+  touch-action: pan-x pan-y;
   list-style: none;
   margin: 0;
   padding: 0;

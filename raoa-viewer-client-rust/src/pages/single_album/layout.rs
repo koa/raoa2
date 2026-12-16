@@ -10,8 +10,13 @@ use std::ops::Range;
 
 /// Height of a day header in pixels (see `li.day-header` in local.scss).
 pub const HEADER_PX: f64 = 40.0;
-/// A row is filled up to this sum of aspect ratios, i.e. it is about `width / ROW_RATIO` high.
-const ROW_RATIO: f64 = 6.0;
+/// A row is filled up to this sum of aspect ratios, i.e. it is about `width / row_ratio` high: the smaller, the bigger
+/// the photos. The user chooses one of `ZOOM_RATIOS`.
+pub const ZOOM_RATIOS: [f64; 7] = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0];
+/// The index in `ZOOM_RATIOS` that is used until the user zooms.
+pub const DEFAULT_ZOOM: usize = 3;
+#[cfg(test)]
+const ROW_RATIO: f64 = ZOOM_RATIOS[DEFAULT_ZOOM];
 /// Sizes of photos taken with the same camera differ by a pixel or two (1.4981 or 1.5019 instead of 1.5): a row may
 /// exceed `ROW_RATIO` by this factor, otherwise four photos of 3:2 land exactly on the limit and the row holds
 /// three or four of them by chance.
@@ -74,7 +79,7 @@ impl Default for Layout {
 }
 
 impl Layout {
-    pub fn new(entries: &[AlbumEntry]) -> Self {
+    pub fn new(entries: &[AlbumEntry], row_ratio: f64) -> Self {
         let mut items = Vec::new();
         let mut group_start = 0;
         while group_start < entries.len() {
@@ -90,22 +95,22 @@ impl Layout {
             let mut sum = 0.0;
             for idx in group_start..group_end {
                 let ratio = aspect_ratio(&entries[idx]);
-                if idx > row_start && sum + ratio > ROW_RATIO * ROW_TOLERANCE {
-                    items.push(Self::row(row_start, idx, sum, false));
+                if idx > row_start && sum + ratio > row_ratio * ROW_TOLERANCE {
+                    items.push(Self::row(row_start, idx, sum, row_ratio, false));
                     row_start = idx;
                     sum = 0.0;
                 }
                 sum += ratio;
             }
-            items.push(Self::row(row_start, group_end, sum, true));
+            items.push(Self::row(row_start, group_end, sum, row_ratio, true));
             group_start = group_end;
         }
         Self::from_items(items)
     }
 
-    fn row(start: usize, end: usize, ratio_sum: f64, last_of_day: bool) -> Item {
-        let fill = if last_of_day && ratio_sum < ROW_RATIO * SHORT_ROW {
-            ROW_RATIO
+    fn row(start: usize, end: usize, ratio_sum: f64, row_ratio: f64, last_of_day: bool) -> Item {
+        let fill = if last_of_day && ratio_sum < row_ratio * SHORT_ROW {
+            row_ratio
         } else {
             ratio_sum
         };
@@ -216,7 +221,7 @@ mod test {
     fn rows_are_filled_up_to_the_ratio() {
         // ratio 1.5 each: four fit (6.0), the fifth starts a new row
         let entries: Vec<_> = (0..5).map(|i| entry(i, 3, 2, Some(1))).collect();
-        let layout = Layout::new(&entries);
+        let layout = Layout::new(&entries, ROW_RATIO);
         let rows: Vec<_> = layout
             .items()
             .iter()
@@ -231,7 +236,7 @@ mod test {
     #[test]
     fn item_at_finds_the_row_of_a_position() {
         let entries: Vec<_> = (0..12).map(|i| entry(i, 3, 2, Some(1))).collect();
-        let layout = Layout::new(&entries);
+        let layout = Layout::new(&entries, ROW_RATIO);
         let width = 1000.0;
         // header, three rows
         for (item, _) in layout.items().iter().enumerate() {
@@ -251,7 +256,7 @@ mod test {
                 entry(i, w, h, Some(1))
             })
             .collect();
-        let rows: Vec<_> = Layout::new(&entries)
+        let rows: Vec<_> = Layout::new(&entries, ROW_RATIO)
             .items()
             .iter()
             .filter_map(|i| match i {
@@ -264,7 +269,7 @@ mod test {
     #[test]
     fn the_last_row_of_a_day_is_not_stretched() {
         let entries: Vec<_> = (0..6).map(|i| entry(i, 3, 2, Some(1))).collect();
-        let heights: Vec<_> = Layout::new(&entries)
+        let heights: Vec<_> = Layout::new(&entries, ROW_RATIO)
             .items()
             .iter()
             .filter_map(|i| match i {
@@ -282,7 +287,7 @@ mod test {
             entry(1, 3, 2, Some(1)),
             entry(2, 3, 2, Some(2)),
         ];
-        let layout = Layout::new(&entries);
+        let layout = Layout::new(&entries, ROW_RATIO);
         assert_eq!(layout.items().len(), 4); // header, row, header, row
         assert_eq!(layout.headers[layout.items().len()], 2);
     }
@@ -291,17 +296,17 @@ mod test {
         let layout = Layout::default();
         assert_eq!(layout.extent(0..0), (0.0, 0));
         assert_eq!(layout.visible(1000.0, 0.0, 800.0), 0..0);
-        assert_eq!(Layout::new(&[]).items().len(), 0);
+        assert_eq!(Layout::new(&[], ROW_RATIO).items().len(), 0);
     }
     #[test]
     fn entries_without_date_get_no_header() {
-        let layout = Layout::new(&[entry(0, 3, 2, None), entry(1, 3, 2, None)]);
+        let layout = Layout::new(&[entry(0, 3, 2, None), entry(1, 3, 2, None)], ROW_RATIO);
         assert_eq!(layout.items().len(), 1);
     }
     #[test]
     fn extent_and_offsets_add_up() {
         let entries: Vec<_> = (0..40).map(|i| entry(i, 3, 2, Some(1 + i as u32 / 10))).collect();
-        let layout = Layout::new(&entries);
+        let layout = Layout::new(&entries, ROW_RATIO);
         let n = layout.items().len();
         let (fraction, headers) = layout.extent(0..n);
         assert_eq!(headers, 4);
@@ -316,7 +321,7 @@ mod test {
     #[test]
     fn visible_range_follows_the_scroll_position() {
         let entries: Vec<_> = (0..20_000).map(|i| entry(i, 3, 2, Some(1 + (i as u32 / 500) % 28))).collect();
-        let layout = Layout::new(&entries);
+        let layout = Layout::new(&entries, ROW_RATIO);
         let n = layout.items().len();
         let (width, view) = (1200.0, 800.0);
         let top = layout.visible(width, 0.0, view);
@@ -336,7 +341,7 @@ mod test {
     fn layout_of_20k_entries_is_fast_enough() {
         let entries: Vec<_> = (0..20_000).map(|i| entry(i, 3 + (i % 3) as u32, 2, Some(1 + (i as u32 / 300) % 28))).collect();
         let start = std::time::Instant::now();
-        let layout = Layout::new(&entries);
+        let layout = Layout::new(&entries, ROW_RATIO);
         let elapsed = start.elapsed();
         assert!(layout.items().len() > 3000);
         assert!(elapsed.as_millis() < 500, "{elapsed:?}");

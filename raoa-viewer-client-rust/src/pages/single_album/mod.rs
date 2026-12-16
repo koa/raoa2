@@ -9,21 +9,22 @@ use crate::{
             params::{FilterParams, IdList},
             routing::{AlbumRoute, AppRoute},
         },
-        single_album::layout::{Item, Layout, HEIGHT_SCALE},
+        single_album::layout::{Item, Layout, DEFAULT_ZOOM, HEIGHT_SCALE, ZOOM_RATIOS},
     },
 };
-use gloo::events::EventListener;
+use gloo::{events::{EventListener, EventListenerOptions}, storage::{LocalStorage, Storage}};
 use log::error;
 use patternfly_yew::prelude::{
     Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress, SpaceItems,
     Spinner, Stack,
 };
-use std::{cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
+use std::{cell::Cell, cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
 use std::time::Duration;
 use tokio_stream::StreamExt;
 use yew::{platform::time::sleep, Callback};
 use yew_nested_router::prelude::RouterContext;
-use web_sys::{window, HtmlElement};
+use wasm_bindgen::JsCast;
+use web_sys::{window, HtmlElement, TouchEvent, WheelEvent};
 use yew::{
     function_component, html, html::Scope, platform::spawn_local, Component, Context, Html,
     NodeRef, Properties,
@@ -64,7 +65,11 @@ pub struct SingleAlbum {
     written_focus: Option<String>,
     /// counts the scroll events, the address is updated when no new one came for a moment
     scroll_generation: u32,
+    /// the size of the photos: index in `ZOOM_RATIOS`, remembered in the browser
+    zoom: usize,
     _resize: Option<EventListener>,
+    /// ctrl + wheel (also the pinch of a trackpad) and the pinch on a touch screen
+    _gestures: Vec<EventListener>,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -83,6 +88,8 @@ pub enum SingleAlbumMessage {
     DataError(DataAccessError),
     /// the window was resized or the list moved: check which items are visible
     Recheck,
+    /// the photos bigger (`-1`) or smaller (`1`)
+    Zoom(i32),
     /// no scrolling since the generation was counted: remember the position in the address
     ScrollSettled(u32),
     /// the selection mode on or off
@@ -120,6 +127,74 @@ pub struct SingleAlbumProps {
 }
 
 mod layout;
+
+/// localStorage: the size of the photos in the grid
+const ZOOM_KEY: &str = "raoa.zoom";
+
+/// Zoom of the grid with the hands: ctrl + wheel (a pinch on a trackpad arrives like that) and the pinch of two
+/// fingers on a touch screen. The page would zoom itself otherwise.
+fn gestures(link: yew::html::Scope<SingleAlbum>) -> Vec<EventListener> {
+    let Some(window) = window() else { return Vec::new() };
+    let mut listeners = Vec::new();
+    let wheel_sum = Rc::new(Cell::new(0.0_f64));
+    {
+        let link = link.clone();
+        listeners.push(EventListener::new_with_options(
+            &window,
+            "wheel",
+            EventListenerOptions::enable_prevent_default(),
+            move |event| {
+                let Some(event) = event.dyn_ref::<WheelEvent>() else { return };
+                if !event.ctrl_key() {
+                    return;
+                }
+                event.prevent_default();
+                wheel_sum.set(wheel_sum.get() + event.delta_y());
+                if wheel_sum.get().abs() >= 40.0 {
+                    // wheel up (negative) = closer = bigger photos
+                    link.send_message(SingleAlbumMessage::Zoom(wheel_sum.get().signum() as i32));
+                    wheel_sum.set(0.0);
+                }
+            },
+        ));
+    }
+    let start = Rc::new(Cell::new(0.0_f64));
+    let distance = |event: &TouchEvent| -> Option<f64> {
+        let touches = event.touches();
+        if touches.length() != 2 {
+            return None;
+        }
+        let (a, b) = (touches.item(0)?, touches.item(1)?);
+        let (dx, dy) = ((a.client_x() - b.client_x()) as f64, (a.client_y() - b.client_y()) as f64);
+        Some((dx * dx + dy * dy).sqrt())
+    };
+    {
+        let start = start.clone();
+        listeners.push(EventListener::new(&window, "touchstart", move |event| {
+            if let Some(event) = event.dyn_ref::<TouchEvent>() {
+                start.set(distance(event).unwrap_or(0.0));
+            }
+        }));
+    }
+    listeners.push(EventListener::new_with_options(
+        &window,
+        "touchmove",
+        EventListenerOptions::enable_prevent_default(),
+        move |event| {
+            let Some(event) = event.dyn_ref::<TouchEvent>() else { return };
+            let (Some(now), true) = (distance(event), start.get() > 0.0) else { return };
+            let factor = now / start.get();
+            if factor > 1.3 {
+                link.send_message(SingleAlbumMessage::Zoom(-1));
+                start.set(now);
+            } else if factor < 0.77 {
+                link.send_message(SingleAlbumMessage::Zoom(1));
+                start.set(now);
+            }
+        },
+    ));
+    listeners
+}
 
 /// Number of items to render as long as the list cannot be measured yet.
 const FALLBACK_ITEMS: usize = 40;
@@ -270,7 +345,7 @@ impl SingleAlbum {
         } else {
             self.filter.apply(&self.all_entries).into_boxed_slice()
         };
-        self.layout = Layout::new(&entries);
+        self.layout = Layout::new(&entries, ZOOM_RATIOS[self.zoom]);
         self.entries = Rc::new(entries);
         self.recheck();
     }
@@ -299,6 +374,7 @@ impl Component for SingleAlbum {
                 link.send_message(SingleAlbumMessage::Recheck)
             })
         });
+        let zoom = LocalStorage::get::<usize>(ZOOM_KEY).ok().filter(|z| *z < ZOOM_RATIOS.len()).unwrap_or(DEFAULT_ZOOM);
         Self {
             id: props.id.clone().into_boxed_str(),
             raw_entries: Rc::new(Box::new([])),
@@ -327,12 +403,26 @@ impl Component for SingleAlbum {
             focus: props.focus.clone(),
             written_focus: props.focus.clone(),
             scroll_generation: 0,
+            zoom,
             _resize: resize,
+            _gestures: gestures(ctx.link().clone()),
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            SingleAlbumMessage::Zoom(delta) => {
+                let zoom = (self.zoom as i32 + delta).clamp(0, ZOOM_RATIOS.len() as i32 - 1) as usize;
+                if zoom == self.zoom {
+                    return false;
+                }
+                self.zoom = zoom;
+                if let Err(e) = LocalStorage::set(ZOOM_KEY, zoom) {
+                    error!("Cannot store the zoom: {e}");
+                }
+                self.refilter();
+                true
+            }
             SingleAlbumMessage::StartProgress => {
                 self.processing = ProcessingState::FetchingInfinite;
                 true
@@ -698,6 +788,10 @@ impl Component for SingleAlbum {
                 {indicator}
                 <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
                     <FlexItem>{select_start}</FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom == 0}
+                        onclick={link.callback(|_| SingleAlbumMessage::Zoom(-1))} label="Größer"/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom + 1 == ZOOM_RATIOS.len()}
+                        onclick={link.callback(|_| SingleAlbumMessage::Zoom(1))} label="Kleiner"/></FlexItem>
                     <FlexItem><crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/></FlexItem>
                     <FlexItem><crate::pages::fnch::FnchLink id={self.id.to_string()}/></FlexItem>
                     <FlexItem><crate::pages::results::ResultsLink id={self.id.to_string()}/></FlexItem>

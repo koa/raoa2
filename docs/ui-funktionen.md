@@ -217,7 +217,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Auswahlmodus im Raster (Schaltfläche „Auswählen“, Klick wählt, „Alle“/„Keine“, Adresse `select`) (2.3) | vorhanden (Shift-Klick wählt den Bereich seit dem letzten Klick; Strg-Klick ist im Auswahlmodus nicht nötig) |
 | Stichworte auf der Auswahl hinzufügen und entfernen (2.3) | vorhanden: Änderungen werden lokal gesammelt (IndexedDB `pending_keywords`, überleben Neuladen), „Speichern (n)“ sendet sie in einem `mutate`, „Abbrechen“ verwirft sie; das Gegenteil einer wartenden Änderung hebt sie auf. Speichern braucht eine Verbindung |
 | Diashow (2.3): Auswahl „Zur Präsentation“ / „Aus Präsentation“ | vorhanden (neuer Client; IndexedDB-Store `diashow`) |
-| Zoom des Rasters (2.3) | fehlt |
+| Zoom des Rasters (2.3) | vorhanden (neuer Client): Knöpfe „Größer“/„Kleiner“, Strg+Mausrad (Trackpad-Pinch), Zwei-Finger-Pinch; 7 Stufen, gemerkt in localStorage `raoa.zoom` |
 | Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige; Stichworte ändern im Detailpanel, wartet auf „Speichern“ im Album) |
 | Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung 1600; Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen vorhanden |
