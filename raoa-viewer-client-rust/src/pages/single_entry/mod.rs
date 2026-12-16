@@ -465,7 +465,7 @@ impl Component for SingleEntry {
         html! {
             <div class="entry-view">
                 <div class="image" ref={video_root_ref}>
-                    <swiper-container ref={image_slider_ref} init="true">
+                    <swiper-container ref={image_slider_ref} init="true" initial-slide="1">
                         <swiper-slide>{render_entry(&self.prev_entry)}</swiper-slide>
                         <swiper-slide>
                             <div class="swiper-zoom-container">
@@ -524,7 +524,8 @@ impl Component for SingleEntry {
                 let swiper = Swiper::new(node);
                 match swiper {
                     Ok(swiper) => {
-                        swiper.set_active_index(1);
+                        // the middle slide is the entry; setting only the index field would leave the first slide on screen
+                        swiper.jump_to(1);
                         swiper.enable_zoom();
                         self.swiper = Some(swiper);
                     }
