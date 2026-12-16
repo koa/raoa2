@@ -93,6 +93,7 @@
 - patternfly-yew's `SearchInput` is a controlled field: pass `value` (the text as typed, lower-case it only when
   filtering), otherwise every key press resets the field and `onchange` gets just the last character. Test inputs
   with real key events (CDP `Input.insertText`), not only with a dispatched `input` event.
+- Before committing a change of the interface look at the affected pages as screenshots in a narrow (320 and 390 px), a middle (800 px) and a wide (1280 px) window, with the long texts of production (10 916 media, long names), not only with the test album; check the geometry as well (a button must not overlap text: compare `getBoundingClientRect` of the buttons with the ranges of the text nodes; clipped text and slides outside the window give false hits, so look at the picture). The album card keeps room for its button with `padding-block-end` of the card body (the button is positioned over the corner).
 - Colors only as PatternFly tokens (`var(--pf-t--global--…)`), never fixed values: the dark mode (class
   `pf-v6-theme-dark` on `<html>`, set from `prefers-color-scheme` by a script in `index-yew.html`) depends on it.
 - Dates and times go through `utils::locale` (language of the browser), not a fixed locale or `chrono` formats.

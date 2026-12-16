@@ -577,6 +577,10 @@ main.pf-v6-c-page__main {
 .album-card {
   position: relative;
 }
+/* the button lies over the lower right corner of the card: the text keeps its own room above it */
+.album-card .pf-v6-c-card__body {
+  padding-block-end: 3.25rem;
+}
 .album-offline {
   position: absolute;
   bottom: var(--pf-t--global--spacer--sm);
