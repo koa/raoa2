@@ -77,6 +77,7 @@
   runs (day before the start to the day after the end) every `refresh-interval` (default 10 min, per pod); after the event
   once per run of the server, as long as the copy was not changed after the event. Every change is a commit in the album, so
   clients see a new album version while the event runs.
+- Subscriptions (`albumModified`, websocket `/graphqlws`, protocol `graphql-transport-ws`): a browser cannot send a header with a websocket, so the client sends the token in the parameters of `connection_init` (`{"Token": …}`); `WebSocketAuthInterceptor` (listed in `@Import` of `RaoaViewerApplication`, the scan does not reach the root package) decodes it like a http token and hands the security context to the request through the Reactor context (key `SecurityContext.class.getName()`; a thread local set in `intercept` does not reach the data fetcher). Without a valid token the connection is anonymous and sees no album. Test locally with node: connect, `connection_init`, `subscribe`.
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 

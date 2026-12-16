@@ -34,7 +34,7 @@ import java.util.Enumeration;
 @SpringBootApplication()
 @EnableConfigurationProperties(ViewerProperties.class)
 @Import({ RaoaElasticConfiguration.class, ResourceServerConfig.class, AuthProvidersConfig.class, LocalJwtConfig.class,
-        NextClientConfig.class })
+        NextClientConfig.class, WebSocketAuthInterceptor.class })
 @ComponentScan(basePackageClasses = { DefaultAuthorizationManager.class, AlbumListController.class })
 @EnableScheduling
 public class RaoaViewerApplication {
