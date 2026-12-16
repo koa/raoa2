@@ -48,6 +48,12 @@ pub struct SingleAlbum {
     select_mode: bool,
     /// entering the selection mode added an entry to the history (the back button then ends it)
     select_pushed: bool,
+    /// the filter panel is open (laid over the grid, below the bar)
+    filter_open: bool,
+    /// the functions are folded out below the header (narrow window)
+    menu_open: bool,
+    /// how often the place in the header was missing when the page was drawn
+    host_tries: u8,
     /// the connection of the live updates, as long as the page is open
     _live: Option<crate::utils::live::LiveAlbums>,
     selected: Rc<HashSet<String>>,
@@ -98,6 +104,12 @@ pub enum SingleAlbumMessage {
     Zoom(i32),
     /// no scrolling since the generation was counted: remember the position in the address
     ScrollSettled(u32),
+    /// the filter panel on or off
+    ToggleFilter,
+    /// the functions below the header on or off
+    ToggleMenu,
+    /// the header was not there yet when the page was drawn: draw again
+    HostReady,
     /// the selection mode on or off
     SelectMode(bool),
     /// (entry id, shift held)
@@ -399,6 +411,9 @@ impl Component for SingleAlbum {
             facets: Default::default(),
             select_mode: props.select.is_some(),
             select_pushed: false,
+            filter_open: false,
+            menu_open: false,
+            host_tries: 0,
             _live: None,
             last_toggled: None,
             selected: Rc::new(
@@ -441,6 +456,15 @@ impl Component for SingleAlbum {
                     error!("Cannot store the zoom: {e}");
                 }
                 self.refilter();
+                true
+            }
+            SingleAlbumMessage::ToggleMenu => {
+                self.menu_open = !self.menu_open;
+                true
+            }
+            SingleAlbumMessage::HostReady => true,
+            SingleAlbumMessage::ToggleFilter => {
+                self.filter_open = !self.filter_open;
                 true
             }
             SingleAlbumMessage::StartProgress => {
@@ -832,22 +856,43 @@ impl Component for SingleAlbum {
                 html! {<li {key}><ImageRow {images} {height} filter={self.filter.clone()} {selected} {on_toggle}/></li>}
             }
         });
-        html! {
+        // the functions live in the header (`#header-actions`), the grid has the whole page
+        let actions = html! {
+            <div class="album-actions">
+                <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::ToggleMenu)}
+                    label={if self.menu_open { "Funktionen ▴" } else { "Funktionen ▾" }}/>
+                <div class={if self.menu_open { "actions-drop open" } else { "actions-drop" }}>
+                    <div class="actions-buttons">
+                        {select_start}
+                        <Button variant={if self.filter.is_empty() { ButtonVariant::Secondary } else { ButtonVariant::Primary }}
+                            size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::ToggleFilter)}
+                            label={if self.filter_open { "Filter ▴" } else { "Filter ▾" }}/>
+                        <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom == 0}
+                            onclick={link.callback(|_| SingleAlbumMessage::Zoom(-1))} label="Größer"/>
+                        <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom + 1 == ZOOM_RATIOS.len()}
+                            onclick={link.callback(|_| SingleAlbumMessage::Zoom(1))} label="Kleiner"/>
+                        <crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/>
+                        <crate::pages::fnch::FnchLink id={self.id.to_string()}/>
+                        <crate::pages::results::ResultsLink id={self.id.to_string()}/>
+                    </div>
+                    if self.filter_open {
+                        <div class="actions-panel">
+                            <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
+                        </div>
+                    }
+                </div>
+            </div>
+        };
+        let portal = window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("header-actions"))
+            .map(|host| yew::create_portal(actions, host));
+        html! {<>
+            {portal}
             <div>
                 {pending_bar}
                 {indicator}
-                <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
-                    <FlexItem>{select_start}</FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom == 0}
-                        onclick={link.callback(|_| SingleAlbumMessage::Zoom(-1))} label="Größer"/></FlexItem>
-                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom + 1 == ZOOM_RATIOS.len()}
-                        onclick={link.callback(|_| SingleAlbumMessage::Zoom(1))} label="Kleiner"/></FlexItem>
-                    <FlexItem><crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/></FlexItem>
-                    <FlexItem><crate::pages::fnch::FnchLink id={self.id.to_string()}/></FlexItem>
-                    <FlexItem><crate::pages::results::ResultsLink id={self.id.to_string()}/></FlexItem>
-                </Flex>
                 {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}
-                <FilterPanel filter={self.filter.clone()} facets={self.facets.clone()}/>
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
                     {before}
                     {for items}
@@ -855,7 +900,7 @@ impl Component for SingleAlbum {
                 </ol>
                 {select_bar}
             </div>
-        }
+        </>}
     }
 
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
@@ -878,6 +923,17 @@ impl Component for SingleAlbum {
                     error!("Cannot get album list: {e}");
                 }
                 scope.send_message(SingleAlbumMessage::FinishProgress);
+            });
+        }
+        // the header may be drawn after this page: ask again a moment later
+        if self.host_tries < 50
+            && window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("header-actions")).is_none()
+        {
+            self.host_tries += 1;
+            let link = ctx.link().clone();
+            spawn_local(async move {
+                sleep(Duration::from_millis(100)).await;
+                link.send_message(SingleAlbumMessage::HostReady);
             });
         }
         self.scroll_to_focus(ctx);

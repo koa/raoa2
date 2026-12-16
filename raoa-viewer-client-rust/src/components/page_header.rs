@@ -3,7 +3,7 @@
 
 use crate::pages::app::routing::AppRoute;
 use patternfly_yew::prelude::{
-    Breadcrumb, BreadcrumbRouterItem, Icon, Toolbar, ToolbarContent, ToolbarElementModifier, ToolbarItem,
+    Breadcrumb, BreadcrumbRouterItem, Icon, Toolbar, ToolbarContent, ToolbarItem,
 };
 use yew::{function_component, html, html_nested, Html, Properties};
 use yew_nested_router::components::Link;
@@ -11,8 +11,6 @@ use yew_nested_router::components::Link;
 #[derive(Clone, PartialEq, Properties)]
 pub struct PageHeaderProps {
     pub route: AppRoute,
-    /// The element the login button is rendered into.
-    pub login_button: Html,
 }
 
 #[function_component]
@@ -30,6 +28,7 @@ pub fn PageHeader(props: &PageHeaderProps) -> Html {
         html_nested! {<BreadcrumbRouterItem<AppRoute> {to}>{label}</BreadcrumbRouterItem<AppRoute>>}
     });
     html! {
+        <div class="header-bar">
         <Toolbar>
             <ToolbarContent>
                 <ToolbarItem>
@@ -39,13 +38,12 @@ pub fn PageHeader(props: &PageHeaderProps) -> Html {
                         <div class="header-crumbs"><Breadcrumb>{for crumbs}</Breadcrumb></div>
                     </div>
                 </ToolbarItem>
-                <ToolbarItem modifiers={[ToolbarElementModifier::End]}>
-                    <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln"><span class="ui-switch-long">{"Klassische Oberfläche"}</span><span class="ui-switch-short">{"Klassisch"}</span></a>
-                </ToolbarItem>
                 <ToolbarItem>
-                    {props.login_button.clone()}
+                    // the page may put its functions here (portal, e.g. the album)
+                    <div id="header-actions" class="header-actions"></div>
                 </ToolbarItem>
             </ToolbarContent>
         </Toolbar>
+        </div>
     }
 }

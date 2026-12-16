@@ -8,7 +8,7 @@ use crate::{
         },
         DataAccess,
     },
-    components::{admin::PersonRow, login::use_watch},
+    components::{admin::PersonRow, login::{use_watch, LoginControl}},
     pages::app::routing::{AdminRoute, AppRoute},
 };
 use patternfly_yew::prelude::{Badge, Icon, Nav, NavGroup, NavList, NavRouterItem};
@@ -101,6 +101,20 @@ pub struct NavProps {
     pub info: NavInfo,
 }
 
+/// "Klassische Oberfläche" (the same page in the classic client) and sign out.
+#[function_component]
+pub fn AccountActions() -> Html {
+    let route = yew_nested_router::prelude::use_router::<AppRoute>()
+        .and_then(|router| router.active_target.clone())
+        .unwrap_or_else(AppRoute::albums);
+    html! {
+        <div class="account-actions">
+            <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln">{"Klassische Oberfläche"}</a>
+            <LoginControl/>
+        </div>
+    }
+}
+
 /// The sidebar content: the user, the main pages, and for editors and administrators the rest.
 #[function_component]
 pub fn SideNav(props: &NavProps) -> Html {
@@ -113,6 +127,7 @@ pub fn SideNav(props: &NavProps) -> Html {
             </div>
         }
     });
+    let account = html! {<div class="pf-v6-u-px-md pf-v6-u-pb-md"><AccountActions/></div>};
     let photos = (info.can_edit || info.can_manage_users).then(|| {
         html! {
             <NavGroup title="Fotos">
@@ -145,6 +160,7 @@ pub fn SideNav(props: &NavProps) -> Html {
     html! {
         <>
             {user}
+            {account}
             <Nav>
                 <NavList>
                     <NavRouterItem<AppRoute> to={AppRoute::albums()} predicate={Callback::from(|route: AppRoute| is_albums(&route))}>{"Alben"}</NavRouterItem<AppRoute>>
@@ -181,11 +197,25 @@ pub fn BottomTabs(props: &NavProps) -> Html {
     if !top_level {
         return html! {};
     }
+    let account_open = use_state(|| false);
+    let toggle = {
+        let account_open = account_open.clone();
+        Callback::from(move |_| account_open.set(!*account_open))
+    };
     html! {
+        <>
+        if *account_open {
+            <div class="account-sheet"><AccountActions/></div>
+        }
         <nav class="bottom-tabs" aria-label="Hauptnavigation">
             {tab(AppRoute::albums(), Icon::Image, "Alben", current(is_albums), 0)}
             {tab(AppRoute::Overview, Icon::User, "Übersicht", current(|r| matches!(r, AppRoute::Overview)), 0)}
             {info.can_manage_users.then(|| tab(admin(), Icon::Cog, "Verwalten", current(|r| matches!(r, AppRoute::Admin { .. })), info.open_requests))}
+            <button type="button" class={if *account_open { "bottom-tab current" } else { "bottom-tab" }} onclick={toggle}>
+                <span aria-hidden="true">{Icon::User}</span>
+                <span>{"Konto"}</span>
+            </button>
         </nav>
+        </>
     }
 }

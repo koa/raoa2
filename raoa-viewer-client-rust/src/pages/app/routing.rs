@@ -262,8 +262,8 @@ impl AppRoute {
             } => html! {<AuthCallback {provider} {code} {state} {error}/>},
         }
     }
-    pub fn switch_header(self, login_button: Html) -> Html {
-        html! {<PageHeader route={self} {login_button}/>}
+    pub fn switch_header(self) -> Html {
+        html! {<PageHeader route={self}/>}
     }
     /// The address of the same page in the classic client, with `ui=classic` so that the choice is stored.
     /// The same table is in the start script of `index-yew.html` (`toClassic`); filter names are the same in both.

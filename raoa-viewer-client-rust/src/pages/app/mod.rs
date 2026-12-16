@@ -10,7 +10,7 @@ use yew::{
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
 
 use crate::{
-    components::{login::{LoginControl, LoginOverlay}, main_nav::{use_nav_info, BottomTabs, SideNav}},
+    components::{login::LoginOverlay, main_nav::{use_nav_info, BottomTabs, SideNav}},
     data::{server_api::fetch_settings, DataAccess, DataAccessError},
     error::FrontendError,
     login,
@@ -66,11 +66,10 @@ impl yew::Component for App {
 
     fn view(&self, _ctx: &Context<Self>) -> Html {
         if let Some(context) = self.data.clone() {
-            let login_button = html!(<LoginControl/>);
             html! {
             <ContextProvider<Rc<DataAccess>> context={context.clone()}>
                 <Router<AppRoute> default={AppRoute::albums()}>
-                    <MainPage {login_button}/>
+                    <MainPage/>
                 </Router<AppRoute>>
                 <LoginOverlay access={context}/>
             </ContextProvider<Rc<DataAccess>>>
@@ -109,13 +108,8 @@ impl yew::Component for App {
     }
 }
 
-#[derive(PartialEq, Properties)]
-struct MainProps {
-    login_button: Html,
-}
-
 #[function_component(MainPage)]
-fn main_page(props: &MainProps) -> Html {
+fn main_page() -> Html {
     let top = use_state_eq(|| 0);
     let height = use_state_eq(|| 0);
     let scroll_top = use_state_eq(|| 0);
@@ -133,9 +127,8 @@ fn main_page(props: &MainProps) -> Html {
         })
     };
     let nav_info = use_nav_info();
-    let login_button = props.login_button.clone();
     let tools = html! {
-        <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header(login_button.clone())}/>
+        <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header()}/>
     };
     html! {
         <BackdropViewer>

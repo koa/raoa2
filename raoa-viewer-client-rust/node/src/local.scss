@@ -263,22 +263,32 @@ body {
   white-space: nowrap;
 }
 
-.ui-switch-short {
-  display: none;
+/* sign out and the switch to the classic client: in the sidebar and in the sheet over the bottom tabs */
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
 }
 
-@media (max-width: 600px) {
-  .ui-switch {
-    font-size: 0.75rem;
-  }
+.account-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 4rem;
+  z-index: 200;
+  padding: var(--pf-t--global--spacer--md);
+  background: var(--pf-t--global--background--color--primary--default);
+  border-top: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+  box-shadow: var(--pf-t--global--box-shadow--md--top);
+}
 
-  .ui-switch-long {
-    display: none;
-  }
-
-  .ui-switch-short {
-    display: inline;
-  }
+button.bottom-tab {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  font-family: inherit;
 }
 
 .image-entry.selectable {
@@ -610,5 +620,84 @@ main.pf-v6-c-page__main {
   & tr.fnch-known {
     font-weight: var(--pf-t--global--font--weight--body--bold);
     background: var(--pf-t--global--background--color--secondary--default);
+  }
+}
+
+/* Functions of a page in the header (the album puts them there with a portal). Enough room: the buttons stand in the
+   header line and the filters open as a panel under it. Too narrow: one button "Funktionen" opens the buttons and the
+   filters as a panel under the header. The container is the header line, not the window. */
+.header-bar {
+  position: relative;
+  container-type: inline-size;
+  /* a size container has no width of its own: take what the masthead leaves */
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.pf-v6-c-toolbar__item:has(> .header-actions:empty) {
+  display: none;
+}
+
+.album-actions {
+  display: flex;
+  align-items: center;
+}
+
+.actions-drop {
+  display: none;
+}
+
+.actions-drop.open {
+  display: block;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+  background: var(--pf-t--global--background--color--primary--default);
+  border-bottom: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+  box-shadow: var(--pf-t--global--box-shadow--md);
+}
+
+.actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+}
+
+.actions-panel {
+  margin-block-start: var(--pf-t--global--spacer--sm);
+}
+
+@container (min-width: 1100px) {
+  .album-actions > button {
+    display: none;
+  }
+  .actions-drop,
+  .actions-drop.open {
+    display: contents;
+  }
+  .actions-buttons {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .actions-panel {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    max-height: 75vh;
+    overflow-y: auto;
+    margin: 0;
+    padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+    background: var(--pf-t--global--background--color--primary--default);
+    border-bottom: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+    box-shadow: var(--pf-t--global--box-shadow--md);
   }
 }
