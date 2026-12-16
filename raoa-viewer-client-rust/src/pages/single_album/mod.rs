@@ -15,7 +15,7 @@ use crate::{
 use gloo::{events::{EventListener, EventListenerOptions}, storage::{LocalStorage, Storage}};
 use log::error;
 use patternfly_yew::prelude::{
-    Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress, SpaceItems,
+    Alert, AlertType, Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress, SpaceItems,
     Spinner, Stack,
 };
 use std::{cell::Cell, cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
@@ -782,6 +782,13 @@ impl Component for SingleAlbum {
             ProcessingState::Progress(value) => {
                 html! {<Progress description="Lade Album Inhalt" {value}/>}
             }
+            // the stored state is on screen: a hint instead of an error page
+            ProcessingState::Error(error) if !self.raw_entries.is_empty() => html! {
+                <Alert inline=true r#type={AlertType::Warning}
+                    title="Der Server ist nicht erreichbar. Gezeigt wird der gespeicherte Stand.">
+                    {yew::AttrValue::from(error.lookup_error_message().1.into_owned())}
+                </Alert>
+            },
             ProcessingState::Error(error) => error.render_error_message(),
         };
         let end = self.layout.items().len();

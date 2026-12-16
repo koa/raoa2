@@ -225,7 +225,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Präsentationsfenster (2.5) | vorhanden (neuer Client): `/next/presentation`, zufälliges Foto der Diashow alle 5 s, Nachricht „Jetzt zeigen“ aus der Einzelansicht über einen `BroadcastChannel`, Doppelklick = Vollbild; Knöpfe „Zur Präsentation“ und „Jetzt zeigen“ in der Einzelansicht, Link im Menü |
 | Lokaler Cache: IndexedDB für Alben und Einträge, Cache API für Bilder (2.6) | vorhanden |
 | Speicheranzeige, Daten löschen (2.6) | vorhanden (neuer Client, Seite Übersicht: Belegung laut `navigator.storage.estimate`, „Gespeicherte Daten löschen“ leert Alben, Einträge und Bilder, nicht die wartenden Änderungen) |
-| Offline-Download (2.6) | vorhanden (neuer Client): je Album ein Schalter in der Albumliste; lädt Einträge und je Foto die Stufen für Raster und Bildschirm, beim Öffnen der Liste nachgeführt, solange die Seite offen ist; Videos nur als Standbild; gegen einen echten Server nicht getestet |
+| Offline-Download (2.6) | vorhanden (neuer Client): je Album ein Schalter in der Albumliste; lädt Einträge und je Foto die Stufen für Raster und Bildschirm, beim Öffnen der Liste nachgeführt, solange die Seite offen ist; Videos nur als Standbild; gegen einen echten Server getestet (Album mit 10 Einträgen: 30 Vorschaubilder im Cache, ohne Netz laden Album und Einzelansicht; ohne Verbindung zeigt das Album eine Warnung statt der Fehlerseite) |
 | Import, Album erstellen (2.7) | vorhanden (neuer Client) |
 | Nutzer, Gruppen, Album verwalten (2.8) | vorhanden (neuer Client) |
 | Sync-Skript (2.8) | vorhanden (neuer Client) |
