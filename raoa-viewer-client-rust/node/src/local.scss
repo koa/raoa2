@@ -774,3 +774,8 @@ button.name-toggle {
 .result-box div > a {
   white-space: normal;
 }
+
+.result-hint {
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--sm);
+}

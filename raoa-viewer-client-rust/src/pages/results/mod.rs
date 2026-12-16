@@ -99,10 +99,18 @@ fn photo_link(album: &str, photos: &[(i64, String)], t: i64, text: String) -> Ht
     }
 }
 
-/// The times of a driver: start of the dressage test and the obstacles of the marathon, each with a link to the photos.
+/// The times of a driver: start of the dressage test, the obstacles of the marathon and the start in the cones, each
+/// with a link to the photos.
 fn times(starter: &Starter, album: &str, photos: &[(i64, String)]) -> Html {
     let dressage = starter.dressage_start.map(|start| {
         html! {<div>{"Dressur, Start: "}{photo_link(album, photos, start, day_time(start))}</div>}
+    });
+    let cones = starter.cones_start.map(|start| {
+        let text = day_time(start.at);
+        html! {<div>
+            {"Hindernisfahren, Start: "}{if start.estimated { "ca. " } else { "" }}{photo_link(album, photos, start.at, text)}
+            {if start.estimated { html! {<span class="result-hint">{" (aus der Startreihenfolge berechnet)"}</span>} } else { html! {} }}
+        </div>}
     });
     let obstacles = (!starter.obstacles.is_empty()).then(|| {
         html! {
@@ -116,10 +124,10 @@ fn times(starter: &Starter, album: &str, photos: &[(i64, String)]) -> Html {
             </div>
         }
     });
-    if dressage.is_none() && obstacles.is_none() {
+    if dressage.is_none() && obstacles.is_none() && cones.is_none() {
         return html! {<div>{"Keine Zeiten bekannt."}</div>};
     }
-    html! {<>{for dressage}{for obstacles}</>}
+    html! {<>{for dressage}{for obstacles}{for cones}</>}
 }
 
 #[derive(Properties, PartialEq)]
@@ -147,7 +155,7 @@ fn ClassTable(props: &ClassTableProps) -> Html {
                 _ => String::new(),
             })
             .unwrap_or_default();
-        let has_times = starter.dressage_start.is_some() || !starter.obstacles.is_empty();
+        let has_times = starter.dressage_start.is_some() || !starter.obstacles.is_empty() || starter.cones_start.is_some();
         let is_open = open.as_deref() == Some(starter.number.as_str());
         let toggle = {
             let (open, number) = (open.clone(), starter.number.clone());

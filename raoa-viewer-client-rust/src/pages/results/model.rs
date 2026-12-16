@@ -23,6 +23,13 @@ pub struct Obstacle {
     pub seconds: Option<f64>,
 }
 
+/// A moment as milliseconds since 1970, `estimated` when it was computed and not given by the source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    pub at: i64,
+    pub estimated: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Starter {
     pub number: String,
@@ -33,6 +40,10 @@ pub struct Starter {
     /// the start of the dressage test with its date (`volgorde` of the source), milliseconds since 1970
     pub dressage_start: Option<i64>,
     pub obstacles: Vec<Obstacle>,
+    /// the start in the cones: given for the drivers of a team, for the others computed from the order of the start
+    pub cones_start: Option<Start>,
+    /// place in the start order of the cones (`volgorde`)
+    pub cones_order: Option<i64>,
     pub dressage: Option<Score>,
     pub marathon: Option<Score>,
     pub cones: Option<Score>,
@@ -125,6 +136,44 @@ fn obstacles(item: &Value) -> Vec<Obstacle> {
     list
 }
 
+/// The start of every driver that the team results name for one part (`Dressage`, `Marathon`, `Cones`): by number.
+fn team_starts(parts: &Value, part: &str) -> HashMap<String, i64> {
+    let mut starts = HashMap::new();
+    let teams = parts.pointer(&format!("/{part}/end_team_results")).and_then(Value::as_object);
+    for team_class in teams.into_iter().flat_map(|t| t.values()) {
+        let list = team_class.get("results").and_then(Value::as_array);
+        for driver in list.into_iter().flatten().flat_map(|team| team.get("drivers").and_then(Value::as_array).into_iter().flatten()) {
+            let Some(number) = driver.get("nr").and_then(text) else { continue };
+            for result in driver.get("results").and_then(Value::as_array).into_iter().flatten() {
+                if result.get("competition").and_then(Value::as_str) == Some(part) {
+                    if let Some(at) = result.get("start_time").and_then(Value::as_str).and_then(millis) {
+                        starts.insert(number.clone(), at);
+                    }
+                }
+            }
+        }
+    }
+    starts
+}
+
+/// The start of the driver with this place in the start order, between the known ones of the class (the drivers start
+/// at a fixed distance, 4 minutes in the data seen); beyond the first or last known one it goes on with the distance of
+/// the two nearest. At least two known starts are needed, otherwise nothing is guessed.
+fn estimate(anchors: &[(i64, i64)], order: i64) -> Option<i64> {
+    if anchors.len() < 2 {
+        return None;
+    }
+    let after = anchors.partition_point(|a| a.0 <= order);
+    let (a, b) = match after {
+        0 => (anchors[0], anchors[1]),
+        n if n == anchors.len() => (anchors[n - 2], anchors[n - 1]),
+        n => (anchors[n - 1], anchors[n]),
+    };
+    let per_place = (b.1 - a.1) as f64 / (b.0 - a.0) as f64;
+    // starts that go backwards or stand still are no schedule
+    (per_place > 0.0).then(|| a.1 + ((order - a.0) as f64 * per_place).round() as i64)
+}
+
 fn key(class: &str, number: &str) -> (String, String) {
     (class.to_string(), number.to_string())
 }
@@ -201,6 +250,7 @@ pub fn parse(json: &str) -> Result<Results, String> {
         let k = entry(&class, &number, &mut order);
         let starter = starters.entry(k).or_default();
         base(item, starter);
+        starter.cones_order = item.get("volgorde").and_then(place);
         starter.cones = Some(Score {
             points: item.get("cones").and_then(points).unwrap_or_default(),
             place: item.get("place_cones").and_then(place),
@@ -213,6 +263,30 @@ pub fn parse(json: &str) -> Result<Results, String> {
                 place: item.get("place_total").and_then(place),
                 status: status(item.get("total_status")),
             });
+        }
+    }
+    // the start in the cones: the teams of the event carry the start of every part for their drivers
+    let known = team_starts(parts, "Cones");
+    for ((_, number), starter) in starters.iter_mut() {
+        starter.cones_start = known.get(number).map(|at| Start { at: *at, estimated: false });
+    }
+    let mut classes_seen: Vec<String> = starters.keys().map(|(c, _)| c.clone()).collect();
+    classes_seen.sort();
+    classes_seen.dedup();
+    for class in classes_seen {
+        // (order, start) of the drivers whose start is known, by order
+        let mut anchors: Vec<(i64, i64)> = starters
+            .iter()
+            .filter(|((c, _), _)| *c == class)
+            .filter_map(|(_, s)| Some((s.cones_order?, s.cones_start.filter(|st| !st.estimated)?.at)))
+            .collect();
+        anchors.sort();
+        anchors.dedup_by_key(|a| a.0);
+        for ((c, _), starter) in starters.iter_mut() {
+            if *c == class && starter.cones_start.is_none() {
+                starter.cones_start =
+                    starter.cones_order.and_then(|order| estimate(&anchors, order)).map(|at| Start { at, estimated: true });
+            }
         }
     }
     let mut by_class: BTreeMap<String, Vec<Starter>> = BTreeMap::new();
@@ -322,6 +396,44 @@ mod tests {
         {"nummer":"10","naam":"MADSEN Annette","land":"DEN","rubriek":"Pony Single","cones":null,"total":null,"place_total":null,"start_status":"finished"}]}}}"#;
 
     #[test]
+    fn estimates_the_start_between_known_ones() {
+        let m = 60_000;
+        let anchors = [(9, 100 * m), (23, 156 * m), (26, 168 * m)];
+        assert_eq!(estimate(&anchors, 10), Some(104 * m));
+        assert_eq!(estimate(&anchors, 24), Some(160 * m));
+        // before the first and after the last: the distance of the two nearest
+        assert_eq!(estimate(&anchors, 7), Some(92 * m));
+        assert_eq!(estimate(&anchors, 28), Some(176 * m));
+        // one known start is no basis, nor a schedule that runs backwards
+        assert_eq!(estimate(&[(9, 100 * m)], 10), None);
+        assert_eq!(estimate(&[(9, 100 * m), (10, 90 * m)], 12), None);
+    }
+
+    #[test]
+    fn takes_the_cones_start_of_teams_and_computes_the_rest() {
+        let doc = r#"{"parts":{"Cones":{
+          "results":[
+            {"nummer":"1","naam":"A","rubriek":"Pony Single","volgorde":"0","start_status":"finished"},
+            {"nummer":"2","naam":"B","rubriek":"Pony Single","volgorde":"1","start_status":"finished"},
+            {"nummer":"3","naam":"C","rubriek":"Pony Single","volgorde":"2","start_status":"finished"},
+            {"nummer":"4","naam":"D","rubriek":"Pony Single","volgorde":"3","start_status":"finished"}],
+          "end_team_results":{"0":{"results":[{"drivers":[
+            {"nr":1,"name":"A","results":[
+              {"competition":"Dressage","start_time":"2025-09-18T17:10:00.000+02:00"},
+              {"competition":"Cones","start_time":"2025-09-21T11:00:00.000+02:00"}]},
+            {"nr":4,"name":"D","results":[{"competition":"Cones","start_time":"2025-09-21T11:12:00.000+02:00"}]}]}]}}}}}"#;
+        let results = parse(doc).unwrap();
+        let by = |n: &str| results.classes[0].starters.iter().find(|s| s.number == n).unwrap().cones_start;
+        let eleven = millis("2025-09-21T11:00:00.000+02:00").unwrap();
+        // given: the cones, not the dressage of the same driver
+        assert_eq!(by("1"), Some(Start { at: eleven, estimated: false }));
+        assert_eq!(by("4"), Some(Start { at: eleven + 12 * 60_000, estimated: false }));
+        // computed between the two known ones: 4 minutes per place
+        assert_eq!(by("2"), Some(Start { at: eleven + 4 * 60_000, estimated: true }));
+        assert_eq!(by("3"), Some(Start { at: eleven + 8 * 60_000, estimated: true }));
+    }
+
+    #[test]
     fn reads_the_start_times() {
         let doc = r#"{"parts":{
           "Dressage":{"results":{"Pony Single":{"results":[
@@ -411,6 +523,10 @@ mod real_data {
             println!("{}: {} classes", path.display(), results.classes.len());
             for class in &results.classes {
                 let with_total = class.starters.iter().filter(|s| s.total.is_some()).count();
+                let exact = class.starters.iter().filter(|s| s.cones_start.is_some_and(|c| !c.estimated)).count();
+                let guessed = class.starters.iter().filter(|s| s.cones_start.is_some_and(|c| c.estimated)).count();
+                let dressage = class.starters.iter().filter(|s| s.dressage_start.is_some()).count();
+                println!("  {}: cones start exact={exact} computed={guessed} dressage start={dressage}", class.name);
                 println!("  {} starters={} with_total={} first={:?}", class.name, class.starters.len(), with_total, class.starters.first().map(|s| (&s.name, &s.total)));
             }
             assert!(!results.classes.is_empty());

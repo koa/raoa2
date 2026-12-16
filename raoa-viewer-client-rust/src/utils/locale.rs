@@ -46,12 +46,13 @@ pub fn time(millis: i64) -> String {
     format(&from_millis(millis), &options(&[("hour", "numeric"), ("minute", "2-digit"), ("second", "2-digit")]))
 }
 
-/// "Sa., 20. Sept. · 10:42": day and time of a point in time, short (the sign while scrolling the grid).
+/// "Sa., 20. Sept. 2025, 10:42": day and time of a point in time in one piece, as the language of the browser writes it
+/// (the sign while scrolling the grid, the times of the drivers).
 pub fn day_time(millis: i64) -> String {
-    let date = from_millis(millis);
-    let day = format(&date, &options(&[("weekday", "short"), ("day", "numeric"), ("month", "short"), ("year", "numeric")]));
-    let time = format(&date, &options(&[("hour", "numeric"), ("minute", "2-digit")]));
-    format!("{day} · {time}")
+    format(
+        &from_millis(millis),
+        &options(&[("weekday", "short"), ("day", "numeric"), ("month", "short"), ("year", "numeric"), ("hour", "numeric"), ("minute", "2-digit")]),
+    )
 }
 
 /// Date and time of a point in time.
