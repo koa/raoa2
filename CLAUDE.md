@@ -222,6 +222,8 @@
   `<name>-es-http-certs-public` (HTTP-CA, `ca.crt`); `<name>-es-remote-ca` ist die CA der Transportschicht und passt nicht. Der Init-Container nutzt dieselbe Java-Version
   wie die Anwendung (`eclipse-temurin:21-jre`), denn er kopiert `lib/security` samt `java.security` in den Pod. Ein JVM-weites
   Trust-All gibt es nicht mehr; neue Pods mit ES-Zugriff brauchen denselben Init-Container.
+  Die Job-Pods des Media-Processors (Basis-Image distroless, anderes Java-Home als `/opt/java/openjdk`) lesen die gemountete
+  `lib/security` nicht: sie bekommen den Truststore über `JAVA_TOOL_OPTIONS` (`-Djavax.net.ssl.trustStore=/security/cacerts`).
 - Login im Profil `local` (`LocalJwtConfig`, per `@Import` eingebunden, da `@ComponentScan` das Root-Paket nicht
   scannt): RSA-Schlüsselpaar nach `${RAOA_DIR}/jwt-{public,private}.pem` erzeugen und ein RS256-JWT signieren mit
   `iss=https://accounts.google.com`, `sub=<raoa.superuser>`, `exp`, `name`, `email`, `email_verified=true` (fehlt
