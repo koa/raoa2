@@ -207,6 +207,8 @@
   `email_verified`, schlägt `requestAccess` mit NPE fehl). Der Superuser entsteht nur über die Mutation
   `requestAccess`; der Koordinator legt ihn im Minutentakt (`InitAdminUserIfMissing`) an und setzt danach das
   Superuser-Flag (ein weiterer Lauf).
+- Ohne `RAOA_VIEWER_CLIENT_PROPERTIES_GOOGLE_CLIENT_ID` (beliebiger Text, z. B. `local-test`) liefert `/config` `googleClientId: null` und der neue Client meldet "error decoding response body". Den lokalen Media-Processor des Koordinators gibt man mit `SPRING_APPLICATION_JSON` mit (`{"raoa":{"coordinator":{"local-processor-command":["java","-Dspring.profiles.active=local","-cp","<target/classes>:<Classpath>","ch.bergturbenthal.raoa.processor.media.RaoaMediaProcessor"]}}}`). Den Viewer nach einem neuen Client-Jar (`mvn … -pl raoa-viewer-client-rust install`) neu starten, er liest `/next/` beim Start aus dem Jar.
+- Browser-Tests gegen den echten Viewer: Chromium headless per CDP (`--remote-debugging-port`), Token aus dem Profil `local` in localStorage `jwt` (als JSON-String) setzen, `window.google` durch ein leeres Objekt ersetzen (`Page.addScriptToEvaluateOnNewDocument`); für Touch `Emulation.setTouchEmulationEnabled` und `Input.dispatchTouchEvent`. Websocket der Subscription: Node (`new WebSocket(url, 'graphql-transport-ws')`, `connection_init` mit `{Token}`).
 - JVM-Locale: mit `LC_ALL=C.utf8` starten, sonst scheitern Dateien mit Umlauten (`InvalidPathException`).
 - Grosse Alben (Zehntausende Dateien, >60 GB) brauchen Stunden: der Poller schreibt `AlbumData` erst nach der
   Verarbeitung. Für schnelle Tests im `--shared`-Klon einen Commit mit Teilmenge der Dateien erzeugen
