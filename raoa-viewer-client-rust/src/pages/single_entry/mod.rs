@@ -28,8 +28,8 @@ pub struct SingleEntry {
     entry_id: Box<str>,
     image_slider_ref: NodeRef,
     video_root_ref: NodeRef,
-    swiper: Option<Swiper>,
-    slide_change_listener: Option<Closure<dyn Fn(Event)>>,
+    key_listener: Option<gloo::events::EventListener>,
+    slide_change_listener: Option<gloo::events::EventListener>,
     processing_state: ProcessingState,
     entries_of_album: Box<[AlbumEntry]>,
     /// tag changes that wait for "Speichern" in the grid: shown here as well
@@ -88,6 +88,15 @@ pub struct SingleEntryProps {
     pub info: bool,
 }
 
+impl SingleEntry {
+    /// The swiper of the element as it is now. The element initializes itself a moment after the first render and
+    /// replaces its swiper then, so a handle kept from the first render would be a destroyed one.
+    fn swiper(&self) -> Option<Swiper> {
+        let node = self.image_slider_ref.cast::<HtmlElement>()?;
+        Swiper::new(node).ok().inspect(|swiper| swiper.enable_zoom())
+    }
+}
+
 impl Component for SingleEntry {
     type Message = SingleEntryMessage;
     type Properties = SingleEntryProps;
@@ -103,7 +112,7 @@ impl Component for SingleEntry {
             entry_id: props.entry_id.clone().into_boxed_str(),
             image_slider_ref: Default::default(),
             video_root_ref: Default::default(),
-            swiper: None,
+            key_listener: None,
             slide_change_listener: None,
             processing_state: Default::default(),
             entries_of_album: Box::new([]),
@@ -122,20 +131,20 @@ impl Component for SingleEntry {
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             SingleEntryMessage::SlideNext => {
-                if let Some(swiper) = &self.swiper {
+                if let Some(swiper) = self.swiper() {
                     swiper.slide_next();
                 }
                 false
             }
             SingleEntryMessage::SlidePrev => {
-                if let Some(swiper) = &self.swiper {
+                if let Some(swiper) = self.swiper() {
                     swiper.slide_prev();
                 }
                 false
             }
             SingleEntryMessage::OnSlideChange(_) => {
                 // after the transition: the slides get their new neighbours and the middle one is shown again
-                if let Some(swiper) = &self.swiper {
+                if let Some(swiper) = self.swiper() {
                     let replacement = match swiper.active_index() {
                         0 => Some(self.prev_entry.as_ref()),
                         2 => Some(self.next_entry.as_ref()),
@@ -498,7 +507,7 @@ impl Component for SingleEntry {
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
         if !first_render {
             // the slides hold the new neighbours now: show the middle one again, without animation
-            if let Some(swiper) = &self.swiper {
+            if let Some(swiper) = self.swiper() {
                 swiper.update();
                 if swiper.active_index() != 1 {
                     swiper.jump_to(1);
@@ -507,34 +516,42 @@ impl Component for SingleEntry {
         }
         if first_render {
             if let Some(node) = self.image_slider_ref.cast::<HtmlElement>() {
-                let scope = ctx.link();
-                let slide_change =
-                    scope.callback(SingleEntryMessage::OnSlideChange);
-                let listener = Closure::<dyn Fn(Event)>::wrap(Box::new(move |e: Event| {
-                    slide_change.emit(e)
-                }));
-
-                node.add_event_listener_with_callback(
+                // The element is replaced by a new one a moment after the first render (the web component
+                // initializes itself), so a listener on the element would be lost: the events bubble to the document.
+                let slide_change = ctx.link().callback(SingleEntryMessage::OnSlideChange);
+                self.slide_change_listener = Some(gloo::events::EventListener::new(
+                    &gloo::utils::document(),
                     "swiperslidechangetransitionend",
-                    listener.as_ref().unchecked_ref(),
-                )
-                .unwrap();
-
-                self.slide_change_listener = Some(listener);
-                let swiper = Swiper::new(node);
-                match swiper {
-                    Ok(swiper) => {
-                        // the middle slide is the entry; setting only the index field would leave the first slide on screen
-                        swiper.jump_to(1);
-                        swiper.enable_zoom();
-                        self.swiper = Some(swiper);
+                    move |e| slide_change.emit(e.clone()),
+                ));
+                // arrow keys, unless a field has the focus
+                let slide = ctx.link().clone();
+                self.key_listener = Some(gloo::events::EventListener::new(&gloo::utils::window(), "keydown", move |e| {
+                    let Some(e) = e.dyn_ref::<web_sys::KeyboardEvent>() else { return };
+                    if e.alt_key() || e.ctrl_key() || e.meta_key() {
+                        return;
                     }
-                    Err(e) => {
-                        error!("Cannot initialize swiper {e}");
+                    let in_field = e
+                        .target()
+                        .and_then(|t| t.dyn_into::<HtmlElement>().ok())
+                        .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") || t.is_content_editable());
+                    if in_field {
+                        return;
                     }
+                    match e.key().as_str() {
+                        "ArrowRight" => slide.send_message(SingleEntryMessage::SlideNext),
+                        "ArrowLeft" => slide.send_message(SingleEntryMessage::SlidePrev),
+                        _ => {}
+                    }
+                }));
+                if let Some(swiper) = self.swiper() {
+                    // the middle slide is the entry; setting only the index field would leave the first slide on screen
+                    swiper.jump_to(1);
+                } else {
+                    error!("Cannot initialize swiper");
                 }
                 let id = self.album_id.clone();
-                let scope = scope.clone();
+                let scope = ctx.link().clone();
                 spawn_local(async move {
                     if let Err(e) = fetch_album_content(&scope, &id).await {
                         error!("Cannot get album list: {e}");
