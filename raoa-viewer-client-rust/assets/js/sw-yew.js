@@ -4,8 +4,9 @@
 // The data (albums, entries, previews) is kept by the app in IndexedDB and the Cache API, not here.
 
 const CACHE = "raoa-next-v2";
-// files of older builds (their names carry a hash) are dropped when the cache grows past this
-const MAX_ENTRIES = 40;
+// files of older builds (their names carry a hash) are dropped when the cache grows past this; one build has about
+// 120 files (PatternFly fonts and images), only the albums are big and they are not kept here (cache "thumbnails")
+const MAX_ENTRIES = 300;
 const SHELL = "/next/";
 
 // the oldest kept files go first (keys() lists them in the order they were stored)
