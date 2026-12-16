@@ -46,6 +46,8 @@ pub struct SingleAlbum {
     facets: Rc<Facets>,
     /// the selection mode and what is selected; the address carries it only while it is short
     select_mode: bool,
+    /// entering the selection mode added an entry to the history (the back button then ends it)
+    select_pushed: bool,
     selected: Rc<HashSet<String>>,
     /// the entry of the last click in the selection mode (start of a range with shift)
     last_toggled: Option<String>,
@@ -299,7 +301,7 @@ impl SingleAlbum {
     }
     /// Writes the selection mode into the address (`replace`). The ids are listed only up to `MAX_SELECT_IN_URL`;
     /// a longer selection lives in the page only.
-    fn write_select(&self, ctx: &Context<Self>) {
+    fn write_select(&self, ctx: &Context<Self>, push: bool) {
         let Some((router, _)) = ctx
             .link()
             .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
@@ -319,14 +321,19 @@ impl SingleAlbum {
                 }
                 IdList(ids)
             });
-            router.replace(AppRoute::Album {
+            let target = AppRoute::Album {
                 id,
                 view: AlbumRoute::Grid {
                     filter,
                     select,
                     focus,
                 },
-            });
+            };
+            if push {
+                router.push(target);
+            } else {
+                router.replace(target);
+            }
         }
     }
     /// Shows the raw entries with the waiting tag changes.
@@ -385,6 +392,7 @@ impl Component for SingleAlbum {
             filter: props.filter.clone(),
             facets: Default::default(),
             select_mode: props.select.is_some(),
+            select_pushed: false,
             last_toggled: None,
             selected: Rc::new(
                 props
@@ -456,9 +464,19 @@ impl Component for SingleAlbum {
             }
             SingleAlbumMessage::Recheck => self.recheck(),
             SingleAlbumMessage::SelectMode(on) => {
-                self.select_mode = on;
                 self.selected = Default::default();
-                self.write_select(ctx);
+                if !on && self.select_pushed {
+                    // back to the entry of the history from before: it ends the mode in the address as well
+                    self.select_pushed = false;
+                    self.select_mode = false;
+                    if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
+                        let _ = history.back();
+                    }
+                    return true;
+                }
+                self.select_mode = on;
+                self.select_pushed = on;
+                self.write_select(ctx, on);
                 true
             }
             SingleAlbumMessage::Toggle(id, shift) => {
@@ -477,12 +495,12 @@ impl Component for SingleAlbum {
                 }
                 self.last_toggled = Some(id);
                 self.selected = Rc::new(selected);
-                self.write_select(ctx);
+                self.write_select(ctx, false);
                 true
             }
             SingleAlbumMessage::SelectAll => {
                 self.selected = Rc::new(self.entries.iter().map(|e| e.entry_id.to_string()).collect());
-                self.write_select(ctx);
+                self.write_select(ctx, false);
                 true
             }
             SingleAlbumMessage::ChangeTag(keyword, add) => {
@@ -605,7 +623,7 @@ impl Component for SingleAlbum {
             }
             SingleAlbumMessage::SelectNone => {
                 self.selected = Default::default();
-                self.write_select(ctx);
+                self.write_select(ctx, false);
                 true
             }
             SingleAlbumMessage::ScrollSettled(generation) => {
@@ -619,9 +637,11 @@ impl Component for SingleAlbum {
 
     fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
         let mode = ctx.props().select.is_some();
-        if mode != self.select_mode {
+        let mode_changed = mode != self.select_mode;
+        if mode_changed {
             // the address was changed from outside (back button)
             self.select_mode = mode;
+            self.select_pushed = self.select_pushed && mode;
             self.selected = Rc::new(
                 ctx.props()
                     .select
@@ -658,9 +678,9 @@ impl Component for SingleAlbum {
                 link.send_message(SingleAlbumMessage::ScrollSettled(generation));
             });
             // only a change of the visible items needs a new rendering, not every scrolled pixel
-            self.recheck()
+            self.recheck() || mode_changed
         } else {
-            false
+            mode_changed
         }
     }
 
