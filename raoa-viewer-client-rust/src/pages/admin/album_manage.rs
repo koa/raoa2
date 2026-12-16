@@ -302,6 +302,7 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                 <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
                 <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
             </Tabs<Section>>
+            <crate::utils::unsaved::UnsavedGuard {changed}/>
             {body}
             {(*message).clone().map(notice)}
             <Flex space_items={[SpaceItems::Small]}>

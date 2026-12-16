@@ -402,6 +402,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                 <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
                 <Tab<Section> index={Section::Albums} title={format!("Alben ({})", edit.albums.len())}/>
             </Tabs<Section>>
+            <crate::utils::unsaved::UnsavedGuard {changed}/>
             {body}
             {(*message).clone().map(notice)}
             <Flex space_items={[SpaceItems::Small]}>

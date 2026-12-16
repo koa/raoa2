@@ -2,6 +2,7 @@ pub mod iterator;
 pub mod locale;
 pub mod storage;
 pub mod swiper;
+pub mod unsaved;
 
 pub fn host() -> String {
     let location = web_sys::window().unwrap().location();

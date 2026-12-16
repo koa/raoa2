@@ -329,6 +329,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                 <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
                 <Tab<Section> index={Section::Albums} title={format!("Alben ({})", edit.albums.len())}/>
             </Tabs<Section>>
+            <crate::utils::unsaved::UnsavedGuard {changed}/>
             {body}
             {(*message).clone().map(notice)}
             <Flex space_items={[SpaceItems::Small]}>
