@@ -138,6 +138,10 @@ Cache, Import).
   wären nützlich: Alter der Albumliste je Pod, Alter des Autoadd-Index je Pod und die Zeit zwischen Ereignis und
   Sichtbarkeit im anderen Pod.
 
+## Weitere Abfragen im Viewer (kein Ereignis, nur Hinweis)
+- `TimescoringService` merkt sich je Pod, wann es die Quelle zuletzt gefragt hat (`lastCheck`); zwei Pods fragen während einer
+  Veranstaltung also unabhängig, höchstens je einmal pro Intervall. Das Ergebnis steht danach als Commit im Album.
+
 ## Nicht in dieser Liste
 - Browser-Caches (Service Worker, `DataService` im Client) sind kein Pod-zu-Pod-Ereignis. Sie hängen aber am
   Ereignis 4: Solange der Viewer das Ereignis nicht kennt, kennt es der Browser nicht.

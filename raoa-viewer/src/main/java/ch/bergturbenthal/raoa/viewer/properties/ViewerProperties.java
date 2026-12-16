@@ -20,6 +20,16 @@ public class ViewerProperties {
     private Duration mediaUrlValidity = Duration.ofHours(6);
     /** Development only (profile "local"): public key (x509, pem) that signs the accepted JWTs, see LocalJwtConfig. */
     private File localJwtPublicKey;
+    /** Results of the driving competitions at menuitslagen.nl (timescoring), see TimescoringService. */
+    private Timescoring timescoring = new Timescoring();
+
+    @Data
+    public static class Timescoring {
+        /** where the results are read from */
+        private String baseUrl = "https://results.menuitslagen.nl";
+        /** how often the server looks for new results while an event is running */
+        private Duration refreshInterval = Duration.ofMinutes(10);
+    }
 
     @Data
     public static class AuthProvider {

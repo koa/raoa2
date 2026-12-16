@@ -12,6 +12,7 @@ import ch.bergturbenthal.raoa.viewer.model.graphql.KeywordCount;
 import ch.bergturbenthal.raoa.viewer.model.graphql.LabelValue;
 import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
 import ch.bergturbenthal.raoa.viewer.model.graphql.UserReference;
+import ch.bergturbenthal.raoa.viewer.service.impl.TimescoringService;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jetbrains.annotations.NotNull;
@@ -38,10 +39,19 @@ public class AlbumQuery {
     public static final String TYPE_NAME = "Album";
     private final DataViewService dataViewService;
     private final AlbumList albumList;
+    private final TimescoringService timescoringService;
 
-    public AlbumQuery(final DataViewService dataViewService, final AlbumList albumList) {
+    public AlbumQuery(final DataViewService dataViewService, final AlbumList albumList,
+            final TimescoringService timescoringService) {
         this.dataViewService = dataViewService;
         this.albumList = albumList;
+        this.timescoringService = timescoringService;
+    }
+
+    /** The stored results of the album; the server looks for new ones only while the event runs. */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public Mono<String> timescoring(Album album) {
+        return albumList.getAlbum(album.getId()).flatMap(timescoringService::load);
     }
 
     @SchemaMapping(typeName = TYPE_NAME)

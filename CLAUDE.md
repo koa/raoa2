@@ -68,6 +68,13 @@
   `/dev/dri/renderD128`. A failing hardware encode falls back to libx264 for that file; after 3 failures in a row the
   processor stays on software. All diagnostics carry the log prefix `[hwenc]` (ffmpeg build, devices, per-file
   `encoder=… exit=… took=…`, stderr tail on failure). Helm: `videoEncoder.mode/vaapiDevice/vaapiHwDecode/vaapiKbpsPerMegapixel/logFile/supplementalGroups`; the `raoa.processor.*` values go to the ConfigMap `<name>-media-processor`, which every job reads at its start (no coordinator restart needed, a changed value counts for the next job), not to the env of the job template. The node selection for videos is `raoa.coordinator.video-resource` (resource name to count, default `squat.ai/video: 1`, requested only by video jobs; a configured map is merged with the default).
+- Results of driving competitions (timescoring, `TimescoringService`, GraphQL `Album.timescoring`): an album names its event in
+  the label `timescoring-event` (`FRA/HARAS.20250917.20250921`, or the address of the results page). The files Dressage,
+  Marathon and Cones of `results.menuitslagen.nl` (`raoa.viewer.timescoring.base-url`) are kept in the album in the hidden
+  file `.timescoring.json` (committed by the viewer), so the live source is asked only while the event runs: from the day
+  before the start to the day after the end, at most every `refresh-interval` (default 10 min, per pod, an update stamp
+  `*.json_update` avoids downloading unchanged files), once more after the end, then never. Without a stored copy the source
+  is read once. Every change is a commit in the album, so clients see a new album version every few minutes during the event.
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 
