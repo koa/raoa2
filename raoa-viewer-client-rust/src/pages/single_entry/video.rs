@@ -9,9 +9,10 @@ use crate::{
     },
     components::image::Image,
 };
+use gloo::file::{Blob, ObjectUrl};
 use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonVariant};
 use std::rc::Rc;
-use yew::{function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html, Properties};
+use yew::{function_component, Event, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html, Properties};
 
 #[derive(Properties, PartialEq)]
 pub struct VideoProps {
@@ -23,6 +24,9 @@ enum State {
     Still,
     Loading,
     Playing(String),
+    /// the signed link did not work (for example another server instance does not know the key): the file loaded
+    /// with the normal sign-in
+    Downloaded(Rc<ObjectUrl>),
     Failed(String),
 }
 
@@ -65,9 +69,34 @@ pub fn video(props: &VideoProps) -> Html {
             });
         })
     };
+    // the video tag could not load the link: fetch the file with the authorization header instead
+    let fallback = {
+        let state = state.clone();
+        let entry = props.entry.clone();
+        let access = use_context::<Rc<DataAccess>>();
+        Callback::from(move |_: Event| {
+            let Some(access) = access.clone() else {
+                return;
+            };
+            if !matches!(&*state, State::Playing(_)) {
+                return;
+            }
+            state.set(State::Loading);
+            let (state, entry) = (state.clone(), entry.clone());
+            spawn_local(async move {
+                match access.download_blob(&entry).await {
+                    Ok(blob) => state.set(State::Downloaded(Rc::new(ObjectUrl::from(Blob::from(blob))))),
+                    Err(e) => state.set(State::Failed(format!("Das Video kann nicht geladen werden: {e}"))),
+                }
+            });
+        })
+    };
     match &*state {
         State::Playing(src) => html! {
-            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={src.clone()}></video>
+            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={src.clone()} onerror={fallback}></video>
+        },
+        State::Downloaded(url) => html! {
+            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={String::from(&***url)}></video>
         },
         other => html! {
             <div class="entry-video-still">

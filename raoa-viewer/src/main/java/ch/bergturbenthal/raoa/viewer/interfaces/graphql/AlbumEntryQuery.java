@@ -3,11 +3,13 @@ package ch.bergturbenthal.raoa.viewer.interfaces.graphql;
 import ch.bergturbenthal.raoa.elastic.model.AlbumEntryData;
 import ch.bergturbenthal.raoa.viewer.model.graphql.AlbumEntry;
 import java.time.OffsetDateTime;
+import org.eclipse.jgit.lib.ObjectId;
 import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import ch.bergturbenthal.raoa.libs.service.ThumbnailFilenameService;
 import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
 import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
 import org.springframework.graphql.data.method.annotation.Argument;
@@ -19,9 +21,12 @@ public class AlbumEntryQuery {
     private static final String TYPE_NAME = "AlbumEntry";
 
     private final MediaUrlSigner mediaUrlSigner;
+    private final ThumbnailFilenameService thumbnailFilenameService;
 
-    public AlbumEntryQuery(final MediaUrlSigner mediaUrlSigner) {
+    public AlbumEntryQuery(final MediaUrlSigner mediaUrlSigner,
+            final ThumbnailFilenameService thumbnailFilenameService) {
         this.mediaUrlSigner = mediaUrlSigner;
+        this.thumbnailFilenameService = thumbnailFilenameService;
     }
 
     @SchemaMapping(typeName = TYPE_NAME)
@@ -46,6 +51,10 @@ public class AlbumEntryQuery {
      */
     @SchemaMapping(typeName = TYPE_NAME)
     public String videoStreamUri(AlbumEntry entry, @Argument int maxLength) {
+        // not converted yet: no link (the client says so instead of showing a player that stays black)
+        if (!thumbnailFilenameService
+                .findVideoThumbnailOf(entry.getAlbum().getId(), ObjectId.fromString(entry.getId()), maxLength).exists())
+            return null;
         final MediaUrlSigner.Signature signature = mediaUrlSigner.sign(entry.getAlbum().getId(), entry.getId(),
                 AlbumListController.VIDEO_LINK_KIND, maxLength);
         return entryUri(entry) + "/videothumbnail?maxLength=" + maxLength + "&exp=" + signature.expiry() + "&sig="

@@ -8,6 +8,9 @@ data:
   {{ include "raoa.common.config" . | nindent 2}}
   spring.security.oauth2.client.registration.google.client-id: {{.Values.security.googleClientId}}
   spring.security.oauth2.client.registration.google.client-secret: {{.Values.security.googleClientSecret}}
+  {{- with .Values.security.mediaUrlSecret }}
+  raoa.viewer.media-url-secret: {{ . | quote }}
+  {{- end }}
   raoa.viewer.client-properties.google-client-id: {{.Values.security.googleClientId}}
   security.oauth2.resource.jwk.key-set-uri: https://www.googleapis.com/oauth2/v3/certs
   spring.security.oauth2.resourceserver.jwt.jwk-set-uri: https://www.googleapis.com/oauth2/v3/certs

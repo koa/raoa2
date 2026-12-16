@@ -52,6 +52,9 @@ preferIpv6: true
 security:
   googleClientId: set client id here
   googleClientSecret: set google secret here
+  # key of the signed video links; the same on every viewer pod (empty: derived from googleClientSecret). Set it if
+  # videos play only on some requests
+  mediaUrlSecret: ""
   # further OIDC identity providers (for example PocketID); their tokens are accepted next to the ones of Google.
   # audience = client id of the viewer at that provider; jwkSetUri is optional (found through the issuer otherwise)
   authProviders: []
