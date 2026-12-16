@@ -54,7 +54,8 @@ async fn competitors(event_id: i64) -> std::result::Result<HashSet<i64>, String>
 /// Returns the text for the user: how many participations were found, and the events that could not be read.
 pub async fn update_groups(access: &DataAccess) -> std::result::Result<String, String> {
     let data = access.graphql::<FnchData>(fnch_data::Variables {}).await.map_err(|e| e.to_string())?;
-    let mut events: HashMap<i64, (String, String)> = HashMap::new();
+    // albums per event: several albums (days, classes) may belong to the same competition
+    let mut events: HashMap<i64, Vec<(String, String)>> = HashMap::new();
     for album in data.list_albums {
         if let Some(id) = album
             .labels
@@ -62,7 +63,7 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<String, S
             .find(|l| l.label_name == COMPETITION_ID)
             .and_then(|l| l.label_value.trim().parse().ok())
         {
-            events.insert(id, (album.id, album.name.unwrap_or_default()));
+            events.entry(id).or_default().push((album.id, album.name.unwrap_or_default()));
         }
     }
     let mut groups: HashMap<i64, String> = HashMap::new();
@@ -78,20 +79,22 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<String, S
     }
     let mut updates = Vec::new();
     let mut failed = Vec::new();
-    for (event_id, (album_id, name)) in &events {
+    for (event_id, albums) in &events {
         match competitors(*event_id).await {
             Ok(riders) => {
                 for rider in riders {
                     if let Some(group_id) = groups.get(&rider) {
-                        updates.push(admin_update_credentials::SingleGroupVisibilityUpdate {
-                            group_id: group_id.clone(),
-                            album_id: album_id.clone(),
-                            is_member: true,
-                        });
+                        for (album_id, _) in albums {
+                            updates.push(admin_update_credentials::SingleGroupVisibilityUpdate {
+                                group_id: group_id.clone(),
+                                album_id: album_id.clone(),
+                                is_member: true,
+                            });
+                        }
                     }
                 }
             }
-            Err(e) => failed.push(format!("{name}: {e}")),
+            Err(e) => failed.push(format!("{}: {e}", albums.iter().map(|a| a.1.as_str()).collect::<Vec<_>>().join(", "))),
         }
     }
     let count = updates.len();

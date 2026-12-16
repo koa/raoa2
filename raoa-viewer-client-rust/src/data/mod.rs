@@ -523,14 +523,20 @@ impl DataAccess {
             crate::components::image::find_target_length(screen),
         ];
         let total = entries.len();
+        let mut failed = 0;
+        let mut last_error = String::new();
         for (index, entry) in entries.iter().enumerate() {
             for size in sizes {
-                // the object url is dropped at once: only the cache entry counts
-                self.fetch_thumbnail(entry, Some(size))
-                    .await
-                    .map_err(|e| DataAccessError::Server(e.to_string()))?;
+                // the object url is dropped at once: only the cache entry counts; one broken preview does not stop the album
+                if let Err(e) = self.fetch_thumbnail(entry, Some(size)).await {
+                    failed += 1;
+                    last_error = e.to_string();
+                }
             }
             progress(index + 1, total);
+        }
+        if failed > 0 {
+            return Err(DataAccessError::Server(format!("{failed} Vorschaubilder fehlen: {last_error}")));
         }
         Ok(())
     }

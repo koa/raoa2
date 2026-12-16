@@ -36,7 +36,8 @@ async fn generate(access: &DataAccess) -> Result<Generated, DataAccessError> {
     let password = access
         .graphql::<SyncCreatePassword>(sync_create_password::Variables {
             duration: Some(PASSWORD_SECONDS),
-            title: "http-sync".to_string(),
+            // every script has its own title, so that one password can be revoked alone
+            title: format!("http-sync {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S")),
         })
         .await?
         .create_temporary_password

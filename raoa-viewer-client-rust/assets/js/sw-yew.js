@@ -3,8 +3,18 @@
 // Keeps the app itself (page, script, wasm, styles under /next/) so that the client starts without a connection.
 // The data (albums, entries, previews) is kept by the app in IndexedDB and the Cache API, not here.
 
-const CACHE = "raoa-next-v1";
+const CACHE = "raoa-next-v2";
+// files of older builds (their names carry a hash) are dropped when the cache grows past this
+const MAX_ENTRIES = 40;
 const SHELL = "/next/";
+
+// the oldest kept files go first (keys() lists them in the order they were stored)
+function trim(cache) {
+  return cache.keys().then((keys) => {
+    const old = keys.filter((key) => new URL(key.url).pathname !== SHELL);
+    return Promise.all(old.slice(0, Math.max(0, keys.length - MAX_ENTRIES)).map((key) => cache.delete(key)));
+  });
+}
 
 self.addEventListener("install", (event) => {
   // an unreachable page must not stop the installation
@@ -54,7 +64,7 @@ self.addEventListener("fetch", (event) => {
         const update = fetch(request)
           .then((response) => {
             if (response.ok) {
-              cache.put(request, response.clone());
+              cache.put(request, response.clone()).then(() => trim(cache));
             }
             return response;
           })

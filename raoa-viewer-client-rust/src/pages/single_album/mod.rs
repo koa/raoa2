@@ -176,10 +176,11 @@ fn gestures(link: yew::html::Scope<SingleAlbum>) -> Vec<EventListener> {
             }
         }));
     }
-    listeners.push(EventListener::new_with_options(
+    // passive (no `preventDefault`): the css `touch-action` keeps the page from zooming, and a listener that may stop the
+    // scrolling would make every scroll on a phone wait for it
+    listeners.push(EventListener::new(
         &window,
         "touchmove",
-        EventListenerOptions::enable_prevent_default(),
         move |event| {
             let Some(event) = event.dyn_ref::<TouchEvent>() else { return };
             let (Some(now), true) = (distance(event), start.get() > 0.0) else { return };
