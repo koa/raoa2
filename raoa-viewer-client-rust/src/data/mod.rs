@@ -523,6 +523,28 @@ impl DataAccess {
             crate::components::image::find_target_length(screen),
         ];
         let total = entries.len();
+        // the previews that are in the cache already do not need space again: count only the missing photos
+        let mut missing = 0;
+        for entry in entries.iter() {
+            let path = thumbnail_url(&entry.album_id, &entry.entry_id, Some(sizes[1]));
+            let found = JsFuture::from(self.cache_storage.match_with_str(&path)).await;
+            if found.map(|f| f.is_undefined()).unwrap_or(true) {
+                missing += 1;
+            }
+        }
+        info!("Offline copy of {album_id}: {missing} of {total} photos missing");
+        if let Some((used, quota)) = crate::utils::storage::storage_estimate().await {
+            use crate::utils::storage::{album_bytes, size};
+            let needed = album_bytes(missing, &sizes);
+            let free = (quota - used).max(0.0);
+            if needed > free {
+                return Err(DataAccessError::NotEnoughSpace(format!(
+                    "Nicht genug Speicher: für {missing} Fotos werden etwa {} gebraucht, frei sind {}",
+                    size(needed),
+                    size(free)
+                )));
+            }
+        }
         let mut failed = 0;
         let mut last_error = String::new();
         for (index, entry) in entries.iter().enumerate() {
@@ -869,6 +891,8 @@ pub enum DataAccessError {
     Server(String),
     #[error("Server refused the change: {0}")]
     Refused(String),
+    #[error("{0}")]
+    NotEnoughSpace(String),
 }
 
 impl DataAccessError {
@@ -898,6 +922,7 @@ impl DataAccessError {
                 "Fehler beim Ändern der Stichworte".into(),
                 error.to_string().into(),
             ),
+            DataAccessError::NotEnoughSpace(message) => ("Nicht genug Speicher".into(), message.into()),
             DataAccessError::Server(message) => (
                 "Fehler vom Server".into(),
                 message.clone().into(),

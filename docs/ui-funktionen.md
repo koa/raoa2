@@ -40,7 +40,7 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
 
 ### 2.2 Albumliste
 - Suche (500 ms Debounce), Karten mit Datum, Titel, Anzahl Medien, bei Admin FNCH-ID und Einstellungs-Knopf.
-- Pro Album Offline-Schalter (Wolke: aus, lädt, bereit).
+- Pro Album Offline-Schalter (aus, lädt, bereit, unvollständig). Vorher wird der freie Speicher geprüft; reicht er nicht, bleibt das Album nicht markiert und die Liste warnt.
 - Albumliste und Versionen kommen aus `listAlbums`; Änderungen kommen live per Subscription `albumModified`.
 
 ### 2.3 Albumansicht (der kritische Teil)

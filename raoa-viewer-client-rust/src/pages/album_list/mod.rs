@@ -3,7 +3,7 @@ use std::{cell::Cell, collections::{HashMap, HashSet}, rc::Rc, time::Duration};
 use gloo::events::EventListener;
 
 use log::error;
-use patternfly_yew::prelude::{Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Progress, SearchInput, SpaceItems, Spinner, Stack};
+use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Progress, SearchInput, SpaceItems, Spinner, Stack};
 use tokio_stream::StreamExt;
 use yew::{html, html_nested, html::Scope, platform::{spawn_local, time::sleep}, Callback, Component, Context, Html, Properties};
 use yew_nested_router::{components::Link, prelude::RouterContext};
@@ -33,6 +33,8 @@ pub struct AlbumList {
     offline: HashSet<String>,
     /// albums that are being loaded: (done, total) entries
     loading: HashMap<String, (usize, usize)>,
+    /// albums whose offline copy is missing something, with the reason
+    failed: HashMap<String, String>,
     /// whether the albums for offline use were brought up to date in this visit
     synced: bool,
     /// false once the page is gone: ends the timer of the refresh
@@ -114,6 +116,7 @@ impl Component for AlbumList {
                     return false;
                 };
                 let on = !self.offline.contains(&id);
+                self.failed.remove(&id);
                 if on {
                     self.offline.insert(id.clone());
                     self.loading.insert(id.clone(), (0, 0));
@@ -135,8 +138,24 @@ impl Component for AlbumList {
             }
             AlbumListMessage::OfflineDone(id, error) => {
                 self.loading.remove(&id);
-                if let Some(error) = error {
-                    error!("Cannot load album {id} for offline use: {error}");
+                match error {
+                    Some(error) => {
+                        error!("Cannot load album {id} for offline use: {error}");
+                        if error.starts_with(NO_SPACE) {
+                            // nothing was loaded: the album does not stay marked
+                            self.offline.remove(&id);
+                            if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
+                                let id = id.clone();
+                                spawn_local(async move {
+                                    let _ = access.set_offline(&id, false).await;
+                                });
+                            }
+                        }
+                        self.failed.insert(id, error);
+                    }
+                    None => {
+                        self.failed.remove(&id);
+                    }
                 }
                 true
             }
@@ -233,6 +252,10 @@ impl Component for AlbumList {
                 <div class="album-search"><SearchInput value={search} {onchange} placeholder="Album suchen"/></div>
                 <crate::components::access::AccessCard/>
                 {offline_filter}
+                {for self.failed.iter().filter(|(_, e)| e.starts_with(NO_SPACE)).map(|(id, e)| {
+                    let name = self.albums.iter().find(|a| &*a.id == id).map(|a| a.name().to_string()).unwrap_or_default();
+                    html!(<Alert inline=true r#type={AlertType::Warning} title={format!("{name} bleibt nicht offline. {e}")}/>)
+                })}
                 {indicator}
                 <Gallery gutter=true>
                     {for albums.into_iter().map(|album| {
@@ -255,6 +278,7 @@ impl Component for AlbumList {
                             (false, _) => "Offline laden".to_string(),
                             (true, Some((done, total))) if *total > 0 => format!("Lade {done}/{total} …"),
                             (true, Some(_)) => "Lade …".to_string(),
+                            (true, None) if self.failed.contains_key(&id) => "Unvollständig – erneut laden".to_string(),
                             (true, None) => "Offline bereit ✓".to_string(),
                         };
                         let toggle = {
@@ -262,7 +286,7 @@ impl Component for AlbumList {
                             ctx.link().callback(move |_| AlbumListMessage::ToggleOffline(id.clone()))
                         };
                         html! {
-                            <div class="album-card" key={id}>
+                            <div class="album-card" key={id.clone()}>
                                 <Link<AppRoute> {to} class="album-link">
                                     <Card full_height=true>
                                         {cover}
@@ -270,7 +294,7 @@ impl Component for AlbumList {
                                         <CardBody>{meta}</CardBody>
                                     </Card>
                                 </Link<AppRoute>>
-                                <div class="album-offline">
+                                <div class="album-offline" title={self.failed.get(&id).cloned()}>
                                     <Button variant={if is_offline { ButtonVariant::Primary } else { ButtonVariant::Secondary }}
                                         size={ButtonSize::Small} onclick={toggle} label={state}/>
                                 </div>
@@ -336,6 +360,9 @@ async fn fetch_albums(scope: &Scope<AlbumList>) -> Result<(), FrontendError> {
     }
     Ok(())
 }
+
+/// Start of the message when the browser has not enough space for an album (`DataAccessError::NotEnoughSpace`).
+const NO_SPACE: &str = "Nicht genug Speicher";
 
 /// Loads an album for offline use and reports the progress to the list.
 async fn cache(scope: Scope<AlbumList>, access: Rc<DataAccess>, id: String) {

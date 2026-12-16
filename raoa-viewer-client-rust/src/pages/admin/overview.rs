@@ -6,40 +6,17 @@ use crate::{
     },
     pages::app::routing::AppRoute,
 };
-use js_sys::Reflect;
 use patternfly_yew::prelude::{
     Button, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Label, List, ListItem, ListType, Progress,
     SpaceItems, Stack,
 };
 use std::rc::Rc;
-use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
+use crate::utils::storage::{size, storage_estimate};
 use yew::{
     function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
     Html, MouseEvent,
 };
 use yew_nested_router::components::Link;
-
-/// What the browser keeps for this page: used and available bytes.
-async fn storage_estimate() -> Option<(f64, f64)> {
-    let storage = Reflect::get(&web_sys::window()?.navigator(), &"storage".into()).ok()?;
-    let estimate = Reflect::get(&storage, &"estimate".into()).ok()?;
-    let promise = estimate.dyn_ref::<js_sys::Function>()?.call0(&storage).ok()?;
-    let result = JsFuture::from(js_sys::Promise::from(promise)).await.ok()?;
-    let number = |name: &str| Reflect::get(&result, &JsValue::from_str(name)).ok()?.as_f64();
-    Some((number("usage")?, number("quota")?))
-}
-
-fn size(bytes: f64) -> String {
-    const UNITS: [&str; 4] = ["B", "kB", "MB", "GB"];
-    let mut value = bytes;
-    let mut unit = 0;
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    format!("{value:.1} {}", UNITS[unit])
-}
 
 /// Who is signed in, what the browser stores, and the pages that the navigation does not list on every screen.
 #[function_component]
