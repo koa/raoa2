@@ -148,6 +148,7 @@
   (sonst schreibt npm die Weiterleiter-Adresse in `package-lock.json`).
 - Der Rust-Client braucht das PatternFly-CSS in der Hauptversion von `patternfly-yew` (0.10: PatternFly 6, Klassen
   `pf-v6-…`); sonst ist die Seite ungestylt und der Hauptbereich scrollt nicht. Beide Versionen zusammen heben.
+- Tests, die einen lokalen Port öffnen (`TimescoringServiceFetchTest`), brauchen in der Sandbox `-DargLine=-Djava.net.preferIPv4Stack=true` (sonst `Bind Permission denied`).
 - Danach `mvn -DskipTests -Dskip.installnodenpm -Dskip.npm -Dexec.skip=true -pl raoa-viewer-client,raoa-viewer-client-rust install`,
   dann die übrigen Module mit `install` und `raoa-viewer` mit `compile`/`test`.
 
