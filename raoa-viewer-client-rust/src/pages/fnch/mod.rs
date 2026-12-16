@@ -16,6 +16,18 @@ use yew::{
 };
 use yew_nested_router::components::Link;
 
+/// A field that is `null` in the answer counts as empty (the service sends `null` for the fields of text rows).
+fn null_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// A day of the service (`2026-08-16`) in the language of the browser; the text itself if it is no date.
+fn day_text(day: &str) -> String {
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .map(crate::utils::locale::day_long)
+        .unwrap_or_else(|_| day.to_string())
+}
+
 const BASE: &str = "https://info.swiss-equestrian.ch/startlisten";
 
 #[derive(Deserialize, Clone, PartialEq, Default)]
@@ -31,26 +43,26 @@ struct EventData {
 #[derive(Deserialize, Clone, PartialEq, Default)]
 struct List {
     id: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     nummer: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     datum: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     uhrzeit: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     programm_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     kategorie_text: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     hat_startzeiten: bool,
     #[serde(default)]
     zeilen: Vec<Row>,
 }
 #[derive(Deserialize, Clone, PartialEq, Default)]
 struct Row {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     typ: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     kein_start: bool,
     #[serde(default)]
     startzeit: Option<String>,
@@ -138,7 +150,7 @@ pub fn Competition(props: &EventProps) -> Html {
             <h2>{format!("{} {}", data.veranstaltung.datum.clone().unwrap_or_default(), data.veranstaltung.ort.clone().unwrap_or_default())}</h2>
             {for days.into_iter().map(|day| {
                 let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Day { day: day.to_string() } };
-                html! {<Card><CardTitle><Link<AppRoute> {to}>{day.to_string()}</Link<AppRoute>></CardTitle></Card>}
+                html! {<Card><CardTitle><Link<AppRoute> {to}>{day_text(day)}</Link<AppRoute>></CardTitle></Card>}
             })}
             {for data.startlisten.iter().map(|list| {
                 let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Startlist { list: list.id.to_string() } };
@@ -183,7 +195,7 @@ pub fn Day(props: &DayProps) -> Html {
     };
     html! {
         <div class="pf-v6-u-p-md">
-            <h2>{props.day.clone()}</h2>
+            <h2>{day_text(&props.day)}</h2>
             <table class="fnch-table">
                 <tbody>
                     {for rows.iter().map(|(category, row, known)| html! {
@@ -273,5 +285,25 @@ pub fn FnchLink(props: &FnchLinkProps) -> Html {
             html! {<Link<AppRoute> {to}>{"Startlisten"}</Link<AppRoute>>}
         }
         None => html! {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text rows of the real service carry `null` where starters have values.
+    #[test]
+    fn text_rows_with_null_fields() {
+        let list: List = serde_json::from_str(
+            r#"{"id":1,"nummer":"1","datum":"2026-08-13","uhrzeit":null,"programm_name":"P","kategorie_text":"K",
+                "hat_startzeiten":false,"zeilen":[
+                {"typ":"text","kein_start":null,"startnummer":null,"startzeit":null,"reiter_id":null,"text":"13.30 Uhr"},
+                {"typ":"starter","kein_start":false,"startnummer":1,"startzeit":"--:--","reiter_id":257136,"reiter_name":"A B"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(list.zeilen.len(), 2);
+        assert!(!list.zeilen[0].kein_start);
+        assert_eq!(list.zeilen[1].reiter_id, Some(257136));
     }
 }
