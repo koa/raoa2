@@ -50,6 +50,9 @@ pub struct SingleAlbum {
     select_pushed: bool,
     /// the filter panel is open (laid over the grid, below the bar)
     filter_open: bool,
+    /// day and time of the photo at the upper third while scrolling (gone a moment after the last scroll)
+    scroll_label: Option<String>,
+    label_generation: u32,
     /// the functions are folded out below the header (narrow window)
     menu_open: bool,
     /// how often the place in the header was missing when the page was drawn
@@ -108,6 +111,8 @@ pub enum SingleAlbumMessage {
     ToggleFilter,
     /// the functions below the header on or off
     ToggleMenu,
+    /// no scrolling since the generation was counted: hide the sign
+    HideLabel(u32),
     /// the header was not there yet when the page was drawn: draw again
     HostReady,
     /// the selection mode on or off
@@ -263,6 +268,10 @@ impl SingleAlbum {
     }
     /// The entry in the upper third of the screen (the row that a day header stands for).
     fn entry_in_view(&self) -> Option<String> {
+        self.index_in_view().map(|index| self.entries[index].entry_id.to_string())
+    }
+    /// Index of the entry in the upper third of the screen (the first of its row).
+    fn index_in_view(&self) -> Option<usize> {
         let list = self.list_ref.cast::<HtmlElement>()?;
         let scroller = list.closest("main").ok().flatten()?;
         let width = list.client_width() as f64;
@@ -284,7 +293,13 @@ impl SingleAlbum {
         else {
             return None;
         };
-        Some(self.entries[*start].entry_id.to_string())
+        Some(*start)
+    }
+    /// Day and time of the photo in the upper third of the screen, for the sign while scrolling.
+    fn scroll_text(&self) -> Option<String> {
+        let entry = &self.entries[self.index_in_view()?];
+        let millis = entry.created.as_ref()?.as_ref().timestamp_millis();
+        Some(crate::utils::locale::day_time(millis))
     }
     /// Replaces the address by the same one with `focus=<entry in the upper third of the screen>`: whoever comes back
     /// to this page by the back button of the browser lands where he left. No new history entry.
@@ -412,6 +427,8 @@ impl Component for SingleAlbum {
             select_mode: props.select.is_some(),
             select_pushed: false,
             filter_open: false,
+            scroll_label: None,
+            label_generation: 0,
             menu_open: false,
             host_tries: 0,
             _live: None,
@@ -463,6 +480,14 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::HostReady => true,
+            SingleAlbumMessage::HideLabel(generation) => {
+                if generation == self.label_generation && self.scroll_label.is_some() {
+                    self.scroll_label = None;
+                    true
+                } else {
+                    false
+                }
+            }
             SingleAlbumMessage::ToggleFilter => {
                 self.filter_open = !self.filter_open;
                 true
@@ -723,8 +748,19 @@ impl Component for SingleAlbum {
                 sleep(Duration::from_millis(400)).await;
                 link.send_message(SingleAlbumMessage::ScrollSettled(generation));
             });
+            // the sign with day and time: a rendering only when the text changes
+            let text = self.scroll_text();
+            let label_changed = text != self.scroll_label;
+            self.scroll_label = text;
+            self.label_generation = self.label_generation.wrapping_add(1);
+            let label_generation = self.label_generation;
+            let hide = ctx.link().clone();
+            spawn_local(async move {
+                sleep(Duration::from_millis(1500)).await;
+                hide.send_message(SingleAlbumMessage::HideLabel(label_generation));
+            });
             // only a change of the visible items needs a new rendering, not every scrolled pixel
-            self.recheck() || mode_changed
+            self.recheck() || mode_changed || label_changed
         } else {
             mode_changed
         }
@@ -890,6 +926,9 @@ impl Component for SingleAlbum {
         html! {<>
             {portal}
             <div>
+                <div class="scroll-label-wrap" aria-hidden="true">
+                    {self.scroll_label.as_ref().map(|text| html! {<span class="scroll-label">{text.clone()}</span>})}
+                </div>
                 {pending_bar}
                 {indicator}
                 {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}

@@ -709,3 +709,25 @@ main.pf-v6-c-page__main {
     box-shadow: var(--pf-t--global--box-shadow--md);
   }
 }
+
+/* day and time of the photo at the top while the grid scrolls; sticks to the top of the scrolled area, takes no room */
+.scroll-label-wrap {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.scroll-label {
+  position: absolute;
+  top: var(--pf-t--global--spacer--sm);
+  right: var(--pf-t--global--spacer--sm);
+  padding: 0.25rem 0.75rem;
+  border-radius: 1rem;
+  font-size: var(--pf-t--global--font--size--sm);
+  white-space: nowrap;
+  /* on a photo in both themes */
+  color: white;
+  background: rgba(0, 0, 0, 0.7);
+}
