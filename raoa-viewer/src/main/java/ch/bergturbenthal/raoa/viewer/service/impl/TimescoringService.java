@@ -35,9 +35,9 @@ import reactor.core.publisher.Mono;
  * <p>
  * An album names its event in the label {@value #LABEL} (<code>FRA/HARAS.20250917.20250921</code>). The results of the
  * event (the files Dressage, Marathon and Cones) are kept in the album itself, in the hidden file {@value #FILENAME},
- * so the live source is only asked while the event runs: from the day before the start to the day after the end, at
- * most every <code>refresh-interval</code>. Once a read after that period is stored, the stored copy is final and never
- * refreshed. An album without a stored copy reads the source once, whatever the date.
+ * so the live source is only asked while the event runs. It is asked only when somebody asks for the results, and the
+ * album is written only when the results changed (see {@link #isDue}). An album without a stored copy reads the source
+ * whenever it is asked for, however late.
  */
 @Slf4j
 @Service
@@ -58,6 +58,11 @@ public class TimescoringService {
     private final Clock clock;
     private final Map<String, Mono<String>> running = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastCheck = new ConcurrentHashMap<>();
+    /**
+     * the update stamps seen last per event and part: a stamp that moved without a change of the data is not fetched
+     * again
+     */
+    private final Map<String, String> stamps = new ConcurrentHashMap<>();
 
     public TimescoringService(final ViewerProperties properties) {
         this(properties, Clock.systemUTC());
@@ -87,22 +92,36 @@ public class TimescoringService {
         }
     }
 
+    /** how long a source without usable results is left alone before it is asked again (nothing stored yet) */
+    static final Duration RETRY_WITHOUT_RESULTS = Duration.ofMinutes(1);
+
     /**
-     * Whether the source has to be asked. Live from the day before the start until the end of the day after the end:
-     * every refresh interval. After that once more, unless the stored copy was already read after that time.
+     * Whether the source has to be asked now (only called when somebody asks for the results).
+     * <ul>
+     * <li>Nothing stored yet: always, whenever it is asked for, but not more often than every minute.</li>
+     * <li>While the event runs (from the day before the start until the end of the day after the end): every refresh
+     * interval.</li>
+     * <li>After that: once per run of the server, and only as long as the stored copy was not changed after the
+     * event.</li>
+     * <li>Before the event: never.</li>
+     * </ul>
+     *
+     * @param storedChange
+     *            when the stored copy was written (the last change), null if there is none
+     * @param lastCheck
+     *            when this server last asked the source for this event, null if it did not yet
      */
-    static boolean isDue(final Instant now, final EventKey event, final Instant lastRead, final Duration interval) {
-        if (lastRead == null)
-            return true;
+    static boolean isDue(final Instant now, final EventKey event, final Instant storedChange, final Instant lastCheck,
+            final Duration interval) {
+        if (storedChange == null)
+            return lastCheck == null || Duration.between(lastCheck, now).compareTo(RETRY_WITHOUT_RESULTS) >= 0;
         final Instant liveFrom = event.start().minusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         final Instant liveUntil = event.end().plusDays(2).atStartOfDay().toInstant(ZoneOffset.UTC);
-        if (!lastRead.isBefore(liveUntil))
-            return false;
         if (now.isBefore(liveFrom))
             return false;
-        if (!now.isBefore(liveUntil))
-            return true;
-        return Duration.between(lastRead, now).compareTo(interval) >= 0;
+        if (now.isBefore(liveUntil))
+            return lastCheck == null || Duration.between(lastCheck, now).compareTo(interval) >= 0;
+        return lastCheck == null && storedChange.isBefore(liveUntil);
     }
 
     /** The stored results of the album as JSON text, refreshed when due; empty if the album has no event. */
@@ -120,35 +139,22 @@ public class TimescoringService {
         return album.readObject(FILENAME).map(ObjectLoader::getBytes).map(this::parse).map(Optional::of)
                 .defaultIfEmpty(Optional.empty()).flatMap(stored -> {
                     final Instant now = clock.instant();
-                    final Instant lastRead = stored
-                            .map(d -> Instant.parse(d.path("fetchedAt").asText("1970-01-01T00:00:00Z")))
-                            .map(i -> latest(i, lastCheck.get(event.path()))).orElse(null);
-                    if (!isDue(now, event, lastRead, refreshInterval))
-                        return Mono.just(stored.map(JsonNode::toString).orElse(""));
+                    final Instant storedChange = stored
+                            .map(d -> Instant.parse(d.path("fetchedAt").asText("1970-01-01T00:00:00Z"))).orElse(null);
+                    final Mono<String> storedText = Mono.justOrEmpty(stored.map(JsonNode::toString));
+                    if (!isDue(now, event, storedChange, lastCheck.get(event.path()), refreshInterval))
+                        return storedText;
                     lastCheck.put(event.path(), now);
                     return fetch(event, stored.orElse(null)).flatMap(fresh -> {
-                        final boolean changed = stored.isEmpty()
-                                || !fresh.get("parts").equals(stored.get().get("parts"))
-                                || becomesFinal(event, now, stored.get());
-                        if (!changed)
-                            return Mono.just(stored.get().toString());
+                        // only a change of the results is written, a read without news leaves the album alone
+                        if (stored.isPresent() && fresh.get("parts").equals(stored.get().get("parts")))
+                            return storedText;
                         return store(album, fresh).thenReturn(fresh.toString());
                     }).onErrorResume(ex -> {
-                        log.warn("Cannot read the results of {}", event.path(), ex);
-                        return Mono.just(stored.map(JsonNode::toString).orElse(""));
+                        log.warn("Cannot read the results of {}: {}", event.path(), ex.toString());
+                        return storedText;
                     });
-                }).filter(s -> !s.isEmpty());
-    }
-
-    private static Instant latest(final Instant a, final Instant b) {
-        return b != null && b.isAfter(a) ? b : a;
-    }
-
-    /** The first read after the event: the copy is stored once more, so it counts as final. */
-    private static boolean becomesFinal(final EventKey event, final Instant now, final JsonNode stored) {
-        final Instant liveUntil = event.end().plusDays(2).atStartOfDay().toInstant(ZoneOffset.UTC);
-        return !now.isBefore(liveUntil)
-                && Instant.parse(stored.path("fetchedAt").asText("1970-01-01T00:00:00Z")).isBefore(liveUntil);
+                });
     }
 
     private JsonNode parse(final byte[] bytes) {
@@ -185,10 +191,13 @@ public class TimescoringService {
 
     private Mono<PartResult> fetchPart(final EventKey event, final String part, final JsonNode stored) {
         final String base = "/" + event.path() + "/JSON/" + part + ".json";
-        final String storedStamp = stored == null ? null : stored.path("updates").path(part).asText(null);
+        final String storedStamp = Optional.ofNullable(stamps.get(event.path() + "/" + part))
+                .orElse(stored == null ? null : stored.path("updates").path(part).asText(null));
         final JsonNode storedData = stored == null ? null : stored.path("parts").get(part);
         return client.get().uri(base + "_update").retrieve().bodyToMono(String.class).map(String::trim)
                 .onErrorResume(ex -> Mono.just("")).flatMap(stamp -> {
+                    if (!stamp.isEmpty())
+                        stamps.put(event.path() + "/" + part, stamp);
                     if (!stamp.isEmpty() && stamp.equals(storedStamp) && storedData != null)
                         return Mono.just(new PartResult(part, stamp, storedData));
                     return client.get().uri(base).exchangeToMono(response -> {

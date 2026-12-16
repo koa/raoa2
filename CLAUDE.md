@@ -71,10 +71,12 @@
 - Results of driving competitions (timescoring, `TimescoringService`, GraphQL `Album.timescoring`): an album names its event in
   the label `timescoring-event` (`FRA/HARAS.20250917.20250921`, or the address of the results page). The files Dressage,
   Marathon and Cones of `results.menuitslagen.nl` (`raoa.viewer.timescoring.base-url`) are kept in the album in the hidden
-  file `.timescoring.json` (committed by the viewer), so the live source is asked only while the event runs: from the day
-  before the start to the day after the end, at most every `refresh-interval` (default 10 min, per pod, an update stamp
-  `*.json_update` avoids downloading unchanged files), once more after the end, then never. Without a stored copy the source
-  is read once. Every change is a commit in the album, so clients see a new album version every few minutes during the event.
+  file `.timescoring.json` (committed by the viewer). The source is asked only when somebody asks for the results, and the
+  album is written only when the results changed (a stamp file `*.json_update` avoids downloading unchanged files). Without a
+  stored copy the source is asked whenever the results are requested, however late (at most once a minute); while the event
+  runs (day before the start to the day after the end) every `refresh-interval` (default 10 min, per pod); after the event
+  once per run of the server, as long as the copy was not changed after the event. Every change is a commit in the album, so
+  clients see a new album version while the event runs.
 - Keep `spring.cloud.kubernetes.config.fail-fast=true`, otherwise a failed ConfigMap read is
   swallowed and only shows up later as a confusing binding error on `raoa.*` properties.
 

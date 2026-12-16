@@ -32,29 +32,37 @@ class TimescoringServiceTest {
     }
 
     @Test
-    void readsOnceWithoutStoredCopy() {
-        assertTrue(TimescoringService.isDue(Instant.parse("2030-01-01T00:00:00Z"), EVENT, null, INTERVAL));
+    void readsWithoutStoredCopyWheneverAskedButNotEveryMinute() {
+        final Instant now = Instant.parse("2030-01-01T00:00:00Z");
+        assertTrue(TimescoringService.isDue(now, EVENT, null, null, INTERVAL));
+        assertFalse(TimescoringService.isDue(now, EVENT, null, now.minusSeconds(30), INTERVAL));
+        assertTrue(TimescoringService.isDue(now, EVENT, null, now.minusSeconds(61), INTERVAL));
     }
 
     @Test
     void asksOnlyAtIntervalsWhileTheEventRuns() {
-        final Instant read = Instant.parse("2025-09-19T10:00:00Z");
-        assertFalse(TimescoringService.isDue(Instant.parse("2025-09-19T10:05:00Z"), EVENT, read, INTERVAL));
-        assertTrue(TimescoringService.isDue(Instant.parse("2025-09-19T10:10:00Z"), EVENT, read, INTERVAL));
+        final Instant stored = Instant.parse("2025-09-19T09:00:00Z");
+        final Instant checked = Instant.parse("2025-09-19T10:00:00Z");
+        assertFalse(TimescoringService.isDue(Instant.parse("2025-09-19T10:05:00Z"), EVENT, stored, checked, INTERVAL));
+        assertTrue(TimescoringService.isDue(Instant.parse("2025-09-19T10:10:00Z"), EVENT, stored, checked, INTERVAL));
+        // the first question after a restart
+        assertTrue(TimescoringService.isDue(Instant.parse("2025-09-19T10:01:00Z"), EVENT, stored, null, INTERVAL));
     }
 
     @Test
     void doesNotAskBeforeTheEvent() {
-        final Instant read = Instant.parse("2025-09-01T10:00:00Z");
-        assertFalse(TimescoringService.isDue(Instant.parse("2025-09-10T10:00:00Z"), EVENT, read, INTERVAL));
-        assertTrue(TimescoringService.isDue(Instant.parse("2025-09-16T10:00:00Z"), EVENT, read, INTERVAL));
+        final Instant stored = Instant.parse("2025-09-01T10:00:00Z");
+        assertFalse(TimescoringService.isDue(Instant.parse("2025-09-10T10:00:00Z"), EVENT, stored, null, INTERVAL));
+        assertTrue(TimescoringService.isDue(Instant.parse("2025-09-16T10:00:00Z"), EVENT, stored, null, INTERVAL));
     }
 
     @Test
-    void readsOnceMoreAfterTheEventAndThenNeverAgain() {
+    void afterTheEventOncePerRunUnlessTheCopyWasChangedAfterwards() {
         final Instant during = Instant.parse("2025-09-21T20:00:00Z");
-        assertTrue(TimescoringService.isDue(Instant.parse("2025-09-24T10:00:00Z"), EVENT, during, INTERVAL));
-        final Instant after = Instant.parse("2025-09-24T10:01:00Z");
-        assertFalse(TimescoringService.isDue(Instant.parse("2026-12-16T10:00:00Z"), EVENT, after, INTERVAL));
+        final Instant now = Instant.parse("2026-12-16T10:00:00Z");
+        assertTrue(TimescoringService.isDue(now, EVENT, during, null, INTERVAL));
+        assertFalse(TimescoringService.isDue(now, EVENT, during, now.minusSeconds(5), INTERVAL));
+        final Instant changedAfter = Instant.parse("2025-09-24T10:01:00Z");
+        assertFalse(TimescoringService.isDue(now, EVENT, changedAfter, null, INTERVAL));
     }
 }
