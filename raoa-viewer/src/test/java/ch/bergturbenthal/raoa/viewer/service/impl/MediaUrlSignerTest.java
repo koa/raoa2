@@ -84,4 +84,16 @@ class MediaUrlSignerTest {
         assertFalse(signer.verify(ALBUM, ENTRY, "videothumbnail", 800, expiry, ""));
         assertFalse(signer.verify(ALBUM, ENTRY, "videothumbnail", 800, expiry, "abc"));
     }
+
+    @Test
+    void anOwnValidityIsUsedAndLimited() {
+        final MediaUrlSigner signer = signer("s", null, NOW);
+        final long now = NOW.instant().getEpochSecond();
+        assertTrue(signer.sign(ALBUM, ENTRY, "thumbnail", 800).expiry() == now + 6 * 3600);
+        assertTrue(signer.sign(ALBUM, ENTRY, "thumbnail", 800, Duration.ofHours(12)).expiry() == now + 12 * 3600);
+        assertTrue(signer.sign(ALBUM, ENTRY, "thumbnail", 800, Duration.ofDays(30)).expiry() == now + 24 * 3600);
+        assertTrue(signer.sign(ALBUM, ENTRY, "thumbnail", 800, Duration.ZERO).expiry() == now + 6 * 3600);
+        final MediaUrlSigner.Signature longLived = signer.sign(ALBUM, ENTRY, "thumbnail", 800, Duration.ofHours(12));
+        assertTrue(signer.verify(ALBUM, ENTRY, "thumbnail", 800, longLived.expiry(), longLived.signature()));
+    }
 }

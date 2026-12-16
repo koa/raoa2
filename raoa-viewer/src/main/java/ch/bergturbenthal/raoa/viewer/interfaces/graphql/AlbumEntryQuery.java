@@ -2,6 +2,7 @@ package ch.bergturbenthal.raoa.viewer.interfaces.graphql;
 
 import ch.bergturbenthal.raoa.elastic.model.AlbumEntryData;
 import ch.bergturbenthal.raoa.viewer.model.graphql.AlbumEntry;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import org.eclipse.jgit.lib.ObjectId;
 import java.time.ZoneOffset;
@@ -14,6 +15,7 @@ import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
 import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.SchemaMapping;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Controller;
 
 @Controller
@@ -50,15 +52,37 @@ public class AlbumEntryQuery {
      * the album was already checked when this entry was reached.
      */
     @SchemaMapping(typeName = TYPE_NAME)
-    public String videoStreamUri(AlbumEntry entry, @Argument int maxLength) {
+    public String videoStreamUri(AlbumEntry entry, @Argument int maxLength,
+            @Argument @Nullable Integer validForSeconds) {
         // not converted yet: no link (the client says so instead of showing a player that stays black)
         if (!thumbnailFilenameService
                 .findVideoThumbnailOf(entry.getAlbum().getId(), ObjectId.fromString(entry.getId()), maxLength).exists())
             return null;
         final MediaUrlSigner.Signature signature = mediaUrlSigner.sign(entry.getAlbum().getId(), entry.getId(),
-                AlbumListController.VIDEO_LINK_KIND, maxLength);
+                AlbumListController.VIDEO_LINK_KIND, maxLength, validity(validForSeconds));
         return entryUri(entry) + "/videothumbnail?maxLength=" + maxLength + "&exp=" + signature.expiry() + "&sig="
                 + signature.signature();
+    }
+
+    /**
+     * Link to the photo in the size <code>maxLength</code> which a device without a login (a Chromecast) can load. The
+     * link is signed like the one of the videos; <code>validForSeconds</code> sets how long it works (at most 24 hours,
+     * the configured validity without it).
+     */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public String signedThumbnailUri(AlbumEntry entry, @Argument int maxLength,
+            @Argument @Nullable Integer validForSeconds) {
+        if (!thumbnailFilenameService
+                .findThumbnailOf(entry.getAlbum().getId(), ObjectId.fromString(entry.getId()), maxLength).exists())
+            return null;
+        final MediaUrlSigner.Signature signature = mediaUrlSigner.sign(entry.getAlbum().getId(), entry.getId(),
+                AlbumListController.IMAGE_LINK_KIND, maxLength, validity(validForSeconds));
+        return entryUri(entry) + "/thumbnail?maxLength=" + maxLength + "&exp=" + signature.expiry() + "&sig="
+                + signature.signature();
+    }
+
+    private static Duration validity(final Integer validForSeconds) {
+        return validForSeconds == null ? null : Duration.ofSeconds(validForSeconds);
     }
 
     @SchemaMapping(typeName = TYPE_NAME)

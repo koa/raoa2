@@ -31,6 +31,11 @@
   (`spring.config.import=kubernetes:`), not from mounted files. Use
   `spring-cloud-starter-kubernetes-fabric8-config`: the `-client-config` variant (official Java
   client 19) failed the TLS handshake against the Talos API server (`protocol_version`).
+- Photos have signed links too (`AlbumEntry.signedThumbnailUri(maxLength, validForSeconds)`, kind `thumbnail`; the video
+  link `videoStreamUri` takes `validForSeconds` as well; at most 24 h, without it `raoa.viewer.media-url-validity`) for
+  devices without a login, planned for a Chromecast (Default Media Receiver). Those two paths (`/thumbnail`,
+  `/videothumbnail`) answer every origin with CORS headers (`ResourceServerConfig.corsConfigurationSource`, no credentials);
+  all other paths stay closed to foreign origins.
 - Video previews are streamed through signed links (`MediaUrlSigner`, GraphQL `AlbumEntry.videoStreamUri`), because a
   video tag cannot send an authorization header. The link carries expiry and an HMAC, so any viewer instance can check
   it without shared state. All instances must use the same key: `raoa.viewer.media-url-secret`, otherwise it is derived

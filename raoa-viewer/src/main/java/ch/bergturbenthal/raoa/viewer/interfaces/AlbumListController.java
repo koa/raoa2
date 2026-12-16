@@ -63,6 +63,7 @@ public class AlbumListController {
     private static final ResponseEntity<Resource> FORBIDDEN_RESPONSE = new ResponseEntity<>(HttpStatus.FORBIDDEN);
     /** kind of media link, part of the signature */
     public static final String VIDEO_LINK_KIND = "videothumbnail";
+    public static final String IMAGE_LINK_KIND = "thumbnail";
     public static final MediaType NEF = MediaType.parseMediaType("image/x-nikon-nef");
     public static final MediaType VIDEO_THUMBNAIL_TYPE = MediaType.valueOf("video/mp4");
     private static final MediaType TIFF = MediaType.parseMediaType("image/tiff");
@@ -101,24 +102,37 @@ public class AlbumListController {
         return mediaType;
     }
 
+    /**
+     * A device without a login (a Chromecast) uses a link signed by {@link MediaUrlSigner} (<code>exp</code> and
+     * <code>sig</code>). Without a signature the normal login is required.
+     */
     @GetMapping("album/{albumId}/{imageId}/thumbnail")
     public @ResponseBody Mono<ResponseEntity<Resource>> takeThumbnail(@PathVariable("albumId") UUID albumId,
             @PathVariable("imageId") String fileId,
-            @RequestParam(name = "maxLength", defaultValue = "1600") int maxLength) {
+            @RequestParam(name = "maxLength", defaultValue = "1600") int maxLength,
+            @RequestParam(name = "exp", required = false) Long expiry,
+            @RequestParam(name = "sig", required = false) String signature) {
         final ObjectId objectId = ObjectId.fromString(fileId);
-        return checkAccessAndReturn(albumId, () -> {
-            final File thumbnailFile = thumbnailFilenameService.findThumbnailOf(albumId, objectId, maxLength);
-            if (!thumbnailFile.exists())
-                return NOT_FOUND_RESPONSE;
-            Resource res = new FileSystemResource(thumbnailFile);
-            final HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.IMAGE_JPEG);
-            headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS));
-            headers.setETag("\"" + fileId + ".tmb\"");
-            // headers.setContentDisposition(
-            // ContentDisposition.builder("attachment").filename(t.getT1()).build());
-            return new ResponseEntity<>(res, headers, HttpStatus.OK);
-        });
+        if (signature != null || expiry != null) {
+            if (expiry == null
+                    || !mediaUrlSigner.verify(albumId, fileId, IMAGE_LINK_KIND, maxLength, expiry, signature))
+                return Mono.just(FORBIDDEN_RESPONSE);
+            return Mono.just(thumbnailResponse(albumId, fileId, objectId, maxLength));
+        }
+        return checkAccessAndReturn(albumId, () -> thumbnailResponse(albumId, fileId, objectId, maxLength));
+    }
+
+    private ResponseEntity<Resource> thumbnailResponse(final UUID albumId, final String fileId, final ObjectId objectId,
+            final int maxLength) {
+        final File thumbnailFile = thumbnailFilenameService.findThumbnailOf(albumId, objectId, maxLength);
+        if (!thumbnailFile.exists())
+            return NOT_FOUND_RESPONSE;
+        Resource res = new FileSystemResource(thumbnailFile);
+        final HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.IMAGE_JPEG);
+        headers.setCacheControl(CacheControl.maxAge(1, TimeUnit.DAYS));
+        headers.setETag("\"" + fileId + ".tmb\"");
+        return new ResponseEntity<>(res, headers, HttpStatus.OK);
     }
 
     @NotNull

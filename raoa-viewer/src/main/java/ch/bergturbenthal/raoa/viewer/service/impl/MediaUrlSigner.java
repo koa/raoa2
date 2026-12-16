@@ -31,6 +31,8 @@ import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
 @Slf4j
 @Service
 public class MediaUrlSigner {
+    /** longest validity a client may ask for */
+    public static final Duration MAX_VALIDITY = Duration.ofHours(24);
     private static final String DERIVATION_LABEL = "raoa media url signing key";
     private final byte[] key;
     private final Duration validity;
@@ -62,7 +64,19 @@ public class MediaUrlSigner {
 
     /** @return expiry and signature, to be appended to the url as <code>exp</code> and <code>sig</code> */
     public Signature sign(final UUID albumId, final String entryId, final String kind, final int maxLength) {
-        final long expiry = clock.instant().plus(validity).getEpochSecond();
+        return sign(albumId, entryId, kind, maxLength, validity);
+    }
+
+    /**
+     * Like {@link #sign(UUID, String, String, int)} with an own validity (for example a device that shows the photos
+     * the whole evening), limited to {@link #MAX_VALIDITY}.
+     */
+    public Signature sign(final UUID albumId, final String entryId, final String kind, final int maxLength,
+            final Duration requestedValidity) {
+        final Duration effective = requestedValidity == null || requestedValidity.isNegative()
+                || requestedValidity.isZero() ? validity
+                        : requestedValidity.compareTo(MAX_VALIDITY) > 0 ? MAX_VALIDITY : requestedValidity;
+        final long expiry = clock.instant().plus(effective).getEpochSecond();
         return new Signature(expiry, signature(albumId, entryId, kind, maxLength, expiry));
     }
 

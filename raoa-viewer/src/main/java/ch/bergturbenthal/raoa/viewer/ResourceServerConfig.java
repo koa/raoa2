@@ -111,6 +111,18 @@ public class ResourceServerConfig {
         corsConfiguration.setAllowedMethods(Arrays.asList(HttpMethod.GET.name(), HttpMethod.HEAD.name(),
                 HttpMethod.POST.name(), HttpMethod.PUT.name(), HttpMethod.DELETE.name()));
         corsConfiguration.setMaxAge(1800L);
+        // The photos and videos with a signed link are loaded by a device from another origin (the receiver of a
+        // Chromecast). The link carries the proof of access, no cookie or header is involved: any origin may read them.
+        // The more specific paths have to be registered before "/**".
+        final CorsConfiguration signedMedia = new CorsConfiguration();
+        signedMedia.addAllowedOriginPattern("*");
+        signedMedia.setAllowedMethods(Arrays.asList(HttpMethod.GET.name(), HttpMethod.HEAD.name()));
+        signedMedia.setAllowedHeaders(Collections.singletonList("*"));
+        signedMedia.setExposedHeaders(Arrays.asList("Content-Length", "Content-Range", "Accept-Ranges"));
+        signedMedia.setAllowCredentials(false);
+        signedMedia.setMaxAge(1800L);
+        source.registerCorsConfiguration("/rest/album/*/*/thumbnail", signedMedia);
+        source.registerCorsConfiguration("/rest/album/*/*/videothumbnail", signedMedia);
         source.registerCorsConfiguration("/**", corsConfiguration); // you restrict your path here
         return source;
     }
