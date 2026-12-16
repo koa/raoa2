@@ -731,3 +731,46 @@ main.pf-v6-c-page__main {
   color: white;
   background: rgba(0, 0, 0, 0.7);
 }
+
+/* times of a driver (results page): the line under the row, the obstacles side by side */
+tr.result-times td {
+  padding-block: var(--pf-t--global--spacer--sm);
+  /* the box inside has its own padding and the width of the visible table */
+  padding-inline: 0;
+  background: var(--pf-t--global--background--color--secondary--default);
+}
+
+.result-time {
+  display: inline-block;
+  margin-inline-end: var(--pf-t--global--spacer--md);
+  white-space: nowrap;
+}
+
+/* the line with the times stays within the visible width of the table, which scrolls sideways on a phone */
+.fnch-scroll {
+  container-type: inline-size;
+}
+
+.result-box {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqw;
+  padding-inline: var(--pf-t--global--spacer--sm);
+  white-space: normal;
+}
+
+button.name-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  color: var(--pf-t--global--text--color--link--default);
+  cursor: pointer;
+}
+
+/* the date of the dressage start may wrap on a narrow phone (the times of the obstacles stay in one piece) */
+.result-box div > a {
+  white-space: normal;
+}

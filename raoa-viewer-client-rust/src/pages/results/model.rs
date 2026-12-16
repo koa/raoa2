@@ -13,6 +13,16 @@ pub struct Score {
     pub status: Option<String>,
 }
 
+/// One obstacle of the marathon of a driver: the moment the result was entered (about the end of the run through the
+/// obstacle) and how long the run took. This is the best clue where a driver is on the photos.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Obstacle {
+    pub number: String,
+    /// milliseconds since 1970
+    pub at: i64,
+    pub seconds: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Starter {
     pub number: String,
@@ -20,6 +30,9 @@ pub struct Starter {
     pub country: String,
     pub horses: String,
     pub start_time: Option<String>,
+    /// the start of the dressage test with its date (`volgorde` of the source), milliseconds since 1970
+    pub dressage_start: Option<i64>,
+    pub obstacles: Vec<Obstacle>,
     pub dressage: Option<Score>,
     pub marathon: Option<Score>,
     pub cones: Option<Score>,
@@ -86,6 +99,32 @@ fn points(value: &Value) -> Option<String> {
     Some(text.trim_end_matches('0').trim_end_matches('.').to_string())
 }
 
+/// A time of the source (`2025-09-18T17:30:00.000+02:00`) as milliseconds since 1970.
+fn millis(text: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.timestamp_millis())
+}
+
+/// The obstacles of a driver in the order of the obstacle numbers (`obstacle_results`, entries without a time are left out).
+fn obstacles(item: &Value) -> Vec<Obstacle> {
+    let mut list: Vec<Obstacle> = item
+        .get("obstacle_results")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(number, o)| {
+            let at = o.get("created_at").and_then(Value::as_str).and_then(millis)?;
+            let seconds = o.get("time").and_then(|t| match t {
+                Value::Number(n) => n.as_f64(),
+                Value::String(s) => s.trim().parse().ok(),
+                _ => None,
+            });
+            Some(Obstacle { number: number.clone(), at, seconds })
+        })
+        .collect();
+    list.sort_by_key(|o| o.number.parse::<u32>().unwrap_or(u32::MAX));
+    list
+}
+
 fn key(class: &str, number: &str) -> (String, String) {
     (class.to_string(), number.to_string())
 }
@@ -122,6 +161,7 @@ pub fn parse(json: &str) -> Result<Results, String> {
                 let starter = starters.entry(k).or_default();
                 base(item, starter);
                 starter.start_time = item.get("start_time").and_then(text);
+                starter.dressage_start = item.get("volgorde").and_then(Value::as_str).and_then(millis);
                 starter.dressage = Some(Score {
                     points: item.get("strafpunten").and_then(points).unwrap_or_default(),
                     place: item.get("place").and_then(place),
@@ -135,6 +175,7 @@ pub fn parse(json: &str) -> Result<Results, String> {
         let k = entry(&class, &number, &mut order);
         let starter = starters.entry(k).or_default();
         base(item, starter);
+        starter.obstacles = obstacles(item);
         let total = item.get("total");
         let marathon = total.and_then(|t| t.get("marathon")).and_then(points).or_else(|| {
             item.get("strafpunten").and_then(points).and_then(|p| p.parse::<f64>().ok()).map(|p| format!("{:.2}", p / 100.0))
@@ -279,6 +320,26 @@ mod tests {
       "Cones":{"results":[
         {"nummer":"37","naam":"*BÜTIKOFER Vera","land":"SUI","rubriek":"Pony Single","cones":15.4,"place_cones":4,"total":148.82,"place_total":2,"total_status":"finished","start_status":"finished"},
         {"nummer":"10","naam":"MADSEN Annette","land":"DEN","rubriek":"Pony Single","cones":null,"total":null,"place_total":null,"start_status":"finished"}]}}}"#;
+
+    #[test]
+    fn reads_the_start_times() {
+        let doc = r#"{"parts":{
+          "Dressage":{"results":{"Pony Single":{"results":[
+            {"naam":"A B","nummer":1,"volgorde":"2025-09-18T17:30:00.000+02:00","start_time":"17:30","strafpunten":"40","place":1,"status":"finished"}]}}},
+          "Marathon":{"rijders":[
+            {"nummer":"1","naam":"A B","rubriek":"Pony Single","strafpunten":"100","plaats":1,"obstacle_results":{
+              "10":{"time":"41.5","created_at":"2025-09-20T10:20:00.000+02:00"},
+              "2":{"time":"50","created_at":"2025-09-20T10:14:30.000+02:00"},
+              "3":{"time":null,"created_at":null}}}]}}}"#;
+        let results = parse(doc).unwrap();
+        let s = &results.classes[0].starters[0];
+        // 17:30 at +02:00 is 15:30 UTC
+        assert_eq!(s.dressage_start, Some(1_758_209_400_000));
+        // the obstacles by number (not by text), the one without a time is left out
+        assert_eq!(s.obstacles.iter().map(|o| o.number.as_str()).collect::<Vec<_>>(), ["2", "10"]);
+        assert_eq!(s.obstacles[0].seconds, Some(50.0));
+        assert_eq!(s.obstacles[1].at - s.obstacles[0].at, 330_000);
+    }
 
     #[test]
     fn merges_the_parts_of_a_starter() {
