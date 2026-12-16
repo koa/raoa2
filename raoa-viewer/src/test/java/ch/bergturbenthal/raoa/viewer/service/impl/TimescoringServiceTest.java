@@ -15,6 +15,17 @@ class TimescoringServiceTest {
     private static final Duration INTERVAL = Duration.ofMinutes(10);
 
     @Test
+    void springCanCreateTheService() {
+        // two constructors: without @Autowired the application does not start
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.registerBean(ch.bergturbenthal.raoa.viewer.properties.ViewerProperties.class);
+            context.register(TimescoringService.class);
+            context.refresh();
+            assertTrue(context.getBean(TimescoringService.class) != null);
+        }
+    }
+
+    @Test
     void readsTheEventOfAPathOrAnAddress() {
         assertEquals(LocalDate.of(2025, 9, 17), EVENT.start());
         assertEquals(LocalDate.of(2025, 9, 21), EVENT.end());

@@ -24,6 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectLoader;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.ExchangeStrategies;
@@ -66,6 +67,7 @@ public class TimescoringService {
      */
     private final Map<String, String> stamps = new ConcurrentHashMap<>();
 
+    @Autowired
     public TimescoringService(final ViewerProperties properties) {
         this(properties, Clock.systemUTC());
     }
