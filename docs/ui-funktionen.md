@@ -218,7 +218,7 @@ Yew 0.23, `patternfly-yew` 0.10 (PatternFly 6), `yew-nested-router` 0.9 (Fork). 
 | Stichworte auf der Auswahl hinzufügen und entfernen (2.3) | vorhanden: Änderungen werden lokal gesammelt (IndexedDB `pending_keywords`, überleben Neuladen), „Speichern (n)“ sendet sie in einem `mutate`, „Abbrechen“ verwirft sie; das Gegenteil einer wartenden Änderung hebt sie auf. Speichern braucht eine Verbindung |
 | Diashow (2.3): Auswahl „Zur Präsentation“ / „Aus Präsentation“ | vorhanden (neuer Client; IndexedDB-Store `diashow`) |
 | Zoom des Rasters (2.3) | vorhanden (neuer Client): Knöpfe „Größer“/„Kleiner“, Strg+Mausrad (Trackpad-Pinch), Zwei-Finger-Pinch; 7 Stufen, gemerkt in localStorage `raoa.zoom` |
-| Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden |
+| Einzelansicht: Swiper, Zoom, Vorgänger/Nachfolger (2.4) | vorhanden; Vollbild (neu): Knopf im Overlay und Taste `F` setzen die Bildfläche (Pfeile, Zähler, Swipe bleiben) in den Vollbildmodus, Esc beendet ihn |
 | Titelbild des Albums setzen (neu, nur neuer Client) | vorhanden: Knopf „Als Titelbild“ im Detailpanel der Einzelansicht, nur für Benutzerverwalter (`updateAlbum`); die Mutation sucht das Bild über den **Dateinamen** (`newTitleEntry`), nicht über die Eintrags-ID; das Album zeigt es nach wenigen Sekunden (lokal getestet) |
 | Metadaten (Kamera, Belichtung, Stichworte) anzeigen (2.4) | vorhanden (Anzeige; Stichworte ändern im Detailpanel, wartet auf „Speichern“ im Album) |
 | Download, Teilen (2.4) | vorhanden (neuer Client): Foto im Original, Video als Umwandlung in 1600 oder 800 Pixel (Auswahl im Detailpanel, wie im klassischen Client); Teilen mit `navigator.share`, wenn der Browser es kann. Video abspielen vorhanden |

@@ -532,6 +532,14 @@ a.album-link {
   color: var(--pf-t--global--text--color--subtle);
 }
 
+/* full screen: only the photo; the details are outside of it */
+.entry-view > .image:fullscreen {
+  background: black;
+  & div.overlay .info-toggle {
+    display: none;
+  }
+}
+
 @media (min-width: 900px) {
   div.overlay .info-toggle {
     display: none;

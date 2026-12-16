@@ -33,6 +33,9 @@ pub struct SingleEntry {
     image_slider_ref: NodeRef,
     video_root_ref: NodeRef,
     key_listener: Option<gloo::events::EventListener>,
+    /// the photo fills the screen (the browser tells us when that changes: also the escape key ends it)
+    fullscreen: bool,
+    fullscreen_listener: Option<gloo::events::EventListener>,
     slide_change_listener: Option<gloo::events::EventListener>,
     processing_state: ProcessingState,
     entries_of_album: Box<[AlbumEntry]>,
@@ -80,6 +83,10 @@ pub enum SingleEntryMessage {
     ShowNow,
     /// the details on or off (narrow screens; the address keeps it)
     ToggleInfo,
+    /// the photo on the whole screen or back
+    ToggleFullscreen,
+    /// the browser entered or left the full screen mode
+    FullscreenChanged,
     Download,
     Share,
     /// a download or share has ended (the error text, if any)
@@ -129,6 +136,8 @@ impl Component for SingleEntry {
             image_slider_ref: Default::default(),
             video_root_ref: Default::default(),
             key_listener: None,
+            fullscreen: false,
+            fullscreen_listener: None,
             slide_change_listener: None,
             processing_state: Default::default(),
             entries_of_album: Box::new([]),
@@ -340,6 +349,28 @@ impl Component for SingleEntry {
             SingleEntryMessage::ShowNow => {
                 crate::pages::presentation::show(&self.album_id, &self.entry_id);
                 false
+            }
+            SingleEntryMessage::ToggleFullscreen => {
+                let document = gloo::utils::document();
+                if document.fullscreen_element().is_some() {
+                    document.exit_fullscreen();
+                } else if let Some(root) = self.video_root_ref.cast::<HtmlElement>() {
+                    // refused without a user gesture or by an old browser: nothing to do then
+                    let _ = root.request_fullscreen();
+                }
+                false
+            }
+            SingleEntryMessage::FullscreenChanged => {
+                let on = gloo::utils::document().fullscreen_element().is_some();
+                if on == self.fullscreen {
+                    return false;
+                }
+                self.fullscreen = on;
+                // the slides have another size now
+                if let Some(swiper) = self.swiper() {
+                    swiper.update();
+                }
+                true
             }
             SingleEntryMessage::ToggleInfo => {
                 if let Some(mut router) = self.router_context.clone() {
@@ -596,6 +627,10 @@ impl Component for SingleEntry {
                         <div class="bottom">
                             <div>
                                 <span class="over-image">{position}</span>
+                                <Button class="over-image" variant={ButtonVariant::Plain}
+                                    aria_label={if self.fullscreen { "Vollbild beenden" } else { "Vollbild" }}
+                                    onclick={link.callback(|_| SingleEntryMessage::ToggleFullscreen)}
+                                    icon={if self.fullscreen { Icon::Compress } else { Icon::Expand }.as_html()}/>
                                 <Button class="over-image info-toggle" variant={ButtonVariant::Plain} aria_label="Details ein- oder ausblenden"
                                     onclick={link.callback(|_| SingleEntryMessage::ToggleInfo)} icon={Icon::InfoCircle.as_html()}/>
                             </div>
@@ -642,11 +677,18 @@ impl Component for SingleEntry {
                         return;
                     }
                     match e.key().as_str() {
+                        "f" | "F" => slide.send_message(SingleEntryMessage::ToggleFullscreen),
                         "ArrowRight" => slide.send_message(SingleEntryMessage::SlideNext),
                         "ArrowLeft" => slide.send_message(SingleEntryMessage::SlidePrev),
                         _ => {}
                     }
                 }));
+                let on_change = ctx.link().callback(|_: Event| SingleEntryMessage::FullscreenChanged);
+                self.fullscreen_listener = Some(gloo::events::EventListener::new(
+                    &gloo::utils::document(),
+                    "fullscreenchange",
+                    move |e| on_change.emit(e.clone()),
+                ));
                 if let Some(swiper) = self.swiper() {
                     // the middle slide is the entry; setting only the index field would leave the first slide on screen
                     swiper.jump_to(1);
