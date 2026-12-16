@@ -134,6 +134,15 @@
 - The presentation window (`/presentation`, `pages/presentation`) shows random photos of the IndexedDB store `diashow`
   and takes "Jetzt zeigen" of the single view over a `BroadcastChannel` (`raoa-presentation`); it works only between
   windows of the same browser and needs no server.
+- Chromecast (`src/cast`, `assets/js/cast.js`, route `/cast`, buttons in the selection bar of the album and in the single
+  view): the browser is only the remote control. It loads the Google Cast sender SDK lazily and starts the Default Media
+  Receiver (`CC1AD845`); the queue (`QueueItem` with `playbackDuration` for photos, `repeatMode ALL`) lives on the
+  Chromecast, so the presentation runs without the client and other signed-in browsers join the running session
+  (`autoJoinPolicy ORIGIN_SCOPED`). The Chromecast cannot send a token: `CastEntry.graphql` asks the signed links
+  (`signedThumbnailUri`, `videoStreamUri`, 24 h). Messages are limited to about 64 KB, so items go in batches of 40.
+  `requestSession` must run inside the click (`ensure_session` is called synchronously in the handler, the result is
+  awaited later). Chrome/Edge only, same network. Tests: `node --test assets/js/cast.test.mjs`; the real device cannot be
+  tried in the sandbox.
 
 ## Environment
 

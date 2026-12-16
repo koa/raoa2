@@ -1,5 +1,6 @@
 use crate::pages::app::App;
 
+mod cast;
 mod components;
 mod data;
 mod error;

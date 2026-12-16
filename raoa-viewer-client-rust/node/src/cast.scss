@@ -1,0 +1,54 @@
+// Page "Chromecast" (src/cast/page.rs)
+.cast-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-block-size: 40vh;
+  overflow-y: auto;
+}
+
+.cast-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+  padding-block: var(--pf-t--global--spacer--xs);
+  border-block-end: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
+}
+
+.cast-mark {
+  color: var(--pf-t--global--text--color--subtle);
+  min-inline-size: 3.5em;
+}
+
+.cast-name {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+// the photo on the screen of the Chromecast: a fixed box for the Image component, which fills its parent
+.cast-now {
+  inline-size: 100%;
+  block-size: 40vh;
+  min-block-size: 10rem;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  .image-entry {
+    block-size: 100%;
+    max-inline-size: 100%;
+  }
+
+  .image-entry img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: contain;
+  }
+}
+
+.cast-seconds .pf-v6-c-form-control {
+  max-inline-size: 8rem;
+}

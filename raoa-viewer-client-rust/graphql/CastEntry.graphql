@@ -1,0 +1,12 @@
+query CastEntry($albumId: ID!, $entryId: ID!, $photoLength: Int!, $videoLength: Int!, $validForSeconds: Int!) {
+    albumById(id: $albumId) {
+        id
+        albumEntry(entryId: $entryId) {
+            id
+            name
+            contentType
+            signedThumbnailUri(maxLength: $photoLength, validForSeconds: $validForSeconds)
+            videoStreamUri(maxLength: $videoLength, validForSeconds: $validForSeconds)
+        }
+    }
+}

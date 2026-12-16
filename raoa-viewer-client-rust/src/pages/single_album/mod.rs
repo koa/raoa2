@@ -60,6 +60,10 @@ pub struct SingleAlbum {
     /// the connection of the live updates, as long as the page is open
     _live: Option<crate::utils::live::LiveAlbums>,
     selected: Rc<HashSet<String>>,
+    /// answer of the last "Chromecast" button
+    cast_message: Option<Result<String, String>>,
+    /// the Cast SDK has told whether this browser can send; the buttons appear then
+    cast_ready: bool,
     /// the entry of the last click in the selection mode (start of a range with shift)
     last_toggled: Option<String>,
     /// a change of tags is on its way to the server
@@ -130,6 +134,10 @@ pub enum SingleAlbumMessage {
     CancelPending,
     /// the selected photos into the presentation (`true`) or out of it
     Diashow(bool),
+    /// the selected photos to the Chromecast
+    CastSend(crate::cast::SendMode),
+    CastDone(Result<String, String>),
+    CastReady,
     /// result of storing or saving
     PendingDone(Result<Vec<AlbumEntry>, DataAccessError>),
 }
@@ -415,6 +423,7 @@ impl Component for SingleAlbum {
                 link.send_message(SingleAlbumMessage::Recheck)
             })
         });
+        link_cast_ready(ctx);
         let zoom = LocalStorage::get::<usize>(ZOOM_KEY).ok().filter(|z| *z < ZOOM_RATIOS.len()).unwrap_or(DEFAULT_ZOOM);
         Self {
             id: props.id.clone().into_boxed_str(),
@@ -432,6 +441,8 @@ impl Component for SingleAlbum {
             menu_open: false,
             host_tries: 0,
             _live: None,
+            cast_message: None,
+            cast_ready: false,
             last_toggled: None,
             selected: Rc::new(
                 props
@@ -640,6 +651,26 @@ impl Component for SingleAlbum {
                 });
                 true
             }
+            SingleAlbumMessage::CastReady => {
+                self.cast_ready = true;
+                true
+            }
+            SingleAlbumMessage::CastDone(result) => {
+                self.cast_message = Some(result);
+                true
+            }
+            SingleAlbumMessage::CastSend(mode) => {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
+                    return false;
+                };
+                let keys: Vec<(String, String)> =
+                    self.selected.iter().map(|entry| (self.id.to_string(), entry.to_string())).collect();
+                self.cast_message = None;
+                // the first part of `send` opens the device picker and has to run inside the click
+                let future = crate::cast::send(access, keys, mode);
+                ctx.link().send_future(async move { SingleAlbumMessage::CastDone(future.await) });
+                true
+            }
             SingleAlbumMessage::Diashow(add) => {
                 let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
@@ -841,9 +872,24 @@ impl Component for SingleAlbum {
                 <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))} label="Auswählen"/>
             }
         };
+        let can_cast = self.cast_ready && crate::cast::api::state().available;
+        let cast_buttons: Vec<_> = if can_cast {
+            vec![
+                yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::CastSend(crate::cast::SendMode::Next))} label="Chromecast: als Nächstes"/></FlexItem>},
+                yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::CastSend(crate::cast::SendMode::Append))} label="Chromecast: anhängen"/></FlexItem>},
+            ]
+        } else {
+            Vec::new()
+        };
+        let cast_alert = match &self.cast_message {
+            None => html! {},
+            Some(Ok(text)) => html! {<Alert inline=true r#type={AlertType::Success} title={text.clone()}/>},
+            Some(Err(text)) => html! {<Alert inline=true r#type={AlertType::Danger} title={text.clone()}/>},
+        };
         let select_bar = if self.select_mode {
             html! {
                 <div class="sticky-bottom">
+                    {cast_alert}
                     {tag_editor.clone()}
                     <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
                         <FlexItem><strong>{format!("{} ausgewählt", self.selected.len())}</strong></FlexItem>
@@ -851,6 +897,7 @@ impl Component for SingleAlbum {
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>
+                        {for cast_buttons}
                         <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
                     </Flex>
                 </div>
@@ -1071,4 +1118,12 @@ fn ImageRow(
             html!(<Image {entry} rendered=true {target} selected={is_selected} on_toggle={Some(on_toggle)}/>)
         })
     }</div>)
+}
+
+/// Loads the Cast SDK for the buttons "Chromecast" of the selection; they appear when the browser can send.
+fn link_cast_ready(ctx: &Context<SingleAlbum>) {
+    ctx.link().send_future(async {
+        crate::cast::api::init().await;
+        SingleAlbumMessage::CastReady
+    });
 }

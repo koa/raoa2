@@ -57,6 +57,8 @@ pub struct SingleEntry {
     can_edit: bool,
     /// a confirmation next to the actions
     done_message: Option<String>,
+    /// the Cast SDK has told whether this browser can send
+    cast_ready: bool,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -81,6 +83,11 @@ pub enum SingleEntryMessage {
     ToggleDiashow,
     /// show the photo in the presentation windows now
     ShowNow,
+    /// the photo to the Chromecast (now, as the next or at the end)
+    CastSend(crate::cast::SendMode),
+    CastDone(Result<String, String>),
+    /// the Cast SDK is loaded: the button can appear
+    CastReady,
     /// the details on or off (narrow screens; the address keeps it)
     ToggleInfo,
     /// the photo on the whole screen or back
@@ -130,6 +137,10 @@ impl Component for SingleEntry {
             .link()
             .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
             .map(|(c, _)| c);
+        ctx.link().send_future(async {
+            crate::cast::api::init().await;
+            SingleEntryMessage::CastReady
+        });
         Self {
             album_id: props.album_id.clone().into_boxed_str(),
             entry_id: props.entry_id.clone().into_boxed_str(),
@@ -153,6 +164,7 @@ impl Component for SingleEntry {
             video_length: 1600,
             can_edit: false,
             done_message: None,
+            cast_ready: false,
         }
     }
 
@@ -344,6 +356,29 @@ impl Component for SingleEntry {
                         }
                     });
                 }
+                true
+            }
+            SingleEntryMessage::CastReady => {
+                self.cast_ready = true;
+                true
+            }
+            SingleEntryMessage::CastDone(result) => {
+                match result {
+                    Ok(text) => self.done_message = Some(text),
+                    Err(text) => self.action_error = Some(text),
+                }
+                true
+            }
+            SingleEntryMessage::CastSend(mode) => {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
+                    return false;
+                };
+                self.action_error = None;
+                self.done_message = None;
+                let key = vec![(self.album_id.to_string(), self.entry_id.to_string())];
+                // the first part of `send` opens the device picker and has to run inside the click
+                let future = crate::cast::send(access, key, mode);
+                ctx.link().send_future(async move { SingleEntryMessage::CastDone(future.await) });
                 true
             }
             SingleEntryMessage::ShowNow => {
@@ -589,6 +624,16 @@ impl Component for SingleEntry {
                                     label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/></FlexItem>
                                 <FlexItem><Button variant={ButtonVariant::Secondary}
                                     onclick={link.callback(|_| SingleEntryMessage::ShowNow)} label="Jetzt zeigen"/></FlexItem>
+                                {for (self.cast_ready && crate::cast::api::state().available).then(|| html_nested! {
+                                    <FlexItem><Button variant={ButtonVariant::Secondary}
+                                        onclick={link.callback(|_| SingleEntryMessage::CastSend(crate::cast::SendMode::Now))}
+                                        label="Auf Chromecast zeigen"/></FlexItem>
+                                })}
+                                {for (self.cast_ready && crate::cast::api::state().available).then(|| html_nested! {
+                                    <FlexItem><Button variant={ButtonVariant::Secondary}
+                                        onclick={link.callback(|_| SingleEntryMessage::CastSend(crate::cast::SendMode::Append))}
+                                        label="An Chromecast anhängen"/></FlexItem>
+                                })}
                                 {for self.can_edit.then(|| html_nested! {
                                     <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
                                         onclick={link.callback(|_| SingleEntryMessage::SetCover)} label="Als Titelbild"/></FlexItem>

@@ -1,4 +1,5 @@
 use crate::{
+    cast::Cast,
     pages::app::{
         auth_callback::AuthCallback,
         params::{FilterParams, IdList},
@@ -38,6 +39,8 @@ pub enum AppRoute {
     Import,
     Sync,
     Presentation,
+    /// `/cast`: the presentation on a Chromecast
+    Cast,
     /// `/fnch/:event/…`: start lists of a competition of Swiss Equestrian
     Fnch {
         event: String,
@@ -205,7 +208,7 @@ impl AppRoute {
                     page: AdminRoute::Groups,
                 }),
             },
-            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation => Some(AppRoute::Overview),
+            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation | AppRoute::Cast => Some(AppRoute::Overview),
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => Some(AppRoute::albums()),
                 _ => Some(AppRoute::Fnch { event: event.clone(), page: FnchRoute::Overview }),
@@ -246,6 +249,7 @@ impl AppRoute {
             AppRoute::Import => html! {<Import/>},
             AppRoute::Sync => html! {<Sync/>},
             AppRoute::Presentation => html! {<Presentation/>},
+            AppRoute::Cast => html! {<Cast/>},
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => html! {<Competition {event}/>},
                 FnchRoute::Day { day } => html! {<Day {event} {day}/>},
@@ -288,6 +292,8 @@ impl AppRoute {
             AppRoute::Import => "/import".to_string(),
             AppRoute::Sync => "/sync".to_string(),
             AppRoute::Presentation => "/presentation".to_string(),
+            // only the new client has it
+            AppRoute::Cast => "/album".to_string(),
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => format!("/svps/competition/{event}"),
                 FnchRoute::Day { day } => format!("/svps/competition/{event}/day/{day}"),
@@ -342,6 +348,7 @@ impl AppRoute {
             AppRoute::Import => html! {"Import"},
             AppRoute::Sync => html! {"Sync"},
             AppRoute::Presentation => html! {"Präsentation"},
+            AppRoute::Cast => html! {"Chromecast"},
             AppRoute::Fnch { page, .. } => match page {
                 FnchRoute::Overview => html! {"Startlisten"},
                 FnchRoute::Day { .. } => html! {"Tag"},
@@ -505,6 +512,7 @@ mod test {
             ("/import", AppRoute::Import),
             ("/sync", AppRoute::Sync),
             ("/presentation", AppRoute::Presentation),
+            ("/cast", AppRoute::Cast),
             (
                 "/auth/callback/google",
                 AppRoute::Auth {

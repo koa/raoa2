@@ -2026,6 +2026,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "convert_case 0.12.0",
+ "futures-util",
  "gloo 0.13.0",
  "gloo-events 0.3.1",
  "google-signin-client",

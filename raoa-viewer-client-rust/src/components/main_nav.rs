@@ -166,6 +166,7 @@ pub fn SideNav(props: &NavProps) -> Html {
                     <NavRouterItem<AppRoute> to={AppRoute::albums()} predicate={Callback::from(|route: AppRoute| is_albums(&route))}>{"Alben"}</NavRouterItem<AppRoute>>
                     <NavRouterItem<AppRoute> to={AppRoute::Overview}>{"Übersicht"}</NavRouterItem<AppRoute>>
                     <NavRouterItem<AppRoute> to={AppRoute::Presentation}>{"Präsentation"}</NavRouterItem<AppRoute>>
+                    <NavRouterItem<AppRoute> to={AppRoute::Cast}>{"Chromecast"}</NavRouterItem<AppRoute>>
                 </NavList>
                 {photos}
                 {administration}
