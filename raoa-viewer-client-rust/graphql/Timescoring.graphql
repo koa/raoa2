@@ -1,0 +1,7 @@
+query Timescoring($albumId: ID!) {
+    albumById(id: $albumId) {
+        id
+        name
+        timescoring
+    }
+}

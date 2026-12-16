@@ -291,13 +291,16 @@ impl DataAccess {
         .await?;
         let fetched = if let Some(album_data) = details.album_by_id {
             let mut fnch_album_id = None;
+            let mut timescoring_event = None;
             for GetAlbumDetailsAlbumByIdLabels {
                 label_name,
                 label_value,
             } in album_data.labels
             {
-                if label_name.as_str() == "fnch-competition_id" {
-                    fnch_album_id = Some(label_value.into_boxed_str())
+                match label_name.as_str() {
+                    "fnch-competition-id" => fnch_album_id = Some(label_value.into_boxed_str()),
+                    "timescoring-event" => timescoring_event = Some(label_value.into_boxed_str()),
+                    _ => {}
                 }
             }
             let title_entry = album_data.title_entry.map(|e| AlbumEntry {
@@ -325,6 +328,7 @@ impl DataAccess {
                     album_data.album_time,
                     album_data.entry_count.map(|i| i as u32).unwrap_or(0),
                     fnch_album_id, /* std::option::Option<Box<str>> */
+                    timescoring_event,
                     title_entry,
                 );
                 self.storage()

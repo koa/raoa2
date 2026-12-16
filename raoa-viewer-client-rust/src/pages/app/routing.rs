@@ -4,7 +4,7 @@ use crate::{
         params::{FilterParams, IdList},
     },
     components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
-    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, manage::Manage, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, fnch::{Competition, Day, Startlist}, single_album::SingleAlbum, single_entry::SingleEntry},
+    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, manage::Manage, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, fnch::{Competition, Day, Startlist}, results::AlbumResults, single_album::SingleAlbum, single_entry::SingleEntry},
 };
 use yew::{html, Html};
 use yew_nested_router::{prelude::Target as _, Target};
@@ -84,6 +84,12 @@ pub enum AlbumRoute {
         info: Option<bool>,
     },
     Manage,
+    /// `/albums/:id/results?class=…`: results of a driving competition (timescoring)
+    #[target(rename = "results")]
+    Results {
+        #[target(query = "class")]
+        class: Option<String>,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Target)]
 pub enum FnchRoute {
@@ -138,7 +144,7 @@ impl AppRoute {
                         filter: change(filter.clone()),
                         info: *info,
                     },
-                    AlbumRoute::Manage => return None,
+                    AlbumRoute::Manage | AlbumRoute::Results { .. } => return None,
                 },
             }),
             _ => None,
@@ -182,7 +188,7 @@ impl AppRoute {
                         focus: Some(entry.clone()),
                     },
                 },
-                AlbumRoute::Manage => AppRoute::album(id.clone(), FilterParams::default()),
+                AlbumRoute::Manage | AlbumRoute::Results { .. } => AppRoute::album(id.clone(), FilterParams::default()),
                 AlbumRoute::Grid { .. } => AppRoute::albums(),
             }),
             AppRoute::Admin { page } => match page {
@@ -226,6 +232,7 @@ impl AppRoute {
                     html!(<SingleEntry {album_id} {entry_id} {filter} info={info.unwrap_or(false)}/>)
                 }
                 AlbumRoute::Manage => html! {<AlbumManage id={album_id}/>},
+                AlbumRoute::Results { class } => html! {<AlbumResults id={album_id} {class}/>},
             },
             AppRoute::Overview => html! {<Overview/>},
             AppRoute::Admin { page } => match page {
@@ -267,6 +274,7 @@ impl AppRoute {
                 AlbumRoute::Grid { .. } => format!("/album/{id}"),
                 AlbumRoute::Entry { id: entry, .. } => format!("/album/{id}/media/{entry}"),
                 AlbumRoute::Manage => format!("/album/{id}/manage"),
+                AlbumRoute::Results { .. } => format!("/album/{id}"),
             },
             AppRoute::Overview => "/welcome".to_string(),
             AppRoute::Admin { page } => match page {
@@ -320,6 +328,7 @@ impl AppRoute {
                     html! {<EntryHeader album_id={id.clone()} entry_id={entry_id.clone()}/>}
                 }
                 AlbumRoute::Manage => html! {"Album verwalten"},
+                AlbumRoute::Results { .. } => html! {"Ergebnisse"},
             },
             AppRoute::Overview => html! {"Übersicht"},
             AppRoute::Admin { page } => match page {

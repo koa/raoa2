@@ -28,6 +28,8 @@ use yew_nested_router::{components::Link, prelude::use_router};
 
 /// The label that carries the id of a group at the Swiss Equestrian federation (FNCH).
 pub const FNCH_COMPETITOR_ID: &str = "fnch-competitor-id";
+/// The label with the names of the drivers of a group at timescoring, separated by `;` (`BÜTIKOFER Vera; Yannik Scherrer`).
+pub const TIMESCORING_NAME: &str = "timescoring-name";
 
 /// The groups with a search field and a form to create one.
 #[function_component]
@@ -129,6 +131,7 @@ struct GroupData {
     id: String,
     name: String,
     fnch: String,
+    timescoring: String,
     /// the time ranges per user, the users that are member
     users: BTreeMap<String, Vec<Period>>,
     albums: HashSet<String>,
@@ -166,6 +169,12 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
             .labels
             .iter()
             .find(|l| l.label_name == FNCH_COMPETITOR_ID)
+            .map(|l| l.label_value.clone())
+            .unwrap_or_default(),
+        timescoring: group
+            .labels
+            .iter()
+            .find(|l| l.label_name == TIMESCORING_NAME)
             .map(|l| l.label_value.clone())
             .unwrap_or_default(),
         users: memberships(group.members.iter().map(|m| {
@@ -242,6 +251,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     };
     let changed = edit.name != before.name
         || edit.fnch != before.fnch
+        || edit.timescoring != before.timescoring
         || membership_updates(&before.users, &edit.users, |user| (user.to_string(), edit.id.clone())).len() > 0
         || edit.albums != before.albums;
     let save = {
@@ -271,19 +281,25 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                             })
                             .await?;
                     }
-                    if edit.name != before.name || edit.fnch != before.fnch {
-                        let fnch = edit.fnch.trim().to_string();
-                        let (new_labels, remove_labels) = if fnch.is_empty() {
-                            (Vec::new(), vec![FNCH_COMPETITOR_ID.to_string()])
-                        } else {
-                            (
-                                vec![admin_update_group::LabelInput {
-                                    label_name: FNCH_COMPETITOR_ID.to_string(),
-                                    label_value: fnch,
-                                }],
-                                Vec::new(),
-                            )
-                        };
+                    if edit.name != before.name || edit.fnch != before.fnch || edit.timescoring != before.timescoring {
+                        let mut new_labels = Vec::new();
+                        let mut remove_labels = Vec::new();
+                        for (name, now, was) in [
+                            (FNCH_COMPETITOR_ID, edit.fnch.trim(), before.fnch.trim()),
+                            (TIMESCORING_NAME, edit.timescoring.trim(), before.timescoring.trim()),
+                        ] {
+                            if now == was {
+                                continue;
+                            }
+                            if now.is_empty() {
+                                remove_labels.push(name.to_string());
+                            } else {
+                                new_labels.push(admin_update_group::LabelInput {
+                                    label_name: name.to_string(),
+                                    label_value: now.to_string(),
+                                });
+                            }
+                        }
                         access
                             .graphql::<AdminUpdateGroup>(admin_update_group::Variables {
                                 id: edit.id.clone(),
@@ -350,6 +366,9 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                         </FormGroup>
                         <FormGroup label="FNCH Teilnehmer-ID">
                             <TextInput value={edit.fnch.clone()} onchange={text(|d, v| d.fnch = v)}/>
+                        </FormGroup>
+                        <FormGroup label="Namen bei Timescoring (mehrere mit Semikolon trennen)">
+                            <TextInput value={edit.timescoring.clone()} onchange={text(|d, v| d.timescoring = v)}/>
                         </FormGroup>
                     </Form>
                 </CardBody>

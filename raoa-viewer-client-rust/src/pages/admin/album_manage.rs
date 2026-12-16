@@ -26,6 +26,8 @@ use yew::{
 
 /// Name of the label with the id of the competition of Swiss Equestrian.
 const FNCH_COMPETITION_ID: &str = "fnch-competition-id";
+/// Name of the label with the event at timescoring (`FRA/HARAS.20250917.20250921`).
+pub const TIMESCORING_EVENT: &str = "timescoring-event";
 /// The format of an `<input type="datetime-local">`.
 pub(crate) const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
 
@@ -36,6 +38,8 @@ struct AlbumData {
     groups: HashSet<String>,
     /// the id of the competition, empty = none
     fnch: String,
+    /// the event at timescoring, empty = none
+    timescoring: String,
     /// the time of the auto-add in local time as the input shows it, empty = none
     autoadd: String,
     all_users: Rc<Vec<(String, String)>>,
@@ -86,9 +90,15 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
         groups: album.can_accessed_by_group.into_iter().map(|g| g.id).collect(),
         fnch: album
             .labels
-            .into_iter()
+            .iter()
             .find(|l| l.label_name == FNCH_COMPETITION_ID)
-            .map(|l| l.label_value)
+            .map(|l| l.label_value.clone())
+            .unwrap_or_default(),
+        timescoring: album
+            .labels
+            .iter()
+            .find(|l| l.label_name == TIMESCORING_EVENT)
+            .map(|l| l.label_value.clone())
             .unwrap_or_default(),
         autoadd: album.autoadd_dates.first().map(|t| to_input(*t.as_ref())).unwrap_or_default(),
         all_users: Rc::new(all_users),
@@ -194,19 +204,25 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                             })
                             .await?;
                     }
-                    if edit.fnch != before.fnch || edit.autoadd != before.autoadd {
-                        let fnch = edit.fnch.trim().to_string();
-                        let (new_labels, remove_labels) = if fnch.is_empty() {
-                            (Vec::new(), vec![FNCH_COMPETITION_ID.to_string()])
-                        } else {
-                            (
-                                vec![album_manage_update::LabelInput {
-                                    label_name: FNCH_COMPETITION_ID.to_string(),
-                                    label_value: fnch,
-                                }],
-                                Vec::new(),
-                            )
-                        };
+                    if edit.fnch != before.fnch || edit.timescoring != before.timescoring || edit.autoadd != before.autoadd {
+                        let mut new_labels = Vec::new();
+                        let mut remove_labels = Vec::new();
+                        for (name, now, was) in [
+                            (FNCH_COMPETITION_ID, edit.fnch.trim(), before.fnch.trim()),
+                            (TIMESCORING_EVENT, edit.timescoring.trim(), before.timescoring.trim()),
+                        ] {
+                            if now == was {
+                                continue;
+                            }
+                            if now.is_empty() {
+                                remove_labels.push(name.to_string());
+                            } else {
+                                new_labels.push(album_manage_update::LabelInput {
+                                    label_name: name.to_string(),
+                                    label_value: now.to_string(),
+                                });
+                            }
+                        }
                         let autoadd = if edit.autoadd == before.autoadd {
                             None
                         } else {
@@ -257,6 +273,11 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                         <FlexItem>
                             <label>{"FNCH Veranstaltungs-ID "}
                                 <TextInput value={edit.fnch.clone()} onchange={text(|d, v| d.fnch = v)}/>
+                            </label>
+                        </FlexItem>
+                        <FlexItem>
+                            <label>{"Timescoring (zum Beispiel FRA/HARAS.20250917.20250921) "}
+                                <TextInput value={edit.timescoring.clone()} onchange={text(|d, v| d.timescoring = v)}/>
                             </label>
                         </FlexItem>
                     </Flex>

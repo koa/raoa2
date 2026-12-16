@@ -342,6 +342,9 @@ pub struct AlbumDetails {
     pub title_image: Option<AlbumEntry>,
     pub entry_count: u32,
     pub fnch_album_id: Option<Box<str>>,
+    /// the event at timescoring (label `timescoring-event`); records of older versions have none
+    #[serde(default)]
+    pub timescoring_event: Option<Box<str>>,
 }
 
 impl AlbumDetails {
@@ -372,6 +375,7 @@ impl AlbumDetails {
         timestamp: Option<DateTime>,
         entry_count: u32,
         fnch_album_id: Option<Box<str>>,
+        timescoring_event: Option<Box<str>>,
         title_image: Option<AlbumEntry>,
     ) -> Self {
         Self {
@@ -382,6 +386,7 @@ impl AlbumDetails {
             title_image,
             entry_count,
             fnch_album_id,
+            timescoring_event,
         }
     }
 }

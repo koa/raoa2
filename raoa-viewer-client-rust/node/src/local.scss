@@ -560,6 +560,15 @@ main.pf-v6-c-page__main {
   right: var(--pf-t--global--spacer--sm);
 }
 
+.fnch-scroll {
+  overflow-x: auto;
+}
+@media (max-width: 767px) {
+  .fnch-table .hide-small {
+    display: none;
+  }
+}
+
 .fnch-table {
   border-collapse: collapse;
   & td,
