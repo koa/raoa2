@@ -3,7 +3,11 @@ mod video;
 
 use crate::{
     components::image::Image,
-    data::{storage::AlbumEntry, DataAccess, DataAccessError, DataFetchMessage},
+    data::{
+        server_api::graphql::model::{album_manage_update, user_permissions, AlbumManageUpdate, UserPermissions},
+        storage::AlbumEntry,
+        DataAccess, DataAccessError, DataFetchMessage,
+    },
     error::FrontendError,
     pages::app::{params::FilterParams, routing::{AlbumRoute, AppRoute}},
     utils::swiper::Swiper,
@@ -46,6 +50,10 @@ pub struct SingleEntry {
     tag_input: NodeRef,
     /// the size of a video for download and share (pixels of the longer side)
     video_length: u16,
+    /// the user manages the album (`updateAlbum` is for administrators): may set the cover
+    can_edit: bool,
+    /// a confirmation next to the actions
+    done_message: Option<String>,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -80,6 +88,10 @@ pub enum SingleEntryMessage {
     ChangeTag(String, bool),
     /// the quality of a video for download and share
     VideoLength(u16),
+    CanEdit(bool),
+    /// make the entry the cover of the album
+    SetCover,
+    CoverDone(Result<(), String>),
 }
 #[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
@@ -130,6 +142,8 @@ impl Component for SingleEntry {
             busy: false,
             action_error: None,
             video_length: 1600,
+            can_edit: false,
+            done_message: None,
         }
     }
 
@@ -276,6 +290,7 @@ impl Component for SingleEntry {
                     }
                     self.entry_id = entry_id;
                     self.in_diashow = false;
+                    self.done_message = None;
                     if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
                         let scope = ctx.link().clone();
                         let key = (self.album_id.to_string(), self.entry_id.to_string());
@@ -361,6 +376,48 @@ impl Component for SingleEntry {
                     };
                     scope.send_message(SingleEntryMessage::ActionDone(result.err()));
                 });
+                true
+            }
+            SingleEntryMessage::CanEdit(can_edit) => {
+                self.can_edit = can_edit;
+                true
+            }
+            SingleEntryMessage::SetCover => {
+                let (Some(access), Some(entry)) =
+                    (ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(a, _)| a), self.entry.clone())
+                else {
+                    return false;
+                };
+                self.busy = true;
+                self.action_error = None;
+                self.done_message = None;
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    let result = access
+                        .graphql::<AlbumManageUpdate>(album_manage_update::Variables {
+                            id: entry.album_id.to_string(),
+                            update: album_manage_update::AlbumUpdate {
+                                new_album_title: None,
+                                // the server looks the cover up by file name
+                                new_title_entry: Some(entry.name.to_string()),
+                                new_labels: Vec::new(),
+                                remove_labels: Vec::new(),
+                                autoadd: None,
+                            },
+                        })
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string());
+                    scope.send_message(SingleEntryMessage::CoverDone(result));
+                });
+                true
+            }
+            SingleEntryMessage::CoverDone(result) => {
+                self.busy = false;
+                match result {
+                    Ok(()) => self.done_message = Some("Als Titelbild des Albums gesetzt.".into()),
+                    Err(e) => self.action_error = Some(e),
+                }
                 true
             }
             SingleEntryMessage::VideoLength(length) => {
@@ -501,8 +558,15 @@ impl Component for SingleEntry {
                                     label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/></FlexItem>
                                 <FlexItem><Button variant={ButtonVariant::Secondary}
                                     onclick={link.callback(|_| SingleEntryMessage::ShowNow)} label="Jetzt zeigen"/></FlexItem>
+                                {for self.can_edit.then(|| html_nested! {
+                                    <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
+                                        onclick={link.callback(|_| SingleEntryMessage::SetCover)} label="Als Titelbild"/></FlexItem>
+                                })}
                             </Flex>
                         </StackItem>
+                        {for self.done_message.as_ref().map(|m| html_nested! {
+                            <StackItem><Alert inline=true r#type={AlertType::Success} title={m.clone()}/></StackItem>
+                        })}
                         {for self.action_error.as_ref().map(|e| html_nested! {
                             <StackItem><Alert inline=true r#type={AlertType::Danger} title={e.clone()}/></StackItem>
                         })}
@@ -591,6 +655,15 @@ impl Component for SingleEntry {
                 }
                 let id = self.album_id.clone();
                 let scope = ctx.link().clone();
+                if let Some((access, _)) = scope.context::<Rc<DataAccess>>(Default::default()) {
+                    let scope = scope.clone();
+                    spawn_local(async move {
+                        if let Ok(data) = access.graphql::<UserPermissions>(user_permissions::Variables {}).await {
+                            let can_edit = data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false));
+                            scope.send_message(SingleEntryMessage::CanEdit(can_edit));
+                        }
+                    });
+                }
                 spawn_local(async move {
                     if let Err(e) = fetch_album_content(&scope, &id).await {
                         error!("Cannot get album list: {e}");

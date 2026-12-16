@@ -411,6 +411,7 @@ body {
 }
 
 .album-cover {
+  margin-block-end: var(--pf-t--global--spacer--sm);
   & .image-entry {
     aspect-ratio: 3 / 2 !important;
     overflow: hidden;
