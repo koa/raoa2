@@ -145,7 +145,9 @@ viewerResources:
     ephemeral-storage: 1Gi
 # Experimental hardware video encoding of the media processor (see CLAUDE.md).
 # mode: legacy (default, unchanged ffmpeg command), software, vaapi, nvenc, qsv or auto.
-# supplementalGroups: GIDs allowed to open the render node (stat -c %g /dev/dri/renderD128).
+# supplementalGroups: extra groups of the job pod (pod securityContext), so that the processor opens the video device without
+# root: the generic-device-plugin gives the device (resource squat.ai/video) to group 44 ("video"); with another
+# device plugin use the group of the node (stat -c %g /dev/dri/renderD128).
 videoEncoder:
   mode: legacy
   vaapiDevice: /dev/dri/renderD128
@@ -154,7 +156,7 @@ videoEncoder:
   vaapiHwDecode: false
   # file on a persistent volume (e.g. /cache/hwenc.log) that collects the [hwenc] results: the job pods are deleted
   logFile: ""
-  supplementalGroups: []
+  supplementalGroups: [44]
 processorResources:
   limits:
     cpu: "2"
