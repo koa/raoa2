@@ -272,9 +272,15 @@ pub fn Cast() -> Html {
             "blocked" => "Das Cast-Skript von Google konnte nicht geladen werden (Werbeblocker, Firewall oder kein Internet).",
             "timeout" => "Der Browser meldet nicht, ob er casten kann. Das passiert in Browsern ohne Cast-Unterstützung, nutze Chrome oder Edge.",
             other if other.starts_with("error") => other,
+            other if other.starts_with("insecure") => "Die Seite ist nicht über https geöffnet: der Browser erlaubt Cast nur auf sicheren Seiten.",
             _ => "Dieser Browser kann nicht zu einem Chromecast senden. Das geht mit Chrome oder Edge.",
         };
-        html! { <Alert inline=true r#type={AlertType::Warning} title={text}/> }
+        let detail = state.problem.split_once(": ").map(|(_, d)| d.to_string());
+        html! {
+            <Alert inline=true r#type={AlertType::Warning} title={text}>
+                if let Some(detail) = detail { {format!("Meldung des Cast-SDK: {detail}")} }
+            </Alert>
+        }
     } else if !state.connected {
         html! {
             <Stack gutter=true>

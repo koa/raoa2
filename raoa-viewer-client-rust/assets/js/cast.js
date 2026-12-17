@@ -109,10 +109,12 @@ function createRaoaCast(win) {
     }
     initPromise = new Promise((resolve) => {
       let timer = null;
-      const setup = (isAvailable) => {
+      const setup = (isAvailable, reason) => {
         clearTimeout(timer);
         if (!isAvailable || !win.cast || !win.cast.framework) {
-          problem = "unsupported";
+          // the SDK says why in its second argument (for example an insecure page or a missing cast component)
+          const detail = reason ? (reason.description || reason.code || JSON.stringify(reason)) : "";
+          problem = (win.isSecureContext === false ? "insecure" : "unsupported") + (detail ? ": " + detail : "");
           resolve(false);
           notify();
           return;
@@ -135,9 +137,9 @@ function createRaoaCast(win) {
         notify();
       };
       // an exception inside the callback of the SDK would leave the page waiting for ever
-      const start = (isAvailable) => {
+      const start = (isAvailable, reason) => {
         try {
-          setup(isAvailable);
+          setup(isAvailable, reason);
         } catch (e) {
           clearTimeout(timer);
           console.error("cast init failed", e);
