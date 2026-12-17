@@ -2,6 +2,7 @@ use crate::{
     components::{filter_panel::FilterPanel, image::Image},
     data::{storage::{AlbumEntry, PendingKeyword}, DataAccess, DataAccessError, DataFetchMessage},
     error::FrontendError,
+    utils::availability::{Availability, Change, Sources},
     filter::{facets, Facets},
     pending,
     pages::{
@@ -62,8 +63,10 @@ pub struct SingleAlbum {
     selected: Rc<HashSet<Box<str>>>,
     /// answer of the last "Chromecast" button
     cast_message: Option<Result<crate::cast::Sent, crate::cast::api::CastError>>,
-    /// the Cast SDK has told whether this browser can send; the buttons appear then
-    cast_ready: bool,
+    /// which buttons make sense: presentation open, Chromecast connected, rights of the user
+    avail: Availability,
+    /// keeps `avail` up to date as long as the page is open
+    _sources: Option<Sources>,
     /// the entry of the last click in the selection mode (start of a range with shift)
     last_toggled: Option<Box<str>>,
     /// a change of tags is on its way to the server
@@ -137,7 +140,8 @@ pub enum SingleAlbumMessage {
     /// the selected photos to the Chromecast
     CastSend(crate::cast::SendMode),
     CastDone(Result<crate::cast::Sent, crate::cast::api::CastError>),
-    CastReady,
+    /// a presentation window, a Chromecast or a right appeared or went away
+    Available(Change),
     /// result of storing or saving
     PendingDone(Result<Box<[AlbumEntry]>, DataAccessError>),
 }
@@ -423,7 +427,8 @@ impl Component for SingleAlbum {
                 link.send_message(SingleAlbumMessage::Recheck)
             })
         });
-        link_cast_ready(ctx);
+        let access = ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(access, _)| access);
+        let sources = Sources::start(ctx.link().callback(SingleAlbumMessage::Available), access);
         let zoom = LocalStorage::get::<usize>(ZOOM_KEY).ok().filter(|z| *z < ZOOM_RATIOS.len()).unwrap_or(DEFAULT_ZOOM);
         Self {
             id: props.id.clone().into_boxed_str(),
@@ -442,7 +447,8 @@ impl Component for SingleAlbum {
             host_tries: 0,
             _live: None,
             cast_message: None,
-            cast_ready: false,
+            avail: Availability::default(),
+            _sources: Some(sources),
             last_toggled: None,
             selected: Rc::new(
                 props
@@ -651,10 +657,7 @@ impl Component for SingleAlbum {
                 });
                 true
             }
-            SingleAlbumMessage::CastReady => {
-                self.cast_ready = true;
-                true
-            }
+            SingleAlbumMessage::Available(change) => self.avail.apply(change),
             SingleAlbumMessage::CastDone(result) => {
                 self.cast_message = Some(result);
                 true
@@ -797,7 +800,7 @@ impl Component for SingleAlbum {
 
     fn view(&self, _ctx: &Context<Self>) -> Html {
         let link = _ctx.link();
-        let tag_editor = if self.select_mode && !self.selected.is_empty() {
+        let tag_editor = if self.select_mode && !self.selected.is_empty() && self.avail.edit {
             let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
             for entry in self.all_entries.iter().filter(|e| self.selected.contains(&*e.entry_id)) {
                 for keyword in entry.keywords.iter() {
@@ -863,15 +866,15 @@ impl Component for SingleAlbum {
             }
         };
         // selection: the bar sticks to the bottom of the page, with the tags and the presentation
-        let select_start = if self.select_mode {
+        // a selection only makes sense when something can be done with it
+        let select_start = if self.select_mode || !(self.avail.edit || self.avail.presentation || self.avail.cast) {
             html! {}
         } else {
             html! {
                 <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))} label="Auswählen"/>
             }
         };
-        let can_cast = self.cast_ready && crate::cast::api::state().available;
-        let cast_buttons: Vec<_> = if can_cast {
+        let cast_buttons: Vec<_> = if self.avail.cast {
             vec![
                 yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::CastSend(crate::cast::SendMode::Next))} label="Chromecast: als Nächstes"/></FlexItem>},
                 yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::CastSend(crate::cast::SendMode::Append))} label="Chromecast: anhängen"/></FlexItem>},
@@ -893,8 +896,8 @@ impl Component for SingleAlbum {
                         <FlexItem><strong>{format!("{} ausgewählt", self.selected.len())}</strong></FlexItem>
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectAll)} label={format!("Alle ({})", self.entries.len())}/></FlexItem>
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
-                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>
-                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>
+                        {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>})}
+                        {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>})}
                         {for cast_buttons}
                         <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
                     </Flex>
@@ -1118,10 +1121,3 @@ fn ImageRow(
     }</div>)
 }
 
-/// Loads the Cast SDK for the buttons "Chromecast" of the selection; they appear when the browser can send.
-fn link_cast_ready(ctx: &Context<SingleAlbum>) {
-    ctx.link().send_future(async {
-        crate::cast::api::init().await;
-        SingleAlbumMessage::CastReady
-    });
-}

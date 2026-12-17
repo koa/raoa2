@@ -34,6 +34,78 @@ pub fn show(album_id: &str, entry_id: &str) {
     }
 }
 
+/// How long a presentation window counts as open after its last answer (ms).
+const ALIVE_MILLIS: f64 = 5000.0;
+
+/// Tells whether a presentation window is open in this browser: asks every 2 s ("ping") and hears the answer
+/// ("alive") of the windows of `Presentation`. Dropping it stops asking.
+pub struct PresentationWatch {
+    channel: Option<BroadcastChannel>,
+    _listener: Closure<dyn Fn(MessageEvent)>,
+    _timer: gloo::timers::callback::Interval,
+}
+
+impl PresentationWatch {
+    /// `on_change` gets `true` when a window answered and `false` when none did for a while.
+    pub fn start(on_change: Callback<bool>) -> Self {
+        let channel = BroadcastChannel::new(CHANNEL).ok();
+        let seen = Rc::new(Cell::new(f64::NEG_INFINITY));
+        let active = Rc::new(Cell::new(false));
+        let listener = {
+            let (seen, active, on_change) = (seen.clone(), active.clone(), on_change.clone());
+            Closure::<dyn Fn(MessageEvent)>::new(move |event: MessageEvent| {
+                if event.data().as_string().is_some_and(|m| is_alive(&m)) {
+                    seen.set(js_sys::Date::now());
+                    if !active.replace(true) {
+                        on_change.emit(true);
+                    }
+                }
+            })
+        };
+        if let Some(channel) = &channel {
+            channel.set_onmessage(Some(listener.as_ref().unchecked_ref()));
+            let _ = channel.post_message(&PING.into());
+        }
+        let timer = {
+            let channel = channel.clone();
+            gloo::timers::callback::Interval::new(2000, move || {
+                if active.get() && js_sys::Date::now() - seen.get() > ALIVE_MILLIS {
+                    active.set(false);
+                    on_change.emit(false);
+                }
+                if let Some(channel) = &channel {
+                    let _ = channel.post_message(&PING.into());
+                }
+            })
+        };
+        Self { channel, _listener: listener, _timer: timer }
+    }
+}
+
+impl Drop for PresentationWatch {
+    fn drop(&mut self) {
+        if let Some(channel) = self.channel.take() {
+            channel.set_onmessage(None);
+            channel.close();
+        }
+    }
+}
+
+const PING: &str = r#"{"ping":true}"#;
+const ALIVE: &str = r#"{"alive":true}"#;
+
+fn is_alive(message: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(message)
+        .ok()
+        .is_some_and(|v| v.get("alive").and_then(|a| a.as_bool()) == Some(true))
+}
+
+fn is_ping(message: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(message)
+        .ok()
+        .is_some_and(|v| v.get("ping").and_then(|a| a.as_bool()) == Some(true))
+}
+
 fn parse(message: &str) -> Option<EntryKey> {
     let value: serde_json::Value = serde_json::from_str(message).ok()?;
     Some((value.get("album")?.as_str()?.into(), value.get("entry")?.as_str()?.into()))
@@ -83,8 +155,14 @@ pub fn Presentation() -> Html {
         let current = current.clone();
         move |_| {
             let channel = BroadcastChannel::new(CHANNEL).ok();
+            let answer = channel.clone();
             let listener = Closure::<dyn Fn(MessageEvent)>::new(move |event: MessageEvent| {
-                if let Some(entry) = event.data().as_string().and_then(|m| parse(&m)) {
+                let Some(message) = event.data().as_string() else { return };
+                if is_ping(&message) {
+                    if let Some(answer) = &answer {
+                        let _ = answer.post_message(&ALIVE.into());
+                    }
+                } else if let Some(entry) = parse(&message) {
                     current.set(Some(entry));
                 }
             });

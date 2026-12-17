@@ -4,13 +4,13 @@ mod video;
 use crate::{
     components::image::Image,
     data::{
-        server_api::graphql::model::{album_manage_update, user_permissions, AlbumManageUpdate, UserPermissions},
+        server_api::graphql::model::{album_manage_update, AlbumManageUpdate},
         storage::AlbumEntry,
         DataAccess, DataAccessError, DataFetchMessage,
     },
     error::FrontendError,
     pages::app::{params::FilterParams, routing::{AlbumRoute, AppRoute}},
-    utils::swiper::Swiper,
+    utils::{availability::{Availability, Change, Sources}, swiper::Swiper},
 };
 use log::error;
 use patternfly_yew::prelude::{
@@ -53,12 +53,12 @@ pub struct SingleEntry {
     tag_input: NodeRef,
     /// the size of a video for download and share (pixels of the longer side)
     video_length: u16,
-    /// the user manages the album (`updateAlbum` is for administrators): may set the cover
-    can_edit: bool,
+    /// which buttons make sense: presentation open, Chromecast connected, rights of the user
+    avail: Availability,
+    /// keeps `avail` up to date as long as the page is open
+    _sources: Option<Sources>,
     /// a confirmation next to the actions
     done_message: Option<Box<str>>,
-    /// the Cast SDK has told whether this browser can send
-    cast_ready: bool,
 }
 #[derive(Debug, Default)]
 enum ProcessingState {
@@ -86,8 +86,8 @@ pub enum SingleEntryMessage {
     /// the photo to the Chromecast (now, as the next or at the end)
     CastSend(crate::cast::SendMode),
     CastDone(Result<crate::cast::Sent, crate::cast::api::CastError>),
-    /// the Cast SDK is loaded: the button can appear
-    CastReady,
+    /// a presentation window, a Chromecast or a right appeared or went away
+    Available(Change),
     /// the details on or off (narrow screens; the address keeps it)
     ToggleInfo,
     /// the photo on the whole screen or back
@@ -102,7 +102,6 @@ pub enum SingleEntryMessage {
     ChangeTag(Box<str>, bool),
     /// the quality of a video for download and share
     VideoLength(u16),
-    CanEdit(bool),
     /// make the entry the cover of the album
     SetCover,
     CoverDone(Result<(), DataAccessError>),
@@ -149,10 +148,8 @@ impl Component for SingleEntry {
             .link()
             .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
             .map(|(c, _)| c);
-        ctx.link().send_future(async {
-            crate::cast::api::init().await;
-            SingleEntryMessage::CastReady
-        });
+        let access = ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(access, _)| access);
+        let sources = Sources::start(ctx.link().callback(SingleEntryMessage::Available), access);
         Self {
             album_id: props.album_id.clone().into_boxed_str(),
             entry_id: props.entry_id.clone().into_boxed_str(),
@@ -174,9 +171,9 @@ impl Component for SingleEntry {
             busy: false,
             action_error: None,
             video_length: 1600,
-            can_edit: false,
+            avail: Availability::default(),
+            _sources: Some(sources),
             done_message: None,
-            cast_ready: false,
         }
     }
 
@@ -370,10 +367,7 @@ impl Component for SingleEntry {
                 }
                 true
             }
-            SingleEntryMessage::CastReady => {
-                self.cast_ready = true;
-                true
-            }
+            SingleEntryMessage::Available(change) => self.avail.apply(change),
             SingleEntryMessage::CastDone(result) => {
                 match result {
                     Ok(sent) => self.done_message = Some(sent.to_string().into()),
@@ -454,10 +448,6 @@ impl Component for SingleEntry {
                     };
                     scope.send_message(SingleEntryMessage::ActionDone(result.err()));
                 });
-                true
-            }
-            SingleEntryMessage::CanEdit(can_edit) => {
-                self.can_edit = can_edit;
                 true
             }
             SingleEntryMessage::SetCover => {
@@ -559,6 +549,7 @@ impl Component for SingleEntry {
                     let name = name.clone();
                     move |_| SingleEntryMessage::ChangeTag(name.clone(), false)
                 });
+                let onclose = self.avail.edit.then_some(onclose);
                 html_nested! {<FlexItem key={name.to_string()}><Label label={name.to_string()} compact=true {onclose}/></FlexItem>}
             });
             let onsubmit = {
@@ -584,6 +575,7 @@ impl Component for SingleEntry {
                         <StackItem><Title level={Level::H2}>{entry.name.to_string()}</Title></StackItem>
                         <StackItem>{for facts}</StackItem>
                         <StackItem><Flex space_items={[SpaceItems::Small]}>{for labels}</Flex></StackItem>
+                        {for self.avail.edit.then(|| html_nested! {
                         <StackItem>
                             <form {onsubmit}>
                                 <Flex space_items={[SpaceItems::Small]}>
@@ -602,6 +594,7 @@ impl Component for SingleEntry {
                                 <small>{"Tag-Änderungen warten auf „Speichern“ im Album."}</small>
                             }
                         </StackItem>
+                        })}
                         {for video.then(|| {
                             let choose = link.batch_callback(|e: web_sys::Event| {
                                 e.target()
@@ -630,22 +623,26 @@ impl Component for SingleEntry {
                                     <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
                                         onclick={link.callback(|_| SingleEntryMessage::Share)} label="Teilen"/></FlexItem>
                                 })}
-                                <FlexItem><Button variant={ButtonVariant::Secondary}
-                                    onclick={link.callback(|_| SingleEntryMessage::ToggleDiashow)}
-                                    label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/></FlexItem>
-                                <FlexItem><Button variant={ButtonVariant::Secondary}
-                                    onclick={link.callback(|_| SingleEntryMessage::ShowNow)} label="Jetzt zeigen"/></FlexItem>
-                                {for (self.cast_ready && crate::cast::api::state().available).then(|| html_nested! {
+                                {for self.avail.presentation.then(|| html_nested! {
+                                    <FlexItem><Button variant={ButtonVariant::Secondary}
+                                        onclick={link.callback(|_| SingleEntryMessage::ToggleDiashow)}
+                                        label={if self.in_diashow { "Aus Präsentation entfernen" } else { "Zur Präsentation" }}/></FlexItem>
+                                })}
+                                {for self.avail.presentation.then(|| html_nested! {
+                                    <FlexItem><Button variant={ButtonVariant::Secondary}
+                                        onclick={link.callback(|_| SingleEntryMessage::ShowNow)} label="Jetzt zeigen"/></FlexItem>
+                                })}
+                                {for self.avail.cast.then(|| html_nested! {
                                     <FlexItem><Button variant={ButtonVariant::Secondary}
                                         onclick={link.callback(|_| SingleEntryMessage::CastSend(crate::cast::SendMode::Now))}
                                         label="Auf Chromecast zeigen"/></FlexItem>
                                 })}
-                                {for (self.cast_ready && crate::cast::api::state().available).then(|| html_nested! {
+                                {for self.avail.cast.then(|| html_nested! {
                                     <FlexItem><Button variant={ButtonVariant::Secondary}
                                         onclick={link.callback(|_| SingleEntryMessage::CastSend(crate::cast::SendMode::Append))}
                                         label="An Chromecast anhängen"/></FlexItem>
                                 })}
-                                {for self.can_edit.then(|| html_nested! {
+                                {for self.avail.manage.then(|| html_nested! {
                                     <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
                                         onclick={link.callback(|_| SingleEntryMessage::SetCover)} label="Als Titelbild"/></FlexItem>
                                 })}
@@ -753,15 +750,6 @@ impl Component for SingleEntry {
                 }
                 let id = self.album_id.clone();
                 let scope = ctx.link().clone();
-                if let Some((access, _)) = scope.context::<Rc<DataAccess>>(Default::default()) {
-                    let scope = scope.clone();
-                    spawn_local(async move {
-                        if let Ok(data) = access.graphql::<UserPermissions>(user_permissions::Variables {}).await {
-                            let can_edit = data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false));
-                            scope.send_message(SingleEntryMessage::CanEdit(can_edit));
-                        }
-                    });
-                }
                 spawn_local(async move {
                     if let Err(e) = fetch_album_content(&scope, &id).await {
                         error!("Cannot get album list: {e}");
