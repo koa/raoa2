@@ -109,7 +109,7 @@ function createRaoaCast(win) {
     }
     initPromise = new Promise((resolve) => {
       let timer = null;
-      const start = (isAvailable) => {
+      const setup = (isAvailable) => {
         clearTimeout(timer);
         if (!isAvailable || !win.cast || !win.cast.framework) {
           problem = "unsupported";
@@ -133,6 +133,18 @@ function createRaoaCast(win) {
         watchMedia();
         resolve(true);
         notify();
+      };
+      // an exception inside the callback of the SDK would leave the page waiting for ever
+      const start = (isAvailable) => {
+        try {
+          setup(isAvailable);
+        } catch (e) {
+          clearTimeout(timer);
+          console.error("cast init failed", e);
+          problem = "error: " + (e && e.message ? e.message : String(e));
+          resolve(false);
+          notify();
+        }
       };
       if (win.cast && win.cast.framework) {
         start(true);

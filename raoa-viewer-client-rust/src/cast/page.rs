@@ -271,6 +271,7 @@ pub fn Cast() -> Html {
         let text = match state.problem.as_str() {
             "blocked" => "Das Cast-Skript von Google konnte nicht geladen werden (Werbeblocker, Firewall oder kein Internet).",
             "timeout" => "Der Browser meldet nicht, ob er casten kann. Das passiert in Browsern ohne Cast-Unterstützung, nutze Chrome oder Edge.",
+            other if other.starts_with("error") => other,
             _ => "Dieser Browser kann nicht zu einem Chromecast senden. Das geht mit Chrome oder Edge.",
         };
         html! { <Alert inline=true r#type={AlertType::Warning} title={text}/> }
