@@ -37,6 +37,11 @@ function createRaoaCast(win) {
     }
   };
 
+  // the last command that the Chromecast refused (empty after a command that worked) and the last reason of the
+  // receiver to stop playing (for example LOAD_FAILED when it cannot fetch a photo): shown on the page
+  let lastError = "";
+  let idleReason = "";
+
   const chromeCast = () => win.chrome && win.chrome.cast;
   const context = () => win.cast.framework.CastContext.getInstance();
   const sessionObj = () => {
@@ -71,6 +76,10 @@ function createRaoaCast(win) {
       // NO_DEVICES_AVAILABLE, NOT_CONNECTED, CONNECTING or CONNECTED; empty without the SDK
       devices: available ? String(context().getCastState() || "") : "",
       connected: false,
+      // `connected`, `disconnected` or `stopped`: the SDK keeps the session object after the connection broke
+      sessionStatus: "",
+      lastError,
+      idleReason,
       deviceName: "",
       playerState: "IDLE",
       currentItemId: null,
@@ -83,7 +92,9 @@ function createRaoaCast(win) {
     if (!session) {
       return result;
     }
-    result.connected = true;
+    result.sessionStatus = String(session.status || "");
+    // a session whose connection broke is not usable, even though the SDK still hands it out
+    result.connected = !session.status || session.status === "connected";
     result.deviceName = (session.receiver && session.receiver.friendlyName) || "";
     const media = mediaSession();
     if (media) {
@@ -106,17 +117,53 @@ function createRaoaCast(win) {
   }
 
   let watchedMedia = null;
+  let lastPlayer = "";
   function watchMedia() {
     const media = mediaSession();
     if (media && media !== watchedMedia) {
       watchedMedia = media;
-      media.addUpdateListener(() => notify());
+      log("media session " + show(media.mediaSessionId));
+      media.addUpdateListener((alive) => {
+        const player = (media.playerState || "") + "/" + (media.idleReason || "");
+        if (player !== lastPlayer) {
+          lastPlayer = player;
+          log("player " + player + ", item " + show(media.currentItemId) + ", " + (media.items || []).length + " items" + (alive === false ? ", media session ended" : ""));
+        }
+        idleReason = media.playerState === "IDLE" && media.idleReason ? String(media.idleReason) : "";
+        notify();
+      });
+    }
+  }
+  let watchedSession = null;
+  function watchSession() {
+    const session = sessionObj();
+    if (session && session !== watchedSession) {
+      watchedSession = session;
+      log("session " + show(session.sessionId) + " status " + show(session.status));
+      if (session.addUpdateListener) {
+        session.addUpdateListener((alive) => {
+          log("session update, alive " + show(alive) + ", status " + show(session.status));
+          notify();
+        });
+      }
     }
   }
 
   function call(fn) {
     return new Promise((resolve, reject) => {
-      fn(resolve, (error) => reject(new Error(error && error.description ? error.description : String(error && error.code || error))));
+      fn(
+        (value) => {
+          lastError = "";
+          resolve(value);
+        },
+        (error) => {
+          const text = error && error.description ? error.description : String(error && error.code || error);
+          lastError = text;
+          log("command failed: " + show(error && error.code) + " " + text);
+          notify();
+          reject(new Error(text));
+        }
+      );
     });
   }
 
@@ -161,6 +208,7 @@ function createRaoaCast(win) {
         });
         ctx.addEventListener(win.cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
           log("session state " + show(event && event.sessionState) + (event && event.errorCode ? " error " + event.errorCode : ""));
+          watchSession();
           watchMedia();
           notify();
         });
@@ -169,8 +217,14 @@ function createRaoaCast(win) {
           log("cast state " + show(event && event.castState));
           notify();
         });
+        if (win.addEventListener) {
+          win.addEventListener("online", () => log("browser online"));
+          win.addEventListener("offline", () => log("browser offline"));
+          win.document.addEventListener("visibilitychange", () => log("page " + win.document.visibilityState));
+        }
         available = true;
         log("init: ready");
+        watchSession();
         watchMedia();
         resolve(true);
         notify();
@@ -268,6 +322,7 @@ function createRaoaCast(win) {
       if (error) {
         throw new Error(String(error));
       }
+      watchSession();
       watchMedia();
       notify();
     });

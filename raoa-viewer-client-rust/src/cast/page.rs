@@ -327,6 +327,10 @@ pub fn Cast() -> Html {
     } else if !state.connected {
         html! {
             <Stack gutter=true>
+                if !state.session_status.is_empty() {
+                    <Alert inline=true r#type={AlertType::Warning}
+                        title={format!("Die Verbindung zum Chromecast ist abgebrochen (Status: {}). Wähle den Chromecast erneut.", state.session_status)}/>
+                }
                 if &*state.devices == "NO_DEVICES_AVAILABLE" {
                     <Alert inline=true r#type={AlertType::Info}
                         title="Im Netz dieses Browsers wurde kein Chromecast gefunden. Browser und Chromecast müssen im selben Netz sein (kein Gastnetz, kein VPN). Die Suche läuft weiter."/>
@@ -340,6 +344,14 @@ pub fn Cast() -> Html {
         html! {
             <Stack gutter=true>
                 <div>{format!("Verbunden mit {}.", if state.device_name.is_empty() { "dem Chromecast" } else { &state.device_name })}</div>
+                if !state.last_error.is_empty() {
+                    <Alert inline=true r#type={AlertType::Warning}
+                        title={format!("Der Chromecast hat den letzten Befehl abgelehnt: {}. Vermutlich ist die Verbindung abgebrochen: Trennen und den Chromecast neu wählen.", state.last_error)}/>
+                }
+                if !state.idle_reason.is_empty() && &*state.idle_reason != "FINISHED" {
+                    <Alert inline=true r#type={AlertType::Warning}
+                        title={format!("Der Chromecast hat die Wiedergabe beendet (Grund: {}).", state.idle_reason)}/>
+                }
                 <Flex space_items={[SpaceItems::Small]}>
                     <FlexItem><Button variant={ButtonVariant::Secondary} onclick={leave} label="Trennen (die Präsentation läuft weiter)"/></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Danger} onclick={stop} label="Beenden"/></FlexItem>

@@ -164,7 +164,7 @@
   tried in the sandbox. The SDK address is `cast_sender.js?loadCastFramework=1` (it loads `chrome.cast` and then the framework;
   `cast_framework.js` alone never calls back). `cast.js` goes through Trunk as `<script data-trunk>` and so has a hash in its
   name: with a fixed name the service worker and the http cache kept an old copy that did not match the new wasm. The page
-  shows a diagnostics text (`raoaCast.diagnostics()`) with the SDK answer and the events; ask for it when a device fails.
+  shows a diagnostics text (`raoaCast.diagnostics()`) with the SDK answer and the events; ask for it when a device fails. "Connected" needs `session.status === "connected"` (the SDK keeps handing out a session whose connection broke); a refused command (`lastError`) and the stop reason of the receiver (`idleReason`, e.g. `ERROR`) are shown on the page and logged (`command failed:`, `player …`, `session update …`).
 
 ## Environment
 

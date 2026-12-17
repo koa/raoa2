@@ -29,6 +29,9 @@ function fakeWindow({withSession = true, items = [], currentItemId = null} = {})
   };
   const session = {
     receiver: {friendlyName: "Wohnzimmer"},
+    status: "connected",
+    sessionUpdates: [],
+    addUpdateListener(l) { this.sessionUpdates.push(l); },
     getMediaSession: () => media,
     queueLoad: (request, ok, err) => {
       calls.push(["load", request]);
@@ -63,7 +66,7 @@ function fakeWindow({withSession = true, items = [], currentItemId = null} = {})
     chrome: {cast: {media: media_, AutoJoinPolicy: {ORIGIN_SCOPED: "origin_scoped"}}},
     cast: {framework: {CastContext: {getInstance: () => context}, CastContextEventType: {SESSION_STATE_CHANGED: "state", CAST_STATE_CHANGED: "cast"}}},
   };
-  return {win, calls, media, updateListeners, stateListeners, options: () => options};
+  return {win, calls, media, session, updateListeners, stateListeners, options: () => options};
 }
 
 const photo = (n, extra = {}) => ({url: `https://x/${n}.jpg`, contentType: "image/jpeg", album: "a", entry: String(n), name: `Foto ${n}`, video: false, ...extra});
@@ -72,7 +75,7 @@ test("without the SDK the cast is not available", async () => {
   const doc = {head: {appendChild: (script) => script.onerror()}, createElement: () => ({})};
   const cast = createRaoaCast({document: doc});
   assert.equal(await cast.init(), false);
-  assert.deepEqual(cast.state(), {available: false, problem: "blocked", devices: "", connected: false, deviceName: "", playerState: "IDLE", currentItemId: null, items: []});
+  assert.deepEqual(cast.state(), {available: false, problem: "blocked", devices: "", connected: false, sessionStatus: "", lastError: "", idleReason: "", deviceName: "", playerState: "IDLE", currentItemId: null, items: []});
 });
 
 test("init sets the default receiver and joins the session of the same origin", async () => {
@@ -239,4 +242,30 @@ test("the diagnostics name the SDK answer and the events", async () => {
   assert.match(text, /user agent: UA-test/);
   assert.match(text, /secure context: true/);
   assert.match(text, /init: ready/);
+});
+
+test("a session whose connection broke is not shown as connected", async () => {
+  const f = fakeWindow();
+  const cast = createRaoaCast(f.win);
+  await cast.init();
+  assert.equal(cast.state().connected, true);
+  f.session.status = "disconnected";
+  f.session.sessionUpdates.forEach((l) => l(false));
+  assert.equal(cast.state().connected, false);
+  assert.equal(cast.state().sessionStatus, "disconnected");
+});
+
+test("a refused command and the reason of the receiver to stop are part of the state", async () => {
+  const f = fakeWindow({items: [{itemId: 1, customData: {}}], currentItemId: 1});
+  f.media.queueNext = (ok, err) => err({code: "invalid_media_session_id", description: "weg"});
+  const cast = createRaoaCast(f.win);
+  await cast.init();
+  await assert.rejects(cast.next(), /weg/);
+  assert.equal(cast.state().lastError, "weg");
+  assert.match(cast.diagnostics(), /command failed: "?invalid_media_session_id/);
+  f.media.playerState = "IDLE";
+  f.media.idleReason = "ERROR";
+  f.updateListeners.forEach((l) => l(true));
+  assert.equal(cast.state().idleReason, "ERROR");
+  assert.match(cast.diagnostics(), /player IDLE\/ERROR/);
 });

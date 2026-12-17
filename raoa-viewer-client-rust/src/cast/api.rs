@@ -57,6 +57,15 @@ pub struct CastState {
     #[serde(default)]
     pub devices: Box<str>,
     pub connected: bool,
+    /// `connected`, `disconnected` or `stopped`: the SDK hands out a session after its connection broke
+    #[serde(default)]
+    pub session_status: Box<str>,
+    /// the text of the last command that the Chromecast refused; empty after one that worked
+    #[serde(default)]
+    pub last_error: Box<str>,
+    /// why the receiver stopped playing (`ERROR`, `CANCELLED`, `INTERRUPTED`, `FINISHED`); empty while it plays
+    #[serde(default)]
+    pub idle_reason: Box<str>,
     pub device_name: Box<str>,
     /// `IDLE`, `PLAYING`, `PAUSED` or `BUFFERING`
     pub player_state: Box<str>,
