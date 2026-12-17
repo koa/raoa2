@@ -29,7 +29,10 @@ jobs:
         uses: actions/setup-java@v1
         with:
           java-version: 1.21
-      - uses: actions/cache@v4
+      # restore and save are separate so that the downloads are kept when the build fails: a run that fails after
+      # Maven Central answered 429 would otherwise leave nothing, and every retry would start cold
+      - uses: actions/cache/restore@v4
+        id: maven-cache
         with:
           path: ~/.m2/repository
           key: maven-${{ hashFiles('**/pom.xml') }}
@@ -98,7 +101,10 @@ jobs:
           args=()
           if [ -n "$RELEASE_VERSION" ]; then args+=("-DreleaseVersion=$RELEASE_VERSION"); fi
           if [ -n "$DEVELOPMENT_VERSION" ]; then args+=("-DdevelopmentVersion=$DEVELOPMENT_VERSION"); fi
-          mvn --batch-mode release:prepare release:perform "${args[@]}" --file pom.xml
+          # the full name of the plugin: with the short `release:` Maven asks every plugin group of the spring boot parent
+          # for its maven-metadata.xml, and Maven Central answers 429 to that on the runners ("No plugin found for prefix")
+          release=org.apache.maven.plugins:maven-release-plugin:3.0.1
+          mvn --batch-mode $release:prepare $release:perform "${args[@]}" --file pom.xml
           echo "Released $(git describe --tags --abbrev=0 2>/dev/null || echo '(tag unknown)')" >> "$GITHUB_STEP_SUMMARY"
         env:
           RELEASE_VERSION: ${{ inputs.releaseVersion }}
@@ -106,3 +112,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAVEN_USERNAME: ${{ secrets.NEXUS_USER }}
           MAVEN_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+      - uses: actions/cache/save@v4
+        if: always() && steps.maven-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ hashFiles('**/pom.xml') }}
