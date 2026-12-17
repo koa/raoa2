@@ -45,8 +45,14 @@ class BareAlbumListTest {
     @AfterEach
     void tearDown() throws Exception {
         executor.shutdownNow();
-        try (var files = Files.walk(root)) {
-            files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        // a scan that is still running may create or remove files while the directory is deleted
+        executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+        for (int attempt = 0; attempt < 3 && Files.exists(root); attempt++) {
+            try (var files = Files.walk(root)) {
+                files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+            } catch (java.io.UncheckedIOException | java.io.IOException e) {
+                // a file vanished during the walk: walk again
+            }
         }
     }
 
