@@ -29,7 +29,7 @@
     "@types/shell-quote": "1.7.1",
     "@types/wicg-file-system-access": "2020.9.5",
     "angular-oauth2-oidc": "13.0.1",
-    "angular-oauth2-oidc-jwks": "13.0.1",
+    "angular-oauth2-oidc-jwks": "22.0.2",
     "apollo-angular": "4.2.1",
     "date-fns": "^2.30.0",
     "dexie": "3.2.3",
