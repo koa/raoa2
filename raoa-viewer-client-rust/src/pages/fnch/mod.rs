@@ -33,57 +33,66 @@ const BASE: &str = "https://info.swiss-equestrian.ch/startlisten";
 #[derive(Deserialize, Clone, PartialEq, Default)]
 struct Event {
     veranstaltung: EventData,
-    startlisten: Vec<List>,
+    startlisten: Box<[List]>,
 }
 #[derive(Deserialize, Clone, PartialEq, Default)]
 struct EventData {
-    datum: Option<String>,
-    ort: Option<String>,
+    datum: Option<Box<str>>,
+    ort: Option<Box<str>>,
 }
 #[derive(Deserialize, Clone, PartialEq, Default)]
 struct List {
     id: i64,
     #[serde(default, deserialize_with = "null_default")]
-    nummer: String,
+    nummer: Box<str>,
     #[serde(default, deserialize_with = "null_default")]
-    datum: String,
+    datum: Box<str>,
     #[serde(default, deserialize_with = "null_default")]
-    uhrzeit: String,
+    uhrzeit: Box<str>,
     #[serde(default, deserialize_with = "null_default")]
-    programm_name: String,
+    programm_name: Box<str>,
     #[serde(default, deserialize_with = "null_default")]
-    kategorie_text: String,
+    kategorie_text: Box<str>,
     #[serde(default, deserialize_with = "null_default")]
     hat_startzeiten: bool,
     #[serde(default)]
-    zeilen: Vec<Row>,
+    zeilen: Box<[Row]>,
 }
 #[derive(Deserialize, Clone, PartialEq, Default)]
 struct Row {
     #[serde(default, deserialize_with = "null_default")]
-    typ: String,
+    typ: Box<str>,
     #[serde(default, deserialize_with = "null_default")]
     kein_start: bool,
     #[serde(default)]
-    startzeit: Option<String>,
+    startzeit: Option<Box<str>>,
     #[serde(default)]
     startnummer: Option<i64>,
     #[serde(default)]
     reiter_id: Option<i64>,
     #[serde(default)]
-    reiter_name: Option<String>,
+    reiter_name: Option<Box<str>>,
     #[serde(default)]
-    text: Option<String>,
+    text: Option<Box<str>>,
 }
 
-async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
-    let response = reqwest::get(url)
-        .await
-        .map_err(|_| "Swiss Equestrian ist nicht erreichbar (keine Verbindung?)".to_string())?;
+/// Why the data of Swiss Equestrian could not be read. The text is made when it is shown.
+#[derive(Debug, thiserror::Error)]
+enum FnchError {
+    #[error("Swiss Equestrian ist nicht erreichbar (keine Verbindung?)")]
+    Unreachable,
+    #[error("{0} von Swiss Equestrian")]
+    Status(reqwest::StatusCode),
+    #[error("{0}")]
+    Unreadable(reqwest::Error),
+}
+
+async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, FnchError> {
+    let response = reqwest::get(url).await.map_err(|_| FnchError::Unreachable)?;
     if !response.status().is_success() {
-        return Err(format!("{} von Swiss Equestrian", response.status()));
+        return Err(FnchError::Status(response.status()));
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(FnchError::Unreadable)
 }
 
 /// The ids of the riders that belong to a group of the viewer; empty if the groups cannot be read.
@@ -107,10 +116,10 @@ async fn known_riders(access: &DataAccess) -> HashSet<i64> {
 fn use_loaded<T: Clone + 'static, F, Fut>(key: String, load: F) -> Result<T, Html>
 where
     F: FnOnce(Rc<DataAccess>) -> Fut + 'static,
-    Fut: std::future::Future<Output = Result<T, String>> + 'static,
+    Fut: std::future::Future<Output = Result<T, FnchError>> + 'static,
 {
     let access = use_context::<Rc<DataAccess>>();
-    let state = use_state(|| None::<Result<T, String>>);
+    let state = use_state(|| None::<Result<T, FnchError>>);
     {
         let state = state.clone();
         use_effect_with((access.is_some(), key), move |_| {
@@ -122,7 +131,7 @@ where
     }
     match &*state {
         None => Err(html! {<Spinner/>}),
-        Some(Err(e)) => Err(html! {<Alert r#type={AlertType::Danger} title={e.clone()}/>}),
+        Some(Err(e)) => Err(html! {<Alert r#type={AlertType::Danger} title={e.to_string()}/>}),
         Some(Ok(value)) => Ok(value.clone()),
     }
 }
@@ -141,7 +150,7 @@ pub fn Competition(props: &EventProps) -> Html {
         Ok(data) => data,
         Err(html) => return html! {<div class="pf-v6-u-p-md">{html}</div>},
     };
-    let mut days: Vec<&str> = data.startlisten.iter().filter(|l| l.hat_startzeiten).map(|l| l.datum.as_str()).collect();
+    let mut days: Vec<&str> = data.startlisten.iter().filter(|l| l.hat_startzeiten).map(|l| &*l.datum).collect();
     days.sort_unstable();
     days.dedup();
     let event = props.event.clone();
@@ -156,7 +165,7 @@ pub fn Competition(props: &EventProps) -> Html {
                 let to = AppRoute::Fnch { event: event.clone(), page: FnchRoute::Startlist { list: list.id.to_string() } };
                 html! {
                     <Card>
-                        <CardTitle><Link<AppRoute> {to}>{list.nummer.clone()}</Link<AppRoute>></CardTitle>
+                        <CardTitle><Link<AppRoute> {to}>{list.nummer.to_string()}</Link<AppRoute>></CardTitle>
                         <CardBody>{format!("{} {}", list.programm_name, list.kategorie_text)}</CardBody>
                     </Card>
                 }
@@ -178,10 +187,10 @@ pub fn Day(props: &DayProps) -> Html {
     let data = use_loaded(format!("{event}/{day}"), move |access| async move {
         let known = known_riders(&access).await;
         let main: Event = get(&format!("{BASE}/{event}.json")).await?;
-        let mut rows: Vec<(String, Row, bool)> = Vec::new();
-        for list in main.startlisten.iter().filter(|l| l.datum == day && l.hat_startzeiten) {
+        let mut rows: Vec<(Box<str>, Row, bool)> = Vec::new();
+        for list in main.startlisten.iter().filter(|l| *l.datum == *day && l.hat_startzeiten) {
             let list: List = get(&format!("{BASE}/{event}.json?startliste_id={}", list.id)).await?;
-            for row in list.zeilen.into_iter().filter(|r| r.typ == "starter" && !r.kein_start) {
+            for row in list.zeilen.into_vec().into_iter().filter(|r| &*r.typ == "starter" && !r.kein_start) {
                 let is_known = row.reiter_id.is_some_and(|id| known.contains(&id));
                 rows.push((list.kategorie_text.clone(), row, is_known));
             }
@@ -200,10 +209,10 @@ pub fn Day(props: &DayProps) -> Html {
                 <tbody>
                     {for rows.iter().map(|(category, row, known)| html! {
                         <tr class={if *known { "fnch-known" } else { "" }}>
-                            <td>{row.startzeit.clone().unwrap_or_default()}</td>
+                            <td>{row.startzeit.as_deref().unwrap_or_default().to_string()}</td>
                             <td class="number">{row.startnummer.map(|n| n.to_string()).unwrap_or_default()}</td>
-                            <td>{category.clone()}</td>
-                            <td>{row.reiter_name.clone().unwrap_or_default()}</td>
+                            <td>{category.to_string()}</td>
+                            <td>{row.reiter_name.as_deref().unwrap_or_default().to_string()}</td>
                         </tr>
                     })}
                 </tbody>
@@ -233,24 +242,24 @@ pub fn Startlist(props: &ListProps) -> Html {
     };
     html! {
         <div class="pf-v6-u-p-md">
-            <h2>{list.kategorie_text.clone()}</h2>
+            <h2>{list.kategorie_text.to_string()}</h2>
             <table class="fnch-table">
                 <thead><tr>
                     if list.hat_startzeiten {<th>{"Zeit"}</th>}
                     <th>{"Nummer"}</th><th>{"Starter"}</th>
                 </tr></thead>
                 <tbody>
-                    {for list.zeilen.iter().map(|row| if row.typ == "starter" {
+                    {for list.zeilen.iter().map(|row| if &*row.typ == "starter" {
                         let is_known = row.reiter_id.is_some_and(|id| known.contains(&id));
                         html! {
                             <tr class={if is_known { "fnch-known" } else { "" }}>
-                                if list.hat_startzeiten {<td>{row.startzeit.clone().unwrap_or_default()}</td>}
+                                if list.hat_startzeiten {<td>{row.startzeit.as_deref().unwrap_or_default().to_string()}</td>}
                                 <td class="number">{row.startnummer.map(|n| n.to_string()).unwrap_or_default()}</td>
-                                <td>{row.reiter_name.clone().unwrap_or_default()}</td>
+                                <td>{row.reiter_name.as_deref().unwrap_or_default().to_string()}</td>
                             </tr>
                         }
                     } else {
-                        html! {<tr><td colspan="3">{row.text.clone().unwrap_or_default()}</td></tr>}
+                        html! {<tr><td colspan="3">{row.text.as_deref().unwrap_or_default().to_string()}</td></tr>}
                     })}
                 </tbody>
             </table>

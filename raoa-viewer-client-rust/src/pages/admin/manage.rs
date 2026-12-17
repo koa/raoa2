@@ -33,11 +33,18 @@ async fn load(access: &DataAccess) -> Result<Counts, DataAccessError> {
 }
 
 /// The administration: what waits for the administrator first, then the people and the photos.
+/// What the update of the groups shows.
+enum UpdateState {
+    Loading,
+    Done(crate::pages::admin::fnch::GroupUpdate),
+    Failed(crate::pages::admin::fnch::UpdateError),
+}
+
 #[function_component]
 pub fn Manage() -> Html {
     let access = use_context::<Rc<DataAccess>>();
     let state = use_state(|| None::<Result<Counts, DataAccessError>>);
-    let update = use_state(|| None::<(bool, String)>);
+    let update = use_state(|| None::<UpdateState>);
     let access_for_update = access.clone();
     {
         let state = state.clone();
@@ -67,17 +74,22 @@ pub fn Manage() -> Html {
             let Some(access) = access else {
                 return;
             };
-            update.set(Some((true, "Daten von info.swiss-equestrian.ch laden …".to_string())));
+            update.set(Some(UpdateState::Loading));
             spawn_local(async move {
                 update.set(Some(match crate::pages::admin::fnch::update_groups(&access).await {
-                    Ok(text) => (true, text),
-                    Err(text) => (false, text),
+                    Ok(done) => UpdateState::Done(done),
+                    Err(error) => UpdateState::Failed(error),
                 }));
             });
         })
     };
-    let update_result = (*update).clone().map(|(ok, text)| {
-        html! {<Alert inline=true r#type={if ok { AlertType::Info } else { AlertType::Danger }} title={text}/>}
+    let update_result = (*update).as_ref().map(|state| {
+        let (kind, text) = match state {
+            UpdateState::Loading => (AlertType::Info, "Daten von info.swiss-equestrian.ch laden …".to_string()),
+            UpdateState::Done(done) => (AlertType::Info, done.to_string()),
+            UpdateState::Failed(error) => (AlertType::Danger, error.to_string()),
+        };
+        html! {<Alert inline=true r#type={kind} title={text}/>}
     });
     let requests = (counts.requests > 0).then(|| {
         html! {

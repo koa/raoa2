@@ -1,8 +1,8 @@
 //! The page "Chromecast": connect, steer the running presentation and see what was shown and what comes.
 
 use super::{
-    api::{self, CastState, QueueItem},
-    send, seconds, set_seconds, use_cast_state, SendMode,
+    api::{self, CastError, CastState, QueueItem},
+    send, seconds, set_seconds, use_cast_state, Entries, SendMode, Sent,
 };
 use crate::{
     components::{admin::AdminPage, image::Image},
@@ -23,10 +23,10 @@ use yew::{
 const PAST: usize = 15;
 const UPCOMING: usize = 50;
 
-type Message = UseStateHandle<Option<Result<String, String>>>;
+type Message = UseStateHandle<Option<Result<Sent, CastError>>>;
 
 /// Runs a command and shows its error.
-fn run(message: &Message, command: impl Future<Output = Result<(), String>> + 'static) {
+fn run(message: &Message, command: impl Future<Output = Result<(), CastError>> + 'static) {
     let message = message.clone();
     spawn_local(async move {
         if let Err(error) = command.await {
@@ -48,7 +48,7 @@ fn row(item: &QueueItem, label: &str, message: &Message, controls: bool) -> Html
     html! {
         <li class="cast-row" key={id}>
             <span class="cast-mark">{label.to_string()}</span>
-            <span class="cast-name">{item.name.clone()}{if item.video { " (Video)" } else { "" }}</span>
+            <span class="cast-name">{item.name.to_string()}{if item.video { " (Video)" } else { "" }}</span>
             if controls {
                 <Button size={ButtonSize::Small} variant={ButtonVariant::Secondary} onclick={show} label="Zeigen"/>
                 <Button size={ButtonSize::Small} variant={ButtonVariant::Plain} onclick={remove} label="Entfernen"/>
@@ -65,8 +65,8 @@ fn queue(state: &CastState, message: &Message) -> Html {
             </ul>
         };
     };
-    let past: Vec<&QueueItem> = state.items[..index].iter().rev().take(PAST).collect();
-    let upcoming: Vec<&QueueItem> = state.items[index + 1..].iter().take(UPCOMING).collect();
+    let past: Box<[&QueueItem]> = state.items[..index].iter().rev().take(PAST).collect();
+    let upcoming: Box<[&QueueItem]> = state.items[index + 1..].iter().take(UPCOMING).collect();
     let hidden = state.items.len() - index - 1 - upcoming.len();
     html! {
         <>
@@ -109,7 +109,7 @@ fn Now(props: &NowProps) -> Html {
         });
     }
     let message = &props.message;
-    let command = |f: fn() -> std::pin::Pin<Box<dyn Future<Output = Result<(), String>>>>| {
+    let command = |f: fn() -> std::pin::Pin<Box<dyn Future<Output = Result<(), CastError>>>>| {
         let message = message.clone();
         Callback::from(move |_: MouseEvent| run(&message, f()))
     };
@@ -129,7 +129,7 @@ fn Now(props: &NowProps) -> Html {
                 }}
             </div>
             <div class="cast-name">
-                <strong>{props.item.as_ref().map(|i| i.name.clone()).unwrap_or_default()}</strong>
+                <strong>{props.item.as_ref().map(|i| i.name.to_string()).unwrap_or_default()}</strong>
                 {if props.item.as_ref().is_some_and(|i| i.video) { " (Video)" } else { "" }}
             </div>
             <Flex space_items={[SpaceItems::Small]}>
@@ -155,7 +155,7 @@ struct NowProps {
 #[function_component]
 fn Collection(props: &CollectionProps) -> Html {
     let access = use_context::<Rc<DataAccess>>();
-    let entries = use_state(Vec::<(String, String)>::new);
+    let entries = use_state(Entries::default);
     let seconds_state = use_state(seconds);
     let busy = use_state(|| false);
     {
@@ -265,7 +265,7 @@ fn Diagnostics(props: &DiagnosticsProps) -> Html {
                             <FlexItem><Button variant={ButtonVariant::Secondary} onclick={copy} label="Kopieren"/></FlexItem>
                             <FlexItem><Button variant={ButtonVariant::Secondary} onclick={again} label="Aktualisieren"/></FlexItem>
                         </Flex>
-                        <pre class="cast-diag">{text}</pre>
+                        <pre class="cast-diag">{text.to_string()}</pre>
                     </Stack>
                 </ExpandableSection>
             </CardBody>
@@ -294,11 +294,14 @@ pub fn Cast() -> Html {
             let promise = api::start_session();
             let message = message.clone();
             spawn_local(async move {
-                if let Err(error) = api::wait(promise).await {
+                let result = match promise {
+                    Ok(promise) => api::wait(promise).await,
+                    Err(error) => Err(error),
+                };
+                match result {
                     // closing the picker is not an error worth showing
-                    if !error.contains("cancel") && !error.contains("Cancel") {
-                        message.set(Some(Err(error)));
-                    }
+                    Err(CastError::Cancelled) | Ok(()) => {}
+                    Err(error) => message.set(Some(Err(error))),
                 }
             });
         })
@@ -308,7 +311,7 @@ pub fn Cast() -> Html {
     let connection = if !*checked {
         html! {<p>{"Prüfe, ob dieser Browser zu einem Chromecast senden kann …"}</p>}
     } else if !state.available {
-        let text = match state.problem.as_str() {
+        let text = match &*state.problem {
             "blocked" => "Das Cast-Skript von Google konnte nicht geladen werden (Werbeblocker, Firewall oder kein Internet).",
             "timeout" => "Der Browser meldet nicht, ob er casten kann. Das passiert in Browsern ohne Cast-Unterstützung, nutze Chrome oder Edge.",
             other if other.starts_with("error") => other,
@@ -324,7 +327,7 @@ pub fn Cast() -> Html {
     } else if !state.connected {
         html! {
             <Stack gutter=true>
-                if state.devices == "NO_DEVICES_AVAILABLE" {
+                if &*state.devices == "NO_DEVICES_AVAILABLE" {
                     <Alert inline=true r#type={AlertType::Info}
                         title="Im Netz dieses Browsers wurde kein Chromecast gefunden. Browser und Chromecast müssen im selben Netz sein (kein Gastnetz, kein VPN). Die Suche läuft weiter."/>
                 } else {
@@ -347,8 +350,8 @@ pub fn Cast() -> Html {
     let shown = state.current_index().map(|i| state.items[i].clone());
     let status = match &*message {
         None => html! {},
-        Some(Ok(text)) => html! {<Alert inline=true r#type={AlertType::Success} title={text.clone()}/>},
-        Some(Err(text)) => html! {<Alert inline=true r#type={AlertType::Danger} title={text.clone()}/>},
+        Some(Ok(sent)) => html! {<Alert inline=true r#type={AlertType::Success} title={sent.to_string()}/>},
+        Some(Err(error)) => html! {<Alert inline=true r#type={AlertType::Danger} title={error.to_string()}/>},
     };
     html! {
         <AdminPage>

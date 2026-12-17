@@ -26,7 +26,7 @@ pub fn AccessCard() -> Html {
     let access = use_context::<Rc<DataAccess>>();
     let state = use_state(|| State::Unknown);
     let reason = use_state(String::new);
-    let error = use_state(|| None::<String>);
+    let error = use_state(|| None::<crate::data::DataAccessError>);
     let reload = use_state(|| 0u32);
     {
         let (access, state) = (access.clone(), state.clone());
@@ -58,7 +58,7 @@ pub fn AccessCard() -> Html {
                         error.set(None);
                         reload.set(*reload + 1);
                     }
-                    Err(e) => error.set(Some(e.to_string())),
+                    Err(e) => error.set(Some(e)),
                 }
             });
         })
@@ -84,7 +84,7 @@ pub fn AccessCard() -> Html {
                         <FormGroup label="Nachricht an den Administrator (zum Beispiel dein Team)">
                             <TextArea value={(*reason).clone()} onchange={on_reason}/>
                         </FormGroup>
-                        {(*error).clone().map(|e| html! {<Alert inline=true r#type={AlertType::Danger} title={e}/>})}
+                        {(*error).as_ref().map(|e| html! {<Alert inline=true r#type={AlertType::Danger} title={e.to_string()}/>})}
                         <div><Button variant={ButtonVariant::Primary} onclick={send} label="Zugang beantragen"/></div>
                     </Form>
                 </CardBody>

@@ -1,5 +1,5 @@
 use crate::{
-    components::admin::{loading, notice, AdminPage, PersonRow},
+    components::admin::{loading, notice, AdminNotice, AdminPage, PersonRow},
     data::{
         server_api::graphql::model::{
             accept_request, admin_list_users, link_request_to_user, list_pending_requests, remove_request, AcceptRequest,
@@ -22,26 +22,13 @@ use yew_nested_router::prelude::use_router;
 
 #[derive(Clone, PartialEq)]
 struct Loaded {
-    requests: Vec<list_pending_requests::ListPendingRequestsListPendingRequests>,
+    requests: Box<[list_pending_requests::ListPendingRequestsListPendingRequests]>,
     /// id and label of the existing users, sorted
-    users: Vec<(String, String)>,
+    users: Box<[(Box<str>, Box<str>)]>,
 }
 
 fn key(authority: &Option<String>, id: &Option<String>) -> String {
     format!("{}|{}", authority.clone().unwrap_or_default(), id.clone().unwrap_or_default())
-}
-
-fn link_error(code: &link_request_to_user::AuthenticationChangeError) -> &'static str {
-    use link_request_to_user::AuthenticationChangeError::*;
-    match code {
-        NOT_ALLOWED => "Keine Berechtigung",
-        REQUEST_NOT_FOUND => "Der Antrag existiert nicht mehr",
-        USER_NOT_FOUND => "Der Benutzer existiert nicht",
-        ALREADY_ASSIGNED => "Diese Anmeldung gehört schon einem Benutzer",
-        NOT_ASSIGNED => "Die Anmeldung gehört nicht zu diesem Benutzer",
-        LAST_AUTHENTICATION => "Die letzte Anmeldung eines Benutzers bleibt",
-        Other(_) => "Unbekannter Fehler",
-    }
 }
 
 async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
@@ -49,7 +36,7 @@ async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
         .graphql::<ListPendingRequests>(list_pending_requests::Variables {})
         .await?
         .list_pending_requests;
-    let mut users: Vec<(String, String)> = access
+    let mut users: Vec<(Box<str>, Box<str>)> = access
         .graphql::<AdminListUsers>(admin_list_users::Variables {})
         .await?
         .list_users
@@ -61,11 +48,11 @@ async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
                 Some(email) => format!("{name} ({email})"),
                 None => name,
             };
-            (u.id, label)
+            (u.id.into(), label.into())
         })
         .collect();
     users.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
-    Ok(Loaded { requests, users })
+    Ok(Loaded { requests: requests.into(), users: users.into() })
 }
 
 /// The requests for access: accept (creates a user), refuse, or link the login to an existing user.
@@ -74,7 +61,7 @@ pub fn Requests() -> Html {
     let access = use_context::<Rc<DataAccess>>();
     let router = use_router::<AppRoute>();
     let state = use_state(|| None::<Result<Loaded, DataAccessError>>);
-    let message = use_state(|| None::<String>);
+    let message = use_state(|| None::<AdminNotice>);
     let reload = use_state(|| 0u32);
     let chosen = use_state(HashMap::<String, String>::new);
 
@@ -123,7 +110,7 @@ pub fn Requests() -> Html {
                                 });
                             }
                         }
-                        Err(e) => message.set(Some(format!("{name}: {e}"))),
+                        Err(error) => message.set(Some(AdminNotice::RequestFailed { name: name.as_str().into(), error })),
                     }
                 });
             })
@@ -137,10 +124,10 @@ pub fn Requests() -> Html {
                 spawn_local(async move {
                     match access.graphql::<RemoveRequest>(remove_request::Variables { authority, id }).await {
                         Ok(_) => {
-                            message.set(Some(format!("Antrag von {name} entfernt")));
+                            message.set(Some(AdminNotice::RequestRemoved(name.as_str().into())));
                             reload.set(*reload + 1);
                         }
-                        Err(e) => message.set(Some(format!("{name}: {e}"))),
+                        Err(error) => message.set(Some(AdminNotice::RequestFailed { name: name.as_str().into(), error })),
                     }
                 });
             })
@@ -175,14 +162,13 @@ pub fn Requests() -> Html {
                         .await
                     {
                         Ok(data) => {
-                            let text = match data.assign_request_to_user.error {
-                                Some(code) => link_error(&code).to_string(),
-                                None => format!("Anmeldung von {name} zugeordnet"),
-                            };
-                            message.set(Some(text));
+                            message.set(Some(match data.assign_request_to_user.error {
+                                Some(code) => AdminNotice::LinkRefused(code),
+                                None => AdminNotice::RequestAssigned(name.as_str().into()),
+                            }));
                             reload.set(*reload + 1);
                         }
-                        Err(e) => message.set(Some(format!("{name}: {e}"))),
+                        Err(error) => message.set(Some(AdminNotice::RequestFailed { name: name.as_str().into(), error })),
                     }
                 });
             });
@@ -204,7 +190,7 @@ pub fn Requests() -> Html {
                                 <FlexItem>
                                     <FormSelect<String> value={selected.clone()} onchange={choose} placeholder="Benutzer wählen">
                                         {for loaded.users.iter().map(|(user_id, label)| html_nested!{
-                                            <FormSelectOption<String> value={user_id.clone()} description={label.clone()}/>
+                                            <FormSelectOption<String> value={user_id.to_string()} description={label.to_string()}/>
                                         })}
                                     </FormSelect<String>>
                                 </FlexItem>
@@ -219,7 +205,7 @@ pub fn Requests() -> Html {
     });
     html! {
         <AdminPage>
-            {(*message).clone().map(notice)}
+            {(*message).as_ref().map(notice)}
             {for cards}
         </AdminPage>
     }

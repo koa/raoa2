@@ -5,13 +5,13 @@ use std::collections::HashMap;
 
 /// The entries as they will look after the pending changes were saved. Entries without a change are copied as they
 /// are.
-pub fn apply(entries: &[AlbumEntry], pending: &HashMap<String, PendingKeyword>) -> Vec<AlbumEntry> {
+pub fn apply(entries: &[AlbumEntry], pending: &HashMap<Box<str>, PendingKeyword>) -> Box<[AlbumEntry]> {
     if pending.is_empty() {
-        return entries.to_vec();
+        return entries.into();
     }
     let mut by_entry: HashMap<&str, Vec<&PendingKeyword>> = HashMap::new();
     for change in pending.values() {
-        by_entry.entry(change.entry_id.as_str()).or_default().push(change);
+        by_entry.entry(&*change.entry_id).or_default().push(change);
     }
     entries
         .iter()
@@ -23,7 +23,7 @@ pub fn apply(entries: &[AlbumEntry], pending: &HashMap<String, PendingKeyword>) 
             for change in changes {
                 let present = keywords.iter().position(|k| **k == *change.keyword);
                 match (change.add, present) {
-                    (true, None) => keywords.push(change.keyword.as_str().into()),
+                    (true, None) => keywords.push(change.keyword.clone()),
                     (false, Some(index)) => {
                         keywords.remove(index);
                     }
@@ -41,12 +41,12 @@ pub fn apply(entries: &[AlbumEntry], pending: &HashMap<String, PendingKeyword>) 
 /// What has to be stored and deleted when a tag is added to or removed from entries. The opposite of a waiting change
 /// cancels it.
 pub fn change(
-    existing: &HashMap<String, PendingKeyword>,
+    existing: &HashMap<Box<str>, PendingKeyword>,
     album_id: &str,
-    entry_ids: &[String],
+    entry_ids: &[Box<str>],
     keyword: &str,
     add: bool,
-) -> (Vec<PendingKeyword>, Vec<String>) {
+) -> (Box<[PendingKeyword]>, Box<[Box<str>]>) {
     let mut store = Vec::new();
     let mut delete = Vec::new();
     for entry_id in entry_ids {
@@ -57,7 +57,7 @@ pub fn change(
             None => store.push(PendingKeyword::new(album_id, entry_id, keyword, add)),
         }
     }
-    (store, delete)
+    (store.into(), delete.into())
 }
 
 #[cfg(test)]
@@ -81,17 +81,17 @@ mod test {
             content_type: None,
         }
     }
-    fn map(list: Vec<PendingKeyword>) -> HashMap<String, PendingKeyword> {
+    fn map(list: impl IntoIterator<Item = PendingKeyword>) -> HashMap<Box<str>, PendingKeyword> {
         list.into_iter().map(|p| (p.key.clone(), p)).collect()
     }
-    fn ids(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
+    fn ids(list: &[&str]) -> Box<[Box<str>]> {
+        list.iter().map(|s| Box::from(*s)).collect()
     }
 
     #[test]
     fn pending_changes_show_in_the_entries() {
-        let entries = vec![entry("1", &["Pferd"]), entry("2", &[]), entry("3", &["Start"])];
-        let pending = map(vec![
+        let entries = [entry("1", &["Pferd"]), entry("2", &[]), entry("3", &["Start"])];
+        let pending = map([
             PendingKeyword::new("a", "1", "Pferd", false),
             PendingKeyword::new("a", "2", "Sieger", true),
         ]);
@@ -102,19 +102,19 @@ mod test {
     }
     #[test]
     fn a_tag_that_is_there_is_not_added_twice() {
-        let entries = vec![entry("1", &["Pferd"])];
-        let pending = map(vec![PendingKeyword::new("a", "1", "Pferd", true)]);
+        let entries = [entry("1", &["Pferd"])];
+        let pending = map([PendingKeyword::new("a", "1", "Pferd", true)]);
         assert_eq!(apply(&entries, &pending)[0].keywords.len(), 1);
     }
     #[test]
     fn the_opposite_cancels_a_waiting_change() {
         let (store, delete) = change(&HashMap::new(), "a", &ids(&["1", "2"]), "Pferd", true);
         assert_eq!((store.len(), delete.len()), (2, 0));
-        let existing = map(store);
+        let existing = map(store.into_vec());
         let (store, delete) = change(&existing, "a", &ids(&["1", "3"]), "Pferd", false);
         // entry 1: the add is taken back; entry 3: a new remove
-        assert_eq!(delete, vec![PendingKeyword::key_of("a", "1", "Pferd")]);
-        assert_eq!(store, vec![PendingKeyword::new("a", "3", "Pferd", false)]);
+        assert_eq!(&*delete, &[PendingKeyword::key_of("a", "1", "Pferd")]);
+        assert_eq!(&*store, &[PendingKeyword::new("a", "3", "Pferd", false)]);
         // the same again changes nothing
         let (store, delete) = change(&existing, "a", &ids(&["1"]), "Pferd", true);
         assert!(store.is_empty() && delete.is_empty());

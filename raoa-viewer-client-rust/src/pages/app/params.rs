@@ -6,15 +6,15 @@ use std::borrow::Cow;
 use yew_nested_router::prelude::{parameter_value::SimpleParameterValue, TargetParamSet};
 
 /// Comma separated list; every item is percent encoded, like the classic client does with `encodeURI`.
-fn parse_list(value: &str) -> Vec<String> {
+fn parse_list(value: &str) -> Box<[Box<str>]> {
     value
         .split(',')
         .filter(|item| !item.is_empty())
-        .map(|item| percent_decode_str(item).decode_utf8_lossy().into_owned())
+        .map(|item| Box::from(&*percent_decode_str(item).decode_utf8_lossy()))
         .collect()
 }
 
-fn render_list(items: &[String]) -> String {
+fn render_list(items: &[Box<str>]) -> String {
     items
         .iter()
         .map(|item| utf8_percent_encode(item, NON_ALPHANUMERIC).to_string())
@@ -26,7 +26,7 @@ macro_rules! list_type {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
-        pub struct $name(pub Vec<String>);
+        pub struct $name(pub Box<[Box<str>]>);
         impl SimpleParameterValue for $name {
             fn from_parameter_value(value: &str) -> Option<Self> {
                 Some(Self(parse_list(value)))

@@ -39,8 +39,8 @@ impl FilterParams {
             + usize::from(self.keywords.as_ref().is_some_and(|k| !k.0.is_empty()))
             + usize::from(self.reduce.is_some_and(|r| r > 0))
     }
-    pub fn keyword_list(&self) -> &[String] {
-        self.keywords.as_ref().map_or(&[], |k| k.0.as_slice())
+    pub fn keyword_list(&self) -> &[Box<str>] {
+        self.keywords.as_ref().map_or(&[], |k| &*k.0)
     }
     pub fn combine_or(&self) -> bool {
         self.combine == Some(Combine::Or)
@@ -78,13 +78,13 @@ impl FilterParams {
     }
     pub fn toggle_keyword(mut self, keyword: &str) -> Self {
         let mut list = self.keyword_list().to_vec();
-        match list.iter().position(|k| k == keyword) {
+        match list.iter().position(|k| &**k == keyword) {
             Some(index) => {
                 list.remove(index);
             }
-            None => list.push(keyword.to_string()),
+            None => list.push(keyword.into()),
         }
-        self.keywords = (!list.is_empty()).then_some(KeywordList(list));
+        self.keywords = (!list.is_empty()).then(|| KeywordList(list.into()));
         if self.keywords.is_none() {
             self.combine = None;
         }
@@ -109,7 +109,7 @@ impl FilterParams {
         if wanted.is_empty() {
             return true;
         }
-        let has = |w: &String| entry.keywords.iter().any(|k| &**k == w.as_str());
+        let has = |w: &Box<str>| entry.keywords.contains(w);
         if self.combine_or() {
             wanted.iter().any(has)
         } else {
@@ -119,7 +119,7 @@ impl FilterParams {
 
     /// The entries that pass the filter, in the order they came (sorted by time). `reduce` keeps an entry only if
     /// it is more than the step after the last one that was kept.
-    pub fn apply(&self, entries: &[AlbumEntry]) -> Vec<AlbumEntry> {
+    pub fn apply(&self, entries: &[AlbumEntry]) -> Box<[AlbumEntry]> {
         let step = self.reduce.unwrap_or(0) as i64;
         let mut last = i64::MIN;
         entries
@@ -146,15 +146,15 @@ pub struct Facets {
     pub photos: usize,
     pub videos: usize,
     /// start of the day in milliseconds, count; ascending
-    pub days: Vec<(i64, usize)>,
+    pub days: Box<[(i64, usize)]>,
     /// tag, count; the tags of the whole album, even with a count of 0
-    pub keywords: Vec<(String, usize)>,
+    pub keywords: Box<[(Box<str>, usize)]>,
 }
 
 pub fn facets(filter: &FilterParams, entries: &[AlbumEntry]) -> Facets {
     let mut result = Facets::default();
     let mut days = BTreeMap::new();
-    let mut keywords: BTreeMap<String, usize> = BTreeMap::new();
+    let mut keywords: BTreeMap<Box<str>, usize> = BTreeMap::new();
     for entry in entries {
         let media = filter.media_matches(entry);
         let time = filter.time_matches(entry);
@@ -172,7 +172,7 @@ pub fn facets(filter: &FilterParams, entries: &[AlbumEntry]) -> Facets {
             }
         }
         for keyword in entry.keywords.iter() {
-            let count = keywords.entry(keyword.to_string()).or_insert(0);
+            let count = keywords.entry(keyword.clone()).or_insert(0);
             if media && time {
                 *count += 1;
             }
@@ -274,10 +274,10 @@ mod test {
         assert_eq!((all.photos, all.videos), (3, 1));
         assert_eq!(all.days.len(), 2);
         assert_eq!(all.days.iter().map(|d| d.1).sum::<usize>(), 4);
-        assert_eq!(all.keywords, vec![("Pferd".to_string(), 3), ("Start".to_string(), 2)]);
+        assert_eq!(*all.keywords, [("Pferd".into(), 3), ("Start".into(), 2)]);
         // with only videos the tags count only videos, but stay in the list
         let videos = facets(&FilterParams::default().with_media(Some(MediaKind::Video)), &album());
-        assert_eq!(videos.keywords, vec![("Pferd".to_string(), 1), ("Start".to_string(), 1)]);
+        assert_eq!(*videos.keywords, [("Pferd".into(), 1), ("Start".into(), 1)]);
         // a tag filter changes the counts of the days, not the counts of the tags
         let tagged = facets(&FilterParams::default().toggle_keyword("Start"), &album());
         assert_eq!(tagged.days.iter().map(|d| d.1).sum::<usize>(), 2);

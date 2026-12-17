@@ -10,6 +10,7 @@ use crate::{
     pages::app::routing::AppRoute,
 };
 use std::rc::Rc;
+use thiserror::Error;
 use yew::{
     function_component, html, platform::spawn_local, use_context, use_effect_with, use_state,
     Html, Properties,
@@ -30,7 +31,7 @@ pub struct AuthCallbackProps {
 #[function_component]
 pub fn AuthCallback(props: &AuthCallbackProps) -> Html {
     let access = use_context::<Rc<DataAccess>>().expect("DataAccess context is missing");
-    let failure = use_state(|| None::<String>);
+    let failure = use_state(|| None::<SignInError>);
     {
         let failure = failure.clone();
         use_effect_with(
@@ -62,18 +63,33 @@ pub fn AuthCallback(props: &AuthCallbackProps) -> Html {
     }
 }
 
+/// Why the sign-in on the callback page failed. The text is made when it is shown.
+#[derive(Debug, Error)]
+enum SignInError {
+    #[error("Der Anbieter hat die Anmeldung abgelehnt ({0}).")]
+    Refused(String),
+    #[error("Die Adresse enthält keine Antwort eines Anbieters.")]
+    NoAnswer,
+    #[error("Der Anbieter ist dem Server nicht bekannt.")]
+    UnknownProvider,
+    #[error("{0}")]
+    Oidc(#[from] oidc::OidcError),
+    #[error("Der Browser verweigert die Rückkehr zur Seite.")]
+    ReturnRefused,
+}
+
 async fn sign_in(
     access: &DataAccess,
     provider: &str,
     code: Option<String>,
     state: Option<String>,
     error: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), SignInError> {
     if let Some(error) = error {
-        return Err(format!("Der Anbieter hat die Anmeldung abgelehnt ({error})."));
+        return Err(SignInError::Refused(error));
     }
     let (Some(code), Some(state)) = (code, state) else {
-        return Err("Die Adresse enthält keine Antwort eines Anbieters.".into());
+        return Err(SignInError::NoAnswer);
     };
     let (issuer, client_id) = access
         .providers()
@@ -84,12 +100,12 @@ async fn sign_in(
             }
             _ => None,
         })
-        .ok_or("Der Anbieter ist dem Server nicht bekannt.")?;
+        .ok_or(SignInError::UnknownProvider)?;
     let (token, target) = oidc::finish(provider, &issuer, &client_id, &code, &state).await?;
     access.update_token(token).await;
     web_sys::window()
-        .ok_or("no window")?
+        .ok_or(oidc::OidcError::NoWindow)?
         .location()
         .replace(&target)
-        .map_err(|_| "Der Browser verweigert die Rückkehr zur Seite.".to_string())
+        .map_err(|_| SignInError::ReturnRefused)
 }

@@ -1,6 +1,6 @@
 use crate::{
     components::{
-        admin::{loading, notice, AdminPage, PersonRow},
+        admin::{loading, notice, AdminNotice, AdminPage, PersonRow},
         check_list::CheckList,
         membership_list::{memberships, membership_updates, MembershipList},
     },
@@ -96,9 +96,9 @@ struct UserData {
     is_editor: bool,
     /// the time ranges per group, the groups the user is member of
     groups: BTreeMap<String, Vec<Period>>,
-    albums: HashSet<String>,
-    all_groups: Rc<Vec<(String, String)>>,
-    all_albums: Rc<Vec<(String, String)>>,
+    albums: HashSet<Box<str>>,
+    all_groups: Rc<[(Box<str>, Box<str>)]>,
+    all_albums: Rc<[(Box<str>, Box<str>)]>,
 }
 
 async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccessError> {
@@ -107,19 +107,20 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
         .await?;
     let user = data
         .user_by_id
-        .ok_or_else(|| DataAccessError::Server(format!("Nutzer {id} nicht gefunden")))?;
+        .ok_or_else(|| DataAccessError::UserNotFound(id.into()))?;
     let albums = access
         .graphql::<AdminListAlbums>(admin_list_albums::Variables {})
         .await?
         .list_albums;
-    let mut all_groups: Vec<(String, String)> = data.list_groups.into_iter().map(|g| (g.id, g.name)).collect();
+    let mut all_groups: Vec<(Box<str>, Box<str>)> =
+        data.list_groups.into_iter().map(|g| (g.id.into(), g.name.into())).collect();
     all_groups.sort_by_key(|g| g.1.to_lowercase());
-    let mut all_albums: Vec<(String, String)> = albums
+    let mut all_albums: Vec<(Box<str>, Box<str>)> = albums
         .into_iter()
         .filter(|a| a.album_time.is_some())
         .map(|a| {
             let name = a.name.clone().unwrap_or_else(|| a.id.clone());
-            (a.id, name)
+            (a.id.into(), name.into())
         })
         .collect();
     all_albums.sort_by_key(|a| a.1.to_lowercase());
@@ -132,10 +133,10 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
         groups: memberships(user.groups.unwrap_or_default().into_iter().flatten().map(|g| {
             (g.group.id, Period::from_instants(g.from.map(|t| *t.as_ref()), g.until.map(|t| *t.as_ref())))
         })),
-        albums: user.can_access_direct.unwrap_or_default().into_iter().flatten().map(|a| a.id).collect(),
+        albums: user.can_access_direct.unwrap_or_default().into_iter().flatten().map(|a| a.id.into()).collect(),
         id: user.id,
-        all_groups: Rc::new(all_groups),
-        all_albums: Rc::new(all_albums),
+        all_groups: all_groups.into(),
+        all_albums: all_albums.into(),
     })
 }
 
@@ -161,7 +162,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
     // the edited state
     let draft = use_state(|| None::<UserData>);
     let tab = use_state(|| Section::Details);
-    let message = use_state(|| None::<String>);
+    let message = use_state(|| None::<AdminNotice>);
     {
         let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
         use_effect_with((*reload, props.id.clone(), access.is_some()), move |_| {
@@ -181,9 +182,9 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
         };
     };
 
-    let toggle = |select: fn(&mut UserData) -> &mut HashSet<String>| {
+    let toggle = |select: fn(&mut UserData) -> &mut HashSet<Box<str>>| {
         let draft = draft.clone();
-        Callback::from(move |id: String| {
+        Callback::from(move |id: Box<str>| {
             if let Some(mut data) = (*draft).clone() {
                 let set = select(&mut data);
                 if !set.remove(&id) {
@@ -220,7 +221,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                         .symmetric_difference(&before.albums)
                         .map(|album| admin_update_credentials::SingleUserVisibilityUpdate {
                             user_id: user_id.clone(),
-                            album_id: album.clone(),
+                            album_id: album.to_string(),
                             is_member: edit.albums.contains(album),
                         })
                         .collect();
@@ -254,10 +255,10 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                 .await;
                 match result {
                     Ok(()) => {
-                        message.set(Some("Gespeichert".into()));
+                        message.set(Some(AdminNotice::Saved));
                         reload.set(*reload + 1);
                     }
-                    Err(e) => message.set(Some(e.to_string())),
+                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
                 }
             });
         })
@@ -283,7 +284,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
                             router.push(AppRoute::Admin { page: AdminRoute::Users });
                         }
                     }
-                    Err(e) => message.set(Some(e.to_string())),
+                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
                 }
             });
         });
@@ -331,7 +332,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
             </Tabs<Section>>
             <crate::utils::unsaved::UnsavedGuard {changed}/>
             {body}
-            {(*message).clone().map(notice)}
+            {(*message).as_ref().map(notice)}
             <Flex space_items={[SpaceItems::Small]}>
                 <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
                 <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>

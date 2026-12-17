@@ -1,6 +1,6 @@
 //! Turns entries (album id, entry id) into what the Chromecast loads: signed links that work without a login.
 
-use super::api::CastItem;
+use super::api::{CastError, CastItem};
 use crate::{
     data::{
         server_api::graphql::model::{cast_entry, CastEntry},
@@ -19,13 +19,13 @@ const VALID_SECONDS: i64 = 24 * 3600;
 const PARALLEL: usize = 6;
 
 pub struct Resolved {
-    pub items: Vec<CastItem>,
+    pub items: Box<[CastItem]>,
     /// entries without a usable preview (a video that is not converted yet, a photo not processed yet)
     pub missing: usize,
 }
 
 /// The address with host and path, as the Chromecast needs it (the server may answer with another host name).
-fn absolute(uri: &str) -> String {
+fn absolute(uri: &str) -> Box<str> {
     let relative = match url::Url::parse(uri) {
         Ok(url) => match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
@@ -33,10 +33,10 @@ fn absolute(uri: &str) -> String {
         },
         Err(_) => uri.to_string(),
     };
-    format!("{}{relative}", host())
+    format!("{}{relative}", host()).into()
 }
 
-async fn resolve_one(access: &DataAccess, album: &str, entry: &str) -> Result<Option<CastItem>, String> {
+async fn resolve_one(access: &DataAccess, album: &str, entry: &str) -> Result<Option<CastItem>, CastError> {
     let data = access
         .graphql::<CastEntry>(cast_entry::Variables {
             album_id: album.to_string(),
@@ -46,7 +46,7 @@ async fn resolve_one(access: &DataAccess, album: &str, entry: &str) -> Result<Op
             valid_for_seconds: VALID_SECONDS,
         })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| CastError::Fetch(e.to_string().into()))?;
     let Some(found) = data.album_by_id.and_then(|a| a.album_entry) else {
         return Ok(None);
     };
@@ -58,16 +58,16 @@ async fn resolve_one(access: &DataAccess, album: &str, entry: &str) -> Result<Op
     };
     Ok(uri.map(|uri| CastItem {
         url: absolute(&uri),
-        content_type: content_type.to_string(),
-        album: album.to_string(),
-        entry: entry.to_string(),
-        name: found.name.unwrap_or_else(|| entry.to_string()),
+        content_type,
+        album: album.into(),
+        entry: entry.into(),
+        name: found.name.map(Box::from).unwrap_or_else(|| entry.into()),
         video,
     }))
 }
 
 /// The signed links of the entries, in the order of the entries.
-pub async fn resolve(access: &DataAccess, entries: &[(String, String)]) -> Result<Resolved, String> {
+pub async fn resolve(access: &DataAccess, entries: &[(Box<str>, Box<str>)]) -> Result<Resolved, CastError> {
     let mut items = Vec::new();
     let mut missing = 0;
     for chunk in entries.chunks(PARALLEL) {
@@ -79,5 +79,5 @@ pub async fn resolve(access: &DataAccess, entries: &[(String, String)]) -> Resul
             }
         }
     }
-    Ok(Resolved { items, missing })
+    Ok(Resolved { items: items.into_boxed_slice(), missing })
 }

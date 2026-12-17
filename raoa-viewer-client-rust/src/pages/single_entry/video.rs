@@ -11,6 +11,7 @@ use crate::{
 };
 use gloo::file::{Blob, ObjectUrl};
 use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonVariant};
+use crate::data::DataAccessError;
 use std::rc::Rc;
 use yew::{function_component, Event, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html, Properties};
 
@@ -23,11 +24,22 @@ enum State {
     /// the still image with the play button
     Still,
     Loading,
-    Playing(String),
+    Playing(Box<str>),
     /// the signed link did not work (for example another server instance does not know the key): the file loaded
     /// with the normal sign-in
     Downloaded(Rc<ObjectUrl>),
-    Failed(String),
+    Failed(VideoError),
+}
+
+/// Why the video does not play. The text is made when it is shown.
+#[derive(Debug, thiserror::Error)]
+enum VideoError {
+    #[error("Das Video ist noch nicht umgewandelt.")]
+    NotConverted,
+    #[error("{0}")]
+    Link(DataAccessError),
+    #[error("Das Video kann nicht geladen werden: {0}")]
+    Download(DataAccessError),
 }
 
 /// The still image of the video; "Abspielen" loads the link and switches to the video tag.
@@ -63,8 +75,8 @@ pub fn video(props: &VideoProps) -> Html {
                     .await;
                 match result.map(|d| d.album_by_id.and_then(|a| a.album_entry).and_then(|e| e.video_stream_uri)) {
                     Ok(Some(uri)) => state.set(State::Playing(relative(&uri))),
-                    Ok(None) => state.set(State::Failed("Das Video ist noch nicht umgewandelt.".into())),
-                    Err(e) => state.set(State::Failed(e.to_string())),
+                    Ok(None) => state.set(State::Failed(VideoError::NotConverted)),
+                    Err(e) => state.set(State::Failed(VideoError::Link(e))),
                 }
             });
         })
@@ -86,14 +98,14 @@ pub fn video(props: &VideoProps) -> Html {
             spawn_local(async move {
                 match access.download_blob(&entry, 1600).await {
                     Ok(blob) => state.set(State::Downloaded(Rc::new(ObjectUrl::from(Blob::from(blob))))),
-                    Err(e) => state.set(State::Failed(format!("Das Video kann nicht geladen werden: {e}"))),
+                    Err(e) => state.set(State::Failed(VideoError::Download(e))),
                 }
             });
         })
     };
     match &*state {
         State::Playing(src) => html! {
-            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={src.clone()} onerror={fallback}></video>
+            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={src.to_string()} onerror={fallback}></video>
         },
         State::Downloaded(url) => html! {
             <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={String::from(&***url)}></video>
@@ -106,7 +118,7 @@ pub fn video(props: &VideoProps) -> Html {
                         disabled={matches!(other, State::Loading)}
                         label={if matches!(other, State::Loading) { "Lade …" } else { "Abspielen" }}/>
                     if let State::Failed(text) = other {
-                        <Alert inline=true r#type={AlertType::Danger} title={text.clone()}/>
+                        <Alert inline=true r#type={AlertType::Danger} title={text.to_string()}/>
                     }
                 </div>
             </div>
@@ -115,12 +127,12 @@ pub fn video(props: &VideoProps) -> Html {
 }
 
 /// Only path and query: the server may not know the scheme and host that the browser sees.
-fn relative(uri: &str) -> String {
+fn relative(uri: &str) -> Box<str> {
     match url::Url::parse(uri) {
         Ok(url) => match url.query() {
-            Some(query) => format!("{}?{query}", url.path()),
-            None => url.path().to_string(),
+            Some(query) => format!("{}?{query}", url.path()).into(),
+            None => url.path().into(),
         },
-        Err(_) => uri.to_string(),
+        Err(_) => uri.into(),
     }
 }

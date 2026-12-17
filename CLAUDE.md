@@ -95,6 +95,14 @@
   backdrop of the sign-in window is written by hand (patternfly-yew offers it only through its BackdropViewer
   service, the window is shown by state), and the elements on the photo (arrow buttons, tags, selection tick) have
   their own colors so that they read on any photo in both themes.
+- Types in the Rust client: errors are enums with concrete variants (`thiserror`, `#[error("…")]`), never `String`; the
+  text is made when it is shown (`Display`, `.to_string()` in the `html!`), so a page keeps the error (`DataAccessError`,
+  `CastError`, `FsError`, `UploadError`, `OidcError`, a page's own `Notice`/`AdminNotice`) and not its text. Data that is
+  not changed after it was made is `Box<str>` / `Box<[T]>` (`Rc<[T]>` when shared), not `String` / `Vec<T>`; `String` and
+  `Vec` stay for data that is edited (form drafts, sets and maps that grow) and where an api demands them: route fields
+  (`yew-nested-router` needs `FromStr`, which `Box<str>` lacks), GraphQL `Variables`, yew props and `html!` children
+  (`AttrValue`/`String`, convert with `.to_string()` where it is drawn), functions that only format a text for display
+  (`utils::locale`, `utils::storage::size`). `Box<str>::as_str()` is unstable: write `&*text` or `.as_ref()`.
 - patternfly-yew's `SearchInput` is a controlled field: pass `value` (the text as typed, lower-case it only when
   filtering), otherwise every key press resets the field and `onchange` gets just the last character. Test inputs
   with real key events (CDP `Input.insertText`), not only with a dispatched `input` event.

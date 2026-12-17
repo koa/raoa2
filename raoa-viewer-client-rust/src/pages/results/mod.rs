@@ -37,13 +37,23 @@ struct Loaded {
     known: Vec<Vec<String>>,
 }
 
-async fn load(access: &DataAccess, id: &str) -> Result<Loaded, String> {
+/// Why the results cannot be shown. The text is made when it is shown.
+#[derive(Debug, thiserror::Error)]
+enum LoadError {
+    #[error("{0}")]
+    Data(#[from] crate::data::DataAccessError),
+    #[error("Album nicht gefunden")]
+    AlbumNotFound,
+    #[error("{0}")]
+    Parse(#[from] model::ParseError),
+}
+
+async fn load(access: &DataAccess, id: &str) -> Result<Loaded, LoadError> {
     let album = access
         .graphql::<Timescoring>(timescoring::Variables { album_id: id.to_string() })
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
         .album_by_id
-        .ok_or("Album nicht gefunden")?;
+        .ok_or(LoadError::AlbumNotFound)?;
     let results = match album.timescoring {
         Some(json) => Some(parse(&json)?),
         None => None,
@@ -223,7 +233,7 @@ async fn load_photos(access: Rc<DataAccess>, id: &str) -> Vec<(i64, String)> {
 #[function_component]
 pub fn AlbumResults(props: &ResultsProps) -> Html {
     let access = use_context::<Rc<DataAccess>>();
-    let state = use_state(|| None::<Result<Rc<Loaded>, String>>);
+    let state = use_state(|| None::<Result<Rc<Loaded>, LoadError>>);
     let photos = use_state(|| Photos::default());
     {
         let (access, photos, id) = (access.clone(), photos.clone(), props.id.clone());
@@ -244,7 +254,7 @@ pub fn AlbumResults(props: &ResultsProps) -> Html {
     let loaded = match &*state {
         None => return html! {<div class="pf-v6-u-p-md"><Spinner/></div>},
         Some(Err(e)) => {
-            return html! {<div class="pf-v6-u-p-md"><Alert r#type={AlertType::Danger} title={e.clone()}/></div>}
+            return html! {<div class="pf-v6-u-p-md"><Alert r#type={AlertType::Danger} title={e.to_string()}/></div>}
         }
         Some(Ok(loaded)) => loaded.clone(),
     };

@@ -40,7 +40,7 @@ pub struct SingleEntry {
     processing_state: ProcessingState,
     entries_of_album: Box<[AlbumEntry]>,
     /// tag changes that wait for "Speichern" in the grid: shown here as well
-    pending: std::collections::HashMap<String, crate::data::storage::PendingKeyword>,
+    pending: std::collections::HashMap<Box<str>, crate::data::storage::PendingKeyword>,
     prev_entry: Option<AlbumEntry>,
     entry: Option<AlbumEntry>,
     next_entry: Option<AlbumEntry>,
@@ -49,14 +49,14 @@ pub struct SingleEntry {
     in_diashow: bool,
     /// a download or share is running
     busy: bool,
-    action_error: Option<String>,
+    action_error: Option<ActionError>,
     tag_input: NodeRef,
     /// the size of a video for download and share (pixels of the longer side)
     video_length: u16,
     /// the user manages the album (`updateAlbum` is for administrators): may set the cover
     can_edit: bool,
     /// a confirmation next to the actions
-    done_message: Option<String>,
+    done_message: Option<Box<str>>,
     /// the Cast SDK has told whether this browser can send
     cast_ready: bool,
 }
@@ -74,7 +74,7 @@ pub enum SingleEntryMessage {
     Noop,
     OnSlideChange(Event),
     UpdateDataFetch(DataFetchMessage<Box<[AlbumEntry]>>),
-    PendingLoaded(Vec<crate::data::storage::PendingKeyword>),
+    PendingLoaded(Box<[crate::data::storage::PendingKeyword]>),
     ActivateEntry(Box<str>),
     SlidePrev,
     SlideNext,
@@ -85,7 +85,7 @@ pub enum SingleEntryMessage {
     ShowNow,
     /// the photo to the Chromecast (now, as the next or at the end)
     CastSend(crate::cast::SendMode),
-    CastDone(Result<String, String>),
+    CastDone(Result<crate::cast::Sent, crate::cast::api::CastError>),
     /// the Cast SDK is loaded: the button can appear
     CastReady,
     /// the details on or off (narrow screens; the address keeps it)
@@ -97,15 +97,27 @@ pub enum SingleEntryMessage {
     Download,
     Share,
     /// a download or share has ended (the error text, if any)
-    ActionDone(Option<String>),
+    ActionDone(Option<ActionError>),
     /// add (`true`) or remove a tag of the shown entry; it waits for "Speichern" in the album
-    ChangeTag(String, bool),
+    ChangeTag(Box<str>, bool),
     /// the quality of a video for download and share
     VideoLength(u16),
     CanEdit(bool),
     /// make the entry the cover of the album
     SetCover,
-    CoverDone(Result<(), String>),
+    CoverDone(Result<(), DataAccessError>),
+}
+/// What went wrong with an action of the detail panel (the text is made when it is shown).
+#[derive(Debug, thiserror::Error)]
+enum ActionError {
+    #[error("Herunterladen fehlgeschlagen: {0}")]
+    Download(DataAccessError),
+    #[error("{0}")]
+    Share(actions::ShareError),
+    #[error("Titelbild konnte nicht gesetzt werden: {0}")]
+    Cover(DataAccessError),
+    #[error("{0}")]
+    Cast(crate::cast::api::CastError),
 }
 #[derive(Properties, PartialEq, Debug)]
 pub struct SingleEntryProps {
@@ -204,7 +216,7 @@ impl Component for SingleEntry {
                 false
             }
             SingleEntryMessage::ChangeTag(keyword, add) => {
-                let keyword = keyword.trim().to_string();
+                let keyword: Box<str> = keyword.trim().into();
                 let Some(current) = self.entry.clone() else {
                     return false;
                 };
@@ -217,7 +229,7 @@ impl Component for SingleEntry {
                 let (store, delete) = crate::pending::change(
                     &self.pending,
                     &self.album_id,
-                    &[current.entry_id.to_string()],
+                    &[current.entry_id.clone()],
                     &keyword,
                     add,
                 );
@@ -231,7 +243,7 @@ impl Component for SingleEntry {
                     let mut keywords = entry.keywords.to_vec();
                     let present = keywords.iter().position(|k| **k == *keyword);
                     match (add, present) {
-                        (true, None) => keywords.push(keyword.as_str().into()),
+                        (true, None) => keywords.push(keyword.clone()),
                         (false, Some(index)) => {
                             keywords.remove(index);
                         }
@@ -253,12 +265,12 @@ impl Component for SingleEntry {
                 true
             }
             SingleEntryMessage::PendingLoaded(list) => {
-                self.pending = list.into_iter().map(|p| (p.key.clone(), p)).collect();
+                self.pending = list.into_vec().into_iter().map(|p| (p.key.clone(), p)).collect();
                 false
             }
             SingleEntryMessage::UpdateDataFetch(fetch_update) => match fetch_update {
                 DataFetchMessage::Data(data) => {
-                    let mut data = crate::pending::apply(&data, &self.pending).into_boxed_slice();
+                    let mut data = crate::pending::apply(&data, &self.pending);
                     data.sort_by(|e1, e2| {
                         let create_compare = Option::cmp(&e1.created, &e2.created);
                         if create_compare != Ordering::Equal {
@@ -270,7 +282,7 @@ impl Component for SingleEntry {
                     let filtered = filter.apply(&data);
                     // an entry that the filter hides (an address from outside) is shown within all entries
                     self.entries_of_album = if filtered.iter().any(|e| *e.entry_id == *self.entry_id) {
-                        filtered.into_boxed_slice()
+                        filtered
                     } else {
                         data
                     };
@@ -314,11 +326,11 @@ impl Component for SingleEntry {
                     self.done_message = None;
                     if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
                         let scope = ctx.link().clone();
-                        let key = (self.album_id.to_string(), self.entry_id.to_string());
+                        let key: crate::data::storage::EntryKey = (Box::from(&*self.album_id), Box::from(&*self.entry_id));
                         spawn_local(async move {
                             if let Ok(list) = access.diashow().await {
                                 let state = list.contains(&key);
-                                scope.send_message(SingleEntryMessage::DiashowState(key.1.into_boxed_str(), state));
+                                scope.send_message(SingleEntryMessage::DiashowState(key.1, state));
                             }
                         });
                     }
@@ -347,7 +359,7 @@ impl Component for SingleEntry {
             SingleEntryMessage::ToggleDiashow => {
                 let target = !self.in_diashow;
                 self.in_diashow = target;
-                let key = vec![(self.album_id.to_string(), self.entry_id.to_string())];
+                let key = crate::cast::entries_of([(self.album_id.as_ref(), self.entry_id.as_ref())]);
                 if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
                     spawn_local(async move {
                         let result = if target { access.add_diashow(&key).await } else { access.remove_diashow(&key).await };
@@ -364,8 +376,8 @@ impl Component for SingleEntry {
             }
             SingleEntryMessage::CastDone(result) => {
                 match result {
-                    Ok(text) => self.done_message = Some(text),
-                    Err(text) => self.action_error = Some(text),
+                    Ok(sent) => self.done_message = Some(sent.to_string().into()),
+                    Err(error) => self.action_error = Some(ActionError::Cast(error)),
                 }
                 true
             }
@@ -375,7 +387,7 @@ impl Component for SingleEntry {
                 };
                 self.action_error = None;
                 self.done_message = None;
-                let key = vec![(self.album_id.to_string(), self.entry_id.to_string())];
+                let key = crate::cast::entries_of([(self.album_id.as_ref(), self.entry_id.as_ref())]);
                 // the first part of `send` opens the device picker and has to run inside the click
                 let future = crate::cast::send(access, key, mode);
                 ctx.link().send_future(async move { SingleEntryMessage::CastDone(future.await) });
@@ -433,12 +445,12 @@ impl Component for SingleEntry {
                 let scope = ctx.link().clone();
                 spawn_local(async move {
                     let result = match access.download_blob(&entry, video_length).await {
-                        Ok(blob) if share => actions::share(&blob, &entry.name, &entry.name).await.map(|_| ()),
+                        Ok(blob) if share => actions::share(&blob, &entry.name, &entry.name).await.map(|_| ()).map_err(ActionError::Share),
                         Ok(blob) => {
                             actions::save(&blob, &entry.name);
                             Ok(())
                         }
-                        Err(e) => Err(e.to_string()),
+                        Err(e) => Err(ActionError::Download(e)),
                     };
                     scope.send_message(SingleEntryMessage::ActionDone(result.err()));
                 });
@@ -472,8 +484,7 @@ impl Component for SingleEntry {
                             },
                         })
                         .await
-                        .map(|_| ())
-                        .map_err(|e| e.to_string());
+                        .map(|_| ());
                     scope.send_message(SingleEntryMessage::CoverDone(result));
                 });
                 true
@@ -482,7 +493,7 @@ impl Component for SingleEntry {
                 self.busy = false;
                 match result {
                     Ok(()) => self.done_message = Some("Als Titelbild des Albums gesetzt.".into()),
-                    Err(e) => self.action_error = Some(e),
+                    Err(e) => self.action_error = Some(ActionError::Cover(e)),
                 }
                 true
             }
@@ -543,12 +554,12 @@ impl Component for SingleEntry {
                 value.map(|value| html! {<div><span class="entry-fact-name">{name}</span>{value}</div>})
             });
             let labels = entry.keywords.iter().map(|keyword| {
-                let name = keyword.to_string();
+                let name: Box<str> = keyword.clone();
                 let onclose = link.callback({
                     let name = name.clone();
                     move |_| SingleEntryMessage::ChangeTag(name.clone(), false)
                 });
-                html_nested! {<FlexItem key={name.clone()}><Label label={name.clone()} compact=true {onclose}/></FlexItem>}
+                html_nested! {<FlexItem key={name.to_string()}><Label label={name.to_string()} compact=true {onclose}/></FlexItem>}
             });
             let onsubmit = {
                 let input_ref = self.tag_input.clone();
@@ -556,7 +567,7 @@ impl Component for SingleEntry {
                     e.prevent_default();
                     input_ref
                         .cast::<web_sys::HtmlInputElement>()
-                        .map(|input| SingleEntryMessage::ChangeTag(input.value(), true))
+                        .map(|input| SingleEntryMessage::ChangeTag(input.value().into(), true))
                 })
             };
             let mut known: Vec<&str> = self
@@ -641,10 +652,10 @@ impl Component for SingleEntry {
                             </Flex>
                         </StackItem>
                         {for self.done_message.as_ref().map(|m| html_nested! {
-                            <StackItem><Alert inline=true r#type={AlertType::Success} title={m.clone()}/></StackItem>
+                            <StackItem><Alert inline=true r#type={AlertType::Success} title={m.to_string()}/></StackItem>
                         })}
                         {for self.action_error.as_ref().map(|e| html_nested! {
-                            <StackItem><Alert inline=true r#type={AlertType::Danger} title={e.clone()}/></StackItem>
+                            <StackItem><Alert inline=true r#type={AlertType::Danger} title={e.to_string()}/></StackItem>
                         })}
                     </Stack>
                 </aside>

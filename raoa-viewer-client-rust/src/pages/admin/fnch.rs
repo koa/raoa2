@@ -6,8 +6,9 @@ use crate::data::{
     server_api::graphql::model::{
         admin_update_credentials, fnch_data, AdminUpdateCredentials, FnchData,
     },
-    DataAccess,
+    DataAccess, DataAccessError,
 };
+use thiserror::Error;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
@@ -32,16 +33,57 @@ struct Result {
     reiter_id: i64,
 }
 
-async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> std::result::Result<T, String> {
-    let response = reqwest::get(url).await.map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("{} von {url}", response.status()));
+/// Why the data of an event could not be read. The text is made when it is shown.
+#[derive(Debug, Error)]
+pub enum FetchError {
+    #[error("{0}")]
+    Request(reqwest::Error),
+    #[error("{status} von {url}")]
+    Status { status: reqwest::StatusCode, url: Box<str> },
+}
+
+/// Why the groups could not be updated.
+#[derive(Debug, Error)]
+pub enum UpdateError {
+    #[error("{0}")]
+    Data(#[from] DataAccessError),
+}
+
+/// The outcome of the update: how many participations were found, and the events that could not be read.
+#[derive(Debug)]
+pub struct GroupUpdate {
+    count: usize,
+    events: usize,
+    /// the names of the albums of an event and why it was not readable
+    failed: Box<[(Box<str>, FetchError)]>,
+}
+
+impl std::fmt::Display for GroupUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} Teilnahmen gefunden in {} Veranstaltungen", self.count, self.events)?;
+        if !self.failed.is_empty() {
+            f.write_str(". Nicht lesbar: ")?;
+            for (index, (albums, error)) in self.failed.iter().enumerate() {
+                if index > 0 {
+                    f.write_str("; ")?;
+                }
+                write!(f, "{albums}: {error}")?;
+            }
+        }
+        Ok(())
     }
-    response.json().await.map_err(|e| e.to_string())
+}
+
+async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> std::result::Result<T, FetchError> {
+    let response = reqwest::get(url).await.map_err(FetchError::Request)?;
+    if !response.status().is_success() {
+        return Err(FetchError::Status { status: response.status(), url: url.into() });
+    }
+    response.json().await.map_err(FetchError::Request)
 }
 
 /// The ids of the riders of an event.
-async fn competitors(event_id: i64) -> std::result::Result<HashSet<i64>, String> {
+async fn competitors(event_id: i64) -> std::result::Result<HashSet<i64>, FetchError> {
     let event: Event = get(&format!("{EVENTS_URL}/{event_id}.json")).await?;
     let mut result = HashSet::new();
     for competition in event.pruefungen {
@@ -51,9 +93,9 @@ async fn competitors(event_id: i64) -> std::result::Result<HashSet<i64>, String>
     Ok(result)
 }
 
-/// Returns the text for the user: how many participations were found, and the events that could not be read.
-pub async fn update_groups(access: &DataAccess) -> std::result::Result<String, String> {
-    let data = access.graphql::<FnchData>(fnch_data::Variables {}).await.map_err(|e| e.to_string())?;
+/// Puts the riders into their groups.
+pub async fn update_groups(access: &DataAccess) -> std::result::Result<GroupUpdate, UpdateError> {
+    let data = access.graphql::<FnchData>(fnch_data::Variables {}).await?;
     // albums per event: several albums (days, classes) may belong to the same competition
     let mut events: HashMap<i64, Vec<(String, String)>> = HashMap::new();
     for album in data.list_albums {
@@ -94,7 +136,7 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<String, S
                     }
                 }
             }
-            Err(e) => failed.push(format!("{}: {e}", albums.iter().map(|a| a.1.as_str()).collect::<Vec<_>>().join(", "))),
+            Err(e) => failed.push((albums.iter().map(|a| a.1.as_str()).collect::<Vec<_>>().join(", ").into(), e)),
         }
     }
     let count = updates.len();
@@ -107,12 +149,7 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<String, S
                     group_membership_updates: Vec::new(),
                 },
             })
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
     }
-    let mut text = format!("{count} Teilnahmen gefunden in {} Veranstaltungen", events.len());
-    if !failed.is_empty() {
-        text.push_str(&format!(". Nicht lesbar: {}", failed.join("; ")));
-    }
-    Ok(text)
+    Ok(GroupUpdate { count, events: events.len(), failed: failed.into() })
 }

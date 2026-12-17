@@ -5,9 +5,9 @@ use yew::{function_component, html, html_nested, use_state, Callback, Html, Prop
 #[derive(Properties, PartialEq)]
 pub struct CheckListProps {
     /// id and label
-    pub items: Rc<Vec<(String, String)>>,
-    pub selected: Rc<HashSet<String>>,
-    pub on_toggle: Callback<String>,
+    pub items: Rc<[(Box<str>, Box<str>)]>,
+    pub selected: Rc<HashSet<Box<str>>>,
+    pub on_toggle: Callback<Box<str>>,
 }
 
 /// A list of check boxes with a search field, for the albums, groups or users of an administration page.
@@ -29,7 +29,7 @@ pub fn CheckList(props: &CheckListProps) -> Html {
             };
             html_nested! {
                 <ListItem>
-                    <Checkbox checked={props.selected.contains(id)} {onchange} label={label.clone()}/>
+                    <Checkbox checked={props.selected.contains(id)} {onchange} label={label.to_string()}/>
                 </ListItem>
             }
         });

@@ -37,7 +37,7 @@ pub struct SingleAlbum {
     /// the entries as the server sent them
     raw_entries: EntryList,
     /// the tag changes that wait for "Speichern"
-    pending: Rc<HashMap<String, PendingKeyword>>,
+    pending: Rc<HashMap<Box<str>, PendingKeyword>>,
     /// everything the album has, with the waiting tag changes applied
     all_entries: EntryList,
     /// what passes the filter: this is shown
@@ -59,13 +59,13 @@ pub struct SingleAlbum {
     host_tries: u8,
     /// the connection of the live updates, as long as the page is open
     _live: Option<crate::utils::live::LiveAlbums>,
-    selected: Rc<HashSet<String>>,
+    selected: Rc<HashSet<Box<str>>>,
     /// answer of the last "Chromecast" button
-    cast_message: Option<Result<String, String>>,
+    cast_message: Option<Result<crate::cast::Sent, crate::cast::api::CastError>>,
     /// the Cast SDK has told whether this browser can send; the buttons appear then
     cast_ready: bool,
     /// the entry of the last click in the selection mode (start of a range with shift)
-    last_toggled: Option<String>,
+    last_toggled: Option<Box<str>>,
     /// a change of tags is on its way to the server
     busy: bool,
     edit_error: Option<DataAccessError>,
@@ -122,13 +122,13 @@ pub enum SingleAlbumMessage {
     /// the selection mode on or off
     SelectMode(bool),
     /// (entry id, shift held)
-    Toggle(String, bool),
+    Toggle(Box<str>, bool),
     /// everything that the filter shows
     SelectAll,
     SelectNone,
     /// add (`true`) or remove a tag on all selected entries (collected, not sent)
-    ChangeTag(String, bool),
-    PendingLoaded(Vec<PendingKeyword>),
+    ChangeTag(Box<str>, bool),
+    PendingLoaded(Box<[PendingKeyword]>),
     /// "Speichern" / "Abbrechen"
     SavePending,
     CancelPending,
@@ -136,10 +136,10 @@ pub enum SingleAlbumMessage {
     Diashow(bool),
     /// the selected photos to the Chromecast
     CastSend(crate::cast::SendMode),
-    CastDone(Result<String, String>),
+    CastDone(Result<crate::cast::Sent, crate::cast::api::CastError>),
     CastReady,
     /// result of storing or saving
-    PendingDone(Result<Vec<AlbumEntry>, DataAccessError>),
+    PendingDone(Result<Box<[AlbumEntry]>, DataAccessError>),
 }
 #[derive(PartialEq, Properties)]
 pub struct SingleAlbumProps {
@@ -355,12 +355,12 @@ impl SingleAlbum {
         }) = router.active_target.clone()
         {
             let select = self.select_mode.then(|| {
-                let mut ids: Vec<String> = self.selected.iter().cloned().collect();
+                let mut ids: Vec<Box<str>> = self.selected.iter().cloned().collect();
                 ids.sort();
                 if ids.len() > MAX_SELECT_IN_URL {
                     ids.clear();
                 }
-                IdList(ids)
+                IdList(ids.into())
             });
             let target = AppRoute::Album {
                 id,
@@ -382,7 +382,7 @@ impl SingleAlbum {
         self.all_entries = if self.pending.is_empty() {
             self.raw_entries.clone()
         } else {
-            Rc::new(pending::apply(&self.raw_entries, &self.pending).into_boxed_slice())
+            Rc::new(pending::apply(&self.raw_entries, &self.pending))
         };
         self.refilter();
     }
@@ -392,7 +392,7 @@ impl SingleAlbum {
         let entries: Box<[AlbumEntry]> = if self.filter.is_empty() {
             self.all_entries.as_ref().clone()
         } else {
-            self.filter.apply(&self.all_entries).into_boxed_slice()
+            self.filter.apply(&self.all_entries)
         };
         self.layout = Layout::new(&entries, ZOOM_RATIOS[self.zoom]);
         self.entries = Rc::new(entries);
@@ -571,7 +571,7 @@ impl Component for SingleAlbum {
                 });
                 if let Some(range) = range {
                     // shift: everything between the last click and this one
-                    selected.extend(self.entries[range].iter().map(|e| e.entry_id.to_string()));
+                    selected.extend(self.entries[range].iter().map(|e| e.entry_id.clone()));
                 } else if !selected.remove(&id) {
                     selected.insert(id.clone());
                 }
@@ -581,7 +581,7 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::SelectAll => {
-                self.selected = Rc::new(self.entries.iter().map(|e| e.entry_id.to_string()).collect());
+                self.selected = Rc::new(self.entries.iter().map(|e| e.entry_id.clone()).collect());
                 self.write_select(ctx, false);
                 true
             }
@@ -596,7 +596,7 @@ impl Component for SingleAlbum {
                 else {
                     return false;
                 };
-                let ids: Vec<String> = self.selected.iter().cloned().collect();
+                let ids: Box<[Box<str>]> = self.selected.iter().cloned().collect();
                 let (store, delete) = pending::change(&self.pending, &self.id, &ids, &keyword, add);
                 let mut map = (*self.pending).clone();
                 for key in &delete {
@@ -620,7 +620,7 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::PendingLoaded(list) => {
-                self.pending = Rc::new(list.into_iter().map(|p| (p.key.clone(), p)).collect());
+                self.pending = Rc::new(list.into_vec().into_iter().map(|p| (p.key.clone(), p)).collect());
                 self.apply_pending();
                 true
             }
@@ -634,8 +634,8 @@ impl Component for SingleAlbum {
                 if self.busy || self.pending.is_empty() {
                     return false;
                 }
-                let touched: HashSet<&str> = self.pending.values().map(|p| p.entry_id.as_str()).collect();
-                let entries: Vec<AlbumEntry> = self
+                let touched: HashSet<&str> = self.pending.values().map(|p| &*p.entry_id).collect();
+                let entries: Box<[AlbumEntry]> = self
                     .raw_entries
                     .iter()
                     .filter(|e| touched.contains(&*e.entry_id))
@@ -663,8 +663,7 @@ impl Component for SingleAlbum {
                 let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
                 };
-                let keys: Vec<(String, String)> =
-                    self.selected.iter().map(|entry| (self.id.to_string(), entry.to_string())).collect();
+                let keys = crate::cast::entries_of(self.selected.iter().map(|entry| (self.id.as_ref(), entry.as_ref())));
                 self.cast_message = None;
                 // the first part of `send` opens the device picker and has to run inside the click
                 let future = crate::cast::send(access, keys, mode);
@@ -675,8 +674,7 @@ impl Component for SingleAlbum {
                 let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
                 };
-                let keys: Vec<(String, String)> =
-                    self.selected.iter().map(|entry| (self.id.to_string(), entry.to_string())).collect();
+                let keys = crate::cast::entries_of(self.selected.iter().map(|entry| (&*self.id, &**entry)));
                 spawn_local(async move {
                     let result = if add { access.add_diashow(&keys).await } else { access.remove_diashow(&keys).await };
                     if let Err(e) = result {
@@ -808,7 +806,7 @@ impl Component for SingleAlbum {
             }
             let total = self.selected.len();
             let chips = counts.into_iter().map(|(keyword, count)| {
-                let name = keyword.to_string();
+                let name: Box<str> = Box::from(&*keyword);
                 let onclick = link.callback(move |_| SingleAlbumMessage::ChangeTag(name.clone(), false));
                 yew::html_nested! {
                     <FlexItem>
@@ -825,7 +823,7 @@ impl Component for SingleAlbum {
                     e.prevent_default();
                     input_ref
                         .cast::<web_sys::HtmlInputElement>()
-                        .map(|input| SingleAlbumMessage::ChangeTag(input.value(), true))
+                        .map(|input| SingleAlbumMessage::ChangeTag(input.value().into(), true))
                 })
             };
             let error = self.edit_error.as_ref().map(|e| e.render_error_message());
@@ -840,7 +838,7 @@ impl Component for SingleAlbum {
                                     <input type="text" ref={input_ref} placeholder="Stichwort für alle ausgewählten (Speichern sendet)" list="album-keywords" disabled={self.busy}/>
                                 </span>
                                 <datalist id="album-keywords">
-                                    {for self.facets.keywords.iter().map(|(k, _)| html!{<option value={k.clone()}/>})}
+                                    {for self.facets.keywords.iter().map(|(k, _)| html!{<option value={k.to_string()}/>})}
                                 </datalist>
                             </FlexItem>
                             <FlexItem><Button r#type={ButtonType::Submit} variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={self.busy} label="Hinzufügen"/></FlexItem>
@@ -883,8 +881,8 @@ impl Component for SingleAlbum {
         };
         let cast_alert = match &self.cast_message {
             None => html! {},
-            Some(Ok(text)) => html! {<Alert inline=true r#type={AlertType::Success} title={text.clone()}/>},
-            Some(Err(text)) => html! {<Alert inline=true r#type={AlertType::Danger} title={text.clone()}/>},
+            Some(Ok(sent)) => html! {<Alert inline=true r#type={AlertType::Success} title={sent.to_string()}/>},
+            Some(Err(error)) => html! {<Alert inline=true r#type={AlertType::Danger} title={error.to_string()}/>},
         };
         let select_bar = if self.select_mode {
             html! {
@@ -1081,8 +1079,8 @@ struct ImageRowProps {
     /// the links to the single view carry the filter
     filter: FilterParams,
     /// `Some` in the selection mode
-    selected: Option<Rc<HashSet<String>>>,
-    on_toggle: Callback<(String, bool)>,
+    selected: Option<Rc<HashSet<Box<str>>>>,
+    on_toggle: Callback<(Box<str>, bool)>,
 }
 
 #[function_component]
@@ -1112,7 +1110,7 @@ fn ImageRow(
             let is_selected = selected.as_ref().map(|set| set.contains(&*entry.entry_id));
             let on_toggle = {
                 let on_toggle = on_toggle.clone();
-                let id = entry.entry_id.to_string();
+                let id: Box<str> = entry.entry_id.clone();
                 Callback::from(move |shift: bool| on_toggle.emit((id.clone(), shift)))
             };
             html!(<Image {entry} rendered=true {target} selected={is_selected} on_toggle={Some(on_toggle)}/>)

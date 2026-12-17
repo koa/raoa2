@@ -10,8 +10,9 @@ mod page;
 
 pub use page::Cast;
 
-use crate::data::DataAccess;
-use api::CastState;
+use crate::data::{storage::EntryKey, DataAccess};
+use api::{CastError, CastState};
+use std::fmt;
 use gloo::storage::{LocalStorage, Storage};
 use std::{cell::RefCell, rc::Rc};
 use yew::{hook, platform::spawn_local, use_effect_with, use_state, UseStateHandle};
@@ -41,21 +42,52 @@ pub enum SendMode {
     Now,
 }
 
-/// Sends entries to the Chromecast; connects first when no Chromecast is connected.
+/// Entries to send: album id and entry id.
+pub type Entries = Box<[EntryKey]>;
+
+pub fn entries_of<'a>(ids: impl IntoIterator<Item = (&'a str, &'a str)>) -> Entries {
+    ids.into_iter().map(|(album, entry)| (album.into(), entry.into())).collect()
+}
+
+/// What a successful send did; the text is made when it is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub mode: SendMode,
+    pub count: usize,
+    /// entries that are not processed yet and were left out
+    pub missing: usize,
+}
+
+impl fmt::Display for Sent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let n = self.count;
+        match self.mode {
+            SendMode::Replace { .. } => write!(f, "Die Präsentation mit {n} Medien läuft auf dem Chromecast.")?,
+            SendMode::Append => write!(f, "{n} Medien am Ende der Präsentation angehängt.")?,
+            SendMode::Next => write!(f, "{n} Medien als Nächstes eingefügt.")?,
+            SendMode::Now => write!(f, "Wird auf dem Chromecast gezeigt.")?,
+        }
+        if self.missing > 0 {
+            write!(f, " {} Medien sind noch nicht verarbeitet und fehlen.", self.missing)?;
+        }
+        Ok(())
+    }
+}
+
+/// Sends entries (album id, entry id) to the Chromecast; connects first when no Chromecast is connected.
 ///
-/// Call it inside the click handler: the device picker of the browser opens only for a click. The answer is the
-/// text for the user.
+/// Call it inside the click handler: the device picker of the browser opens only for a click.
 pub fn send(
     access: Rc<DataAccess>,
-    entries: Vec<(String, String)>,
+    entries: Entries,
     mode: SendMode,
-) -> impl std::future::Future<Output = Result<String, String>> {
+) -> impl std::future::Future<Output = Result<Sent, CastError>> {
     let ready = api::ensure_session();
     async move {
-        api::wait(ready).await?;
+        api::wait(ready?).await?;
         let resolved = items::resolve(&access, &entries).await?;
         if resolved.items.is_empty() {
-            return Err("Keines der Medien kann gezeigt werden (noch nicht verarbeitet).".into());
+            return Err(CastError::NothingShowable);
         }
         let seconds = seconds();
         match mode {
@@ -71,16 +103,7 @@ pub fn send(
                 }
             }
         }
-        let mut text = match (mode, resolved.items.len()) {
-            (SendMode::Replace { .. }, n) => format!("Die Präsentation mit {n} Medien läuft auf dem Chromecast."),
-            (SendMode::Append, n) => format!("{n} Medien am Ende der Präsentation angehängt."),
-            (SendMode::Next, n) => format!("{n} Medien als Nächstes eingefügt."),
-            (SendMode::Now, _) => "Wird auf dem Chromecast gezeigt.".to_string(),
-        };
-        if resolved.missing > 0 {
-            text.push_str(&format!(" {} Medien sind noch nicht verarbeitet und fehlen.", resolved.missing));
-        }
-        Ok(text)
+        Ok(Sent { mode, count: resolved.items.len(), missing: resolved.missing })
     }
 }
 

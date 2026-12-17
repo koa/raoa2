@@ -1,6 +1,6 @@
 use crate::{
     components::{
-        admin::{loading, notice, AdminPage},
+        admin::{loading, notice, AdminNotice, AdminPage},
         check_list::CheckList,
     },
     data::{
@@ -34,16 +34,16 @@ pub(crate) const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
 #[derive(Clone, PartialEq)]
 struct AlbumData {
     name: String,
-    users: HashSet<String>,
-    groups: HashSet<String>,
+    users: HashSet<Box<str>>,
+    groups: HashSet<Box<str>>,
     /// the id of the competition, empty = none
     fnch: String,
     /// the event at timescoring, empty = none
     timescoring: String,
     /// the time of the auto-add in local time as the input shows it, empty = none
     autoadd: String,
-    all_users: Rc<Vec<(String, String)>>,
-    all_groups: Rc<Vec<(String, String)>>,
+    all_users: Rc<[(Box<str>, Box<str>)]>,
+    all_groups: Rc<[(Box<str>, Box<str>)]>,
 }
 
 /// The auto-add time in local time rounded to the quarter hour, as the input wants it.
@@ -67,8 +67,8 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
         .await?;
     let album = data
         .album_by_id
-        .ok_or_else(|| DataAccessError::Server(format!("Album {id} nicht gefunden")))?;
-    let mut all_users: Vec<(String, String)> = data
+        .ok_or_else(|| DataAccessError::AlbumNotFound(id.into()))?;
+    let mut all_users: Vec<(Box<str>, Box<str>)> = data
         .list_users
         .into_iter()
         .map(|u| {
@@ -78,16 +78,17 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
                 Some(email) => format!("{name} ({email})"),
                 None => name,
             };
-            (u.id, label)
+            (u.id.into(), label.into())
         })
         .collect();
     all_users.sort_by_key(|u| u.1.to_lowercase());
-    let mut all_groups: Vec<(String, String)> = data.list_groups.into_iter().map(|g| (g.id, g.name)).collect();
+    let mut all_groups: Vec<(Box<str>, Box<str>)> =
+        data.list_groups.into_iter().map(|g| (g.id.into(), g.name.into())).collect();
     all_groups.sort_by_key(|g| g.1.to_lowercase());
     Ok(AlbumData {
         name: album.name.unwrap_or_else(|| id.to_string()),
-        users: album.can_accessed_by_user.into_iter().map(|u| u.id).collect(),
-        groups: album.can_accessed_by_group.into_iter().map(|g| g.id).collect(),
+        users: album.can_accessed_by_user.into_iter().map(|u| u.id.into()).collect(),
+        groups: album.can_accessed_by_group.into_iter().map(|g| g.id.into()).collect(),
         fnch: album
             .labels
             .iter()
@@ -101,8 +102,8 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
             .map(|l| l.label_value.clone())
             .unwrap_or_default(),
         autoadd: album.autoadd_dates.first().map(|t| to_input(*t.as_ref())).unwrap_or_default(),
-        all_users: Rc::new(all_users),
-        all_groups: Rc::new(all_groups),
+        all_users: all_users.into(),
+        all_groups: all_groups.into(),
     })
 }
 
@@ -126,7 +127,7 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
     let original = use_state(|| None::<Result<AlbumData, DataAccessError>>);
     let draft = use_state(|| None::<AlbumData>);
     let tab = use_state(|| Section::Details);
-    let message = use_state(|| None::<String>);
+    let message = use_state(|| None::<AdminNotice>);
     {
         let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
         use_effect_with((*reload, props.id.clone(), access.is_some()), move |_| {
@@ -145,9 +146,9 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
             _ => loading("Lade Album …"),
         };
     };
-    let toggle = |select: fn(&mut AlbumData) -> &mut HashSet<String>| {
+    let toggle = |select: fn(&mut AlbumData) -> &mut HashSet<Box<str>>| {
         let draft = draft.clone();
-        Callback::from(move |id: String| {
+        Callback::from(move |id: Box<str>| {
             if let Some(mut data) = (*draft).clone() {
                 let set = select(&mut data);
                 if !set.remove(&id) {
@@ -179,7 +180,7 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                         .users
                         .symmetric_difference(&before.users)
                         .map(|user| admin_update_credentials::SingleUserVisibilityUpdate {
-                            user_id: user.clone(),
+                            user_id: user.to_string(),
                             album_id: id.clone(),
                             is_member: edit.users.contains(user),
                         })
@@ -188,7 +189,7 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                         .groups
                         .symmetric_difference(&before.groups)
                         .map(|group| admin_update_credentials::SingleGroupVisibilityUpdate {
-                            group_id: group.clone(),
+                            group_id: group.to_string(),
                             album_id: id.clone(),
                             is_member: edit.groups.contains(group),
                         })
@@ -253,17 +254,17 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                         spawn_local(async move {
                             for _ in 0..10 {
                                 match access.refresh_album_details(&id).await {
-                                    Ok(Some(name)) if name == wanted => break,
+                                    Ok(Some(name)) if *name == *wanted => break,
                                     Ok(_) if wanted.is_empty() => break,
                                     _ => {}
                                 }
                                 yew::platform::time::sleep(std::time::Duration::from_secs(3)).await;
                             }
                         });
-                        message.set(Some("Gespeichert".into()));
+                        message.set(Some(AdminNotice::Saved));
                         reload.set(*reload + 1);
                     }
-                    Err(e) => message.set(Some(e.to_string())),
+                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
                 }
             });
         })
@@ -323,7 +324,7 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
             </Tabs<Section>>
             <crate::utils::unsaved::UnsavedGuard {changed}/>
             {body}
-            {(*message).clone().map(notice)}
+            {(*message).as_ref().map(notice)}
             <Flex space_items={[SpaceItems::Small]}>
                 <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
                 <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>

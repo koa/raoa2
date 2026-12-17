@@ -41,18 +41,21 @@ async fn generate(access: &DataAccess) -> Result<Generated, DataAccessError> {
         })
         .await?
         .create_temporary_password
-        .ok_or_else(|| DataAccessError::Server("Der Server hat kein Passwort erstellt (fehlende Berechtigung?)".into()))?;
+        .ok_or_else(|| DataAccessError::NoSyncPassword)?;
     let data = access.graphql::<SyncListAlbums>(sync_list_albums::Variables {}).await?;
     let user = data
         .current_user
-        .ok_or_else(|| DataAccessError::Server("Nicht angemeldet".into()))?
+        .ok_or_else(|| DataAccessError::NotSignedIn)?
         .id;
     let origin = web_sys::window()
         .and_then(|w| w.location().origin().ok())
-        .ok_or_else(|| DataAccessError::Server("Die Adresse der Seite ist unbekannt".into()))?;
-    let base = base_url(&origin, &user, &password.password).map_err(DataAccessError::Server)?;
-    let mut albums: Vec<SyncAlbum> =
-        data.list_albums.into_iter().map(|a| SyncAlbum { id: a.id, path: a.album_path }).collect();
+        .ok_or_else(|| DataAccessError::UnknownOrigin)?;
+    let base = base_url(&origin, &user, &password.password).map_err(DataAccessError::Address)?;
+    let mut albums: Vec<SyncAlbum> = data
+        .list_albums
+        .into_iter()
+        .map(|a| SyncAlbum { id: a.id.into(), path: a.album_path.into_iter().map(Box::from).collect() })
+        .collect();
     albums.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(Generated {
         script: script(&base, &albums),
@@ -89,7 +92,7 @@ pub fn Sync() -> Html {
                                  neue Alben mit „git clone --bare“, vorhandene mit „git fetch“. Alben mit Fehlern werden am Ende aufgelistet.",
                                 generated.albums
                             )}</div>
-                            <div>{notice(format!(
+                            <div>{notice(&format!(
                                 "Das Passwort im Skript gilt bis {} und wurde nur für dieses Skript erstellt. Das Skript nicht weitergeben.",
                                 date_time(generated.valid_until)
                             ))}</div>
@@ -114,7 +117,7 @@ fn Tokens() -> Html {
             if let Some(access) = access {
                 spawn_local(async move {
                     let result = access.graphql::<SyncTokens>(sync_tokens::Variables {}).await.and_then(|data| {
-                        let user = data.current_user.ok_or_else(|| DataAccessError::Server("Nicht angemeldet".into()))?;
+                        let user = data.current_user.ok_or_else(|| DataAccessError::NotSignedIn)?;
                         let mut list: Vec<(String, i64)> = user
                             .temporary_passwords
                             .into_iter()

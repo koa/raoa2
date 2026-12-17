@@ -6,7 +6,7 @@
 
 use crate::{
     components::image::find_target_length,
-    data::{DataAccess, MediaUrl},
+    data::{storage::EntryKey, DataAccess, MediaUrl},
 };
 use gloo::timers::callback::Timeout;
 use std::{cell::Cell, rc::Rc, sync::Arc};
@@ -34,15 +34,15 @@ pub fn show(album_id: &str, entry_id: &str) {
     }
 }
 
-fn parse(message: &str) -> Option<(String, String)> {
+fn parse(message: &str) -> Option<EntryKey> {
     let value: serde_json::Value = serde_json::from_str(message).ok()?;
-    Some((value.get("album")?.as_str()?.to_string(), value.get("entry")?.as_str()?.to_string()))
+    Some((value.get("album")?.as_str()?.into(), value.get("entry")?.as_str()?.into()))
 }
 
 /// Any entry except the shown one, or the shown one if it is the only one.
-fn pick(list: &[(String, String)], exclude: Option<&(String, String)>) -> Option<(String, String)> {
-    let candidates: Vec<_> = list.iter().filter(|e| Some(*e) != exclude).collect();
-    let pool: Vec<_> = if candidates.is_empty() { list.iter().collect() } else { candidates };
+fn pick(list: &[EntryKey], exclude: Option<&EntryKey>) -> Option<EntryKey> {
+    let candidates: Box<[_]> = list.iter().filter(|e| Some(*e) != exclude).collect();
+    let pool: Box<[_]> = if candidates.is_empty() { list.iter().collect() } else { candidates };
     if pool.is_empty() {
         return None;
     }
@@ -72,7 +72,7 @@ fn toggle_fullscreen() {
 #[function_component]
 pub fn Presentation() -> Html {
     let access = use_context::<Rc<DataAccess>>();
-    let current = use_state(|| Option::<(String, String)>::None);
+    let current = use_state(|| Option::<EntryKey>::None);
     // counts the tries without any photo, so that the timer starts again
     let empty_tries = use_state(|| 0u32);
     let image = use_state(|| Option::<Arc<Mutex<MediaUrl>>>::None);

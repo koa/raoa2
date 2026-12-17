@@ -182,10 +182,19 @@ fn status(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str).filter(|s| *s != "finished").map(str::to_string)
 }
 
+/// Why the stored document cannot be read. The text is made when it is shown.
+#[derive(Debug, thiserror::Error)]
+pub enum ParseError {
+    #[error("{0}")]
+    Json(serde_json::Error),
+    #[error("Keine Ergebnisse im Album")]
+    NoResults,
+}
+
 /// Reads the stored document (`{"event":…,"fetchedAt":…,"parts":{"Dressage":…,"Marathon":…,"Cones":…}}`).
-pub fn parse(json: &str) -> Result<Results, String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let parts = root.get("parts").ok_or("Keine Ergebnisse im Album")?;
+pub fn parse(json: &str) -> Result<Results, ParseError> {
+    let root: Value = serde_json::from_str(json).map_err(ParseError::Json)?;
+    let parts = root.get("parts").ok_or(ParseError::NoResults)?;
     let mut order: Vec<String> = Vec::new();
     let mut starters: HashMap<(String, String), Starter> = HashMap::new();
     let mut entry = |class: &str, number: &str, order: &mut Vec<String>| -> (String, String) {

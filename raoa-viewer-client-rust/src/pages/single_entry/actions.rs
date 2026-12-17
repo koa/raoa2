@@ -32,27 +32,39 @@ pub fn can_share() -> bool {
     navigator().is_some_and(|n| Reflect::get(&n, &"share".into()).is_ok_and(|f| f.is_function()))
 }
 
+/// Why a file could not be shared.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ShareError {
+    #[error("Der Browser kann keine Dateien teilen.")]
+    Unavailable,
+    #[error("Teilen fehlgeschlagen: {0}")]
+    Browser(Box<str>),
+}
+
+fn browser(e: JsValue) -> ShareError {
+    ShareError::Browser(format!("{e:?}").into())
+}
+
 /// Shares the blob as a file; `Ok(false)` if the user dismissed the share sheet.
-pub async fn share(blob: &Blob, name: &str, title: &str) -> Result<bool, String> {
-    let navigator = navigator().ok_or("no navigator")?;
+pub async fn share(blob: &Blob, name: &str, title: &str) -> Result<bool, ShareError> {
+    let navigator = navigator().ok_or(ShareError::Unavailable)?;
     let options = FilePropertyBag::new();
     options.set_type(&blob.type_());
-    let file = File::new_with_blob_sequence_and_options(&Array::of1(blob), name, &options)
-        .map_err(|e| format!("{e:?}"))?;
+    let file = File::new_with_blob_sequence_and_options(&Array::of1(blob), name, &options).map_err(browser)?;
     let data = Object::new();
     let _ = Reflect::set(&data, &"files".into(), &Array::of1(&file));
     let _ = Reflect::set(&data, &"title".into(), &title.into());
     let share: Function = Reflect::get(&navigator, &"share".into())
-        .map_err(|e| format!("{e:?}"))?
+        .map_err(browser)?
         .dyn_into()
-        .map_err(|_| "share is not available".to_string())?;
-    let promise = share.call1(&navigator, &data).map_err(|e| format!("{e:?}"))?;
+        .map_err(|_| ShareError::Unavailable)?;
+    let promise = share.call1(&navigator, &data).map_err(browser)?;
     match JsFuture::from(js_sys::Promise::from(promise)).await {
         Ok(_) => Ok(true),
         Err(e) => {
             // the dismissal of the sheet is an AbortError, not a failure
             let aborted = Reflect::get(&e, &"name".into()).ok().and_then(|n| n.as_string()).as_deref() == Some("AbortError");
-            if aborted { Ok(false) } else { Err(format!("{e:?}")) }
+            if aborted { Ok(false) } else { Err(browser(e)) }
         }
     }
 }

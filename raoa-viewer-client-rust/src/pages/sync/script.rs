@@ -1,13 +1,14 @@
 //! The shell script that copies every album as a bare git repository (the backup): `git clone --bare` for a new
 //! album, `git fetch` for one that exists. Albums that fail are collected and listed at the end.
 
+use crate::data::AddressProblem;
 use url::Url;
 
 /// An album as the script needs it.
 pub struct SyncAlbum {
-    pub id: String,
+    pub id: Box<str>,
     /// the directories and the name of the album
-    pub path: Vec<String>,
+    pub path: Box<[Box<str>]>,
 }
 
 /// The text as one word for the shell: left alone if it has only safe characters, otherwise in single quotes.
@@ -21,10 +22,10 @@ pub fn quote(text: &str) -> String {
 }
 
 /// The address of the git service of the viewer with the user and the temporary password.
-pub fn base_url(origin: &str, user: &str, password: &str) -> Result<Url, String> {
-    let mut url = Url::parse(&format!("{}/git", origin.trim_end_matches('/'))).map_err(|e| e.to_string())?;
-    url.set_username(user).map_err(|_| "the address cannot carry a user".to_string())?;
-    url.set_password(Some(password)).map_err(|_| "the address cannot carry a password".to_string())?;
+pub fn base_url(origin: &str, user: &str, password: &str) -> Result<Url, AddressProblem> {
+    let mut url = Url::parse(&format!("{}/git", origin.trim_end_matches('/'))).map_err(AddressProblem::Invalid)?;
+    url.set_username(user).map_err(|_| AddressProblem::NoUser)?;
+    url.set_password(Some(password)).map_err(|_| AddressProblem::NoPassword)?;
     Ok(url)
 }
 
@@ -65,7 +66,7 @@ mod test {
     use super::*;
 
     fn album(id: &str, path: &[&str]) -> SyncAlbum {
-        SyncAlbum { id: id.into(), path: path.iter().map(|p| p.to_string()).collect() }
+        SyncAlbum { id: id.into(), path: path.iter().map(|p| Box::from(*p)).collect() }
     }
 
     #[test]

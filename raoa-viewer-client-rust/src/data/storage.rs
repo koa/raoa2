@@ -77,12 +77,12 @@ impl StorageAccess {
         Ok(())
     }
     /// The albums that the user keeps for offline use.
-    pub async fn list_offline(&self) -> Result<Vec<String>, StorageError> {
+    pub async fn list_offline(&self) -> Result<Box<[Box<str>]>, StorageError> {
         let tx = self.db.transaction(&[OFFLINE], TransactionMode::ReadOnly)?;
         let values = tx.store(OFFLINE)?.get_all(None, None).await?;
         Ok(values
             .iter()
-            .filter_map(|v| js_sys::Reflect::get(v, &JsValue::from_str("album_id")).ok()?.as_string())
+            .filter_map(|v| js_sys::Reflect::get(v, &JsValue::from_str("album_id")).ok()?.as_string().map(Box::from))
             .collect())
     }
     pub async fn set_offline(&self, album_id: &str, offline: bool) -> Result<(), StorageError> {
@@ -98,12 +98,12 @@ impl StorageAccess {
         Ok(())
     }
     /// The photos of the presentation, as `(album id, entry id)`.
-    pub async fn list_diashow(&self) -> Result<Vec<(String, String)>, StorageError> {
+    pub async fn list_diashow(&self) -> Result<Box<[EntryKey]>, StorageError> {
         let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadOnly)?;
         let values = tx.store(DIASHOW)?.get_all(None, None).await?;
         Ok(values.iter().filter_map(diashow_from_js).collect())
     }
-    pub async fn add_diashow(&self, entries: &[(String, String)]) -> Result<(), StorageError> {
+    pub async fn add_diashow(&self, entries: &[EntryKey]) -> Result<(), StorageError> {
         let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadWrite)?;
         let store = tx.store(DIASHOW)?;
         for (album, entry) in entries {
@@ -111,7 +111,7 @@ impl StorageAccess {
         }
         Ok(())
     }
-    pub async fn remove_diashow(&self, entries: &[(String, String)]) -> Result<(), StorageError> {
+    pub async fn remove_diashow(&self, entries: &[EntryKey]) -> Result<(), StorageError> {
         let tx = self.db.transaction(&[DIASHOW], TransactionMode::ReadWrite)?;
         let store = tx.store(DIASHOW)?;
         for (album, entry) in entries {
@@ -137,7 +137,7 @@ impl StorageAccess {
         }
         Ok(())
     }
-    pub async fn remove_uploaded_files(&self, ids: &[String]) -> Result<(), StorageError> {
+    pub async fn remove_uploaded_files(&self, ids: &[Box<str>]) -> Result<(), StorageError> {
         let tx = self
             .db
             .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
@@ -264,7 +264,7 @@ impl StorageAccess {
     pub async fn list_pending_keywords(
         &self,
         album_id: &str,
-    ) -> Result<Vec<PendingKeyword>, StorageError> {
+    ) -> Result<Box<[PendingKeyword]>, StorageError> {
         let tx = self
             .db
             .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadOnly)?;
@@ -293,7 +293,7 @@ impl StorageAccess {
     }
     pub async fn delete_pending_keywords(
         &self,
-        keys: impl IntoIterator<Item = String>,
+        keys: impl IntoIterator<Item = Box<str>>,
     ) -> Result<(), StorageError> {
         let tx = self
             .db
@@ -394,10 +394,10 @@ impl AlbumDetails {
 /// A tag change that waits for "Speichern". One record per entry and tag, the last wish wins.
 #[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
 pub struct PendingKeyword {
-    pub key: String,
-    pub album_id: String,
-    pub entry_id: String,
-    pub keyword: String,
+    pub key: Box<str>,
+    pub album_id: Box<str>,
+    pub entry_id: Box<str>,
+    pub keyword: Box<str>,
     /// `true`: add the tag, `false`: remove it
     pub add: bool,
 }
@@ -406,14 +406,14 @@ impl PendingKeyword {
     pub fn new(album_id: &str, entry_id: &str, keyword: &str, add: bool) -> Self {
         Self {
             key: Self::key_of(album_id, entry_id, keyword),
-            album_id: album_id.to_string(),
-            entry_id: entry_id.to_string(),
-            keyword: keyword.to_string(),
+            album_id: album_id.into(),
+            entry_id: entry_id.into(),
+            keyword: keyword.into(),
             add,
         }
     }
-    pub fn key_of(album_id: &str, entry_id: &str, keyword: &str) -> String {
-        format!("{album_id}\u{1f}{entry_id}\u{1f}{keyword}")
+    pub fn key_of(album_id: &str, entry_id: &str, keyword: &str) -> Box<str> {
+        format!("{album_id}\u{1f}{entry_id}\u{1f}{keyword}").into()
     }
 }
 
@@ -553,13 +553,13 @@ mod test {
 /// The handles of the file system access api are stored as they are (structured clone), so this is not serde.
 #[derive(Debug, Clone)]
 pub struct UploadedFile {
-    pub file_id: String,
-    pub filename: String,
+    pub file_id: Box<str>,
+    pub filename: Box<str>,
     pub size: f64,
     pub committed: bool,
     /// the id of the commit job on the server, as long as it runs
-    pub commit_enqueued: Option<String>,
-    pub suggested_album: String,
+    pub commit_enqueued: Option<Box<str>>,
+    pub suggested_album: Box<str>,
     pub source_file: JsValue,
     pub source_directory: JsValue,
 }
@@ -587,29 +587,32 @@ impl UploadedFile {
     fn from_js(value: &JsValue) -> Option<Self> {
         let get = |key: &str| js_sys::Reflect::get(value, &JsValue::from_str(key)).ok();
         Some(UploadedFile {
-            file_id: get("file_id")?.as_string()?,
-            filename: get("filename")?.as_string()?,
+            file_id: get("file_id")?.as_string()?.into(),
+            filename: get("filename")?.as_string()?.into(),
             size: get("size")?.as_f64()?,
             committed: get("committed")?.as_bool().unwrap_or(false),
-            commit_enqueued: get("commit_enqueued").and_then(|v| v.as_string()),
-            suggested_album: get("suggested_album")?.as_string()?,
+            commit_enqueued: get("commit_enqueued").and_then(|v| v.as_string()).map(Box::from),
+            suggested_album: get("suggested_album")?.as_string()?.into(),
             source_file: get("source_file")?,
             source_directory: get("source_directory")?,
         })
     }
 }
 
-fn diashow_key(album: &str, entry: &str) -> String {
-    format!("{album}/{entry}")
+/// An entry of an album: album id and entry id.
+pub type EntryKey = (Box<str>, Box<str>);
+
+fn diashow_key(album: &str, entry: &str) -> Box<str> {
+    format!("{album}/{entry}").into()
 }
 fn diashow_to_js(album: &str, entry: &str) -> JsValue {
     let object = js_sys::Object::new();
-    for (name, value) in [("key", diashow_key(album, entry)), ("album_id", album.to_string()), ("entry_id", entry.to_string())] {
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str(name), &JsValue::from_str(&value));
+    for (name, value) in [("key", &*diashow_key(album, entry)), ("album_id", album), ("entry_id", entry)] {
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str(name), &JsValue::from_str(value));
     }
     object.into()
 }
-fn diashow_from_js(value: &JsValue) -> Option<(String, String)> {
-    let get = |name: &str| js_sys::Reflect::get(value, &JsValue::from_str(name)).ok()?.as_string();
+fn diashow_from_js(value: &JsValue) -> Option<EntryKey> {
+    let get = |name: &str| js_sys::Reflect::get(value, &JsValue::from_str(name)).ok()?.as_string().map(Box::from);
     Some((get("album_id")?, get("entry_id")?))
 }

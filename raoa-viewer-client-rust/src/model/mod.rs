@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct ClientProperties {
     pub google_client_id: Box<str>,
     #[serde(default)]
-    pub login_providers: Vec<ProviderConfig>,
+    pub login_providers: Box<[ProviderConfig]>,
 }
 
 /// One entry of `loginProviders`.

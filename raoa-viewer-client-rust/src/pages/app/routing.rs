@@ -392,7 +392,7 @@ mod test {
     }
     fn filter() -> FilterParams {
         FilterParams {
-            keywords: Some(KeywordList(vec!["Pferd".into(), "Ä b".into()])),
+            keywords: Some(KeywordList(Box::new(["Pferd".into(), "Ä b".into()]))),
             combine: Some(Combine::Or),
             from: Some(1700000000000),
             until: Some(1700086400000),
@@ -441,10 +441,10 @@ mod test {
             },
         };
         // mode on, nothing selected
-        assert_eq!(render(&on(Some(IdList(vec![])))), "/albums/abc?select=");
-        assert_eq!(parse("/albums/abc?select="), Some(on(Some(IdList(vec![])))));
+        assert_eq!(render(&on(Some(IdList(Box::default())))), "/albums/abc?select=");
+        assert_eq!(parse("/albums/abc?select="), Some(on(Some(IdList(Box::default())))));
         // two selected
-        let two = on(Some(IdList(vec!["e1".into(), "e2".into()])));
+        let two = on(Some(IdList(Box::new(["e1".into(), "e2".into()]))));
         assert_eq!(render(&two), "/albums/abc?select=e1%2Ce2");
         assert_eq!(parse(&render(&two)), Some(two));
         // mode off
@@ -459,7 +459,7 @@ mod test {
             AppRoute::album(
                 "abc",
                 FilterParams {
-                    keywords: Some(KeywordList(vec!["Pferd".into(), "Reiter A".into()])),
+                    keywords: Some(KeywordList(Box::new(["Pferd".into(), "Reiter A".into()]))),
                     combine: Some(Combine::Or),
                     from: Some(10),
                     until: Some(20),
@@ -476,7 +476,7 @@ mod test {
             "abc",
             "e1",
             FilterParams {
-                keywords: Some(KeywordList(vec!["Pferd".into()])),
+                keywords: Some(KeywordList(Box::new(["Pferd".into()]))),
                 combine: Some(Combine::Or),
                 ..Default::default()
             },
@@ -490,7 +490,7 @@ mod test {
             id: "abc".into(),
             view: AlbumRoute::Grid {
                 filter: FilterParams::default(),
-                select: Some(IdList(vec!["e1".into()])),
+                select: Some(IdList(Box::new(["e1".into()]))),
                 focus: None,
             },
         };

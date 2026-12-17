@@ -2,6 +2,7 @@
 //! only as unstable api, so the handles stay plain `JsValue`s and are called by name.
 
 use js_sys::{Function, Object, Promise, Reflect};
+use thiserror::Error;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::File;
@@ -9,11 +10,21 @@ use web_sys::File;
 /// Files with these endings are uploaded.
 const UPLOAD_SUFFIXES: [&str; 5] = ["jpg", "nef", "ts", "mp4", "mkv"];
 
+/// Why the file system of the browser could not be used. The text is made when it is shown.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum FsError {
+    #[error("kein Fenster")]
+    NoWindow,
+    /// the message of the browser
+    #[error("{0}")]
+    Browser(Box<str>),
+}
+
 /// A file found in the chosen directory: its handle and the handle of the directory it is in.
 pub struct FoundFile {
     pub file: JsValue,
     pub directory: JsValue,
-    pub name: String,
+    pub name: Box<str>,
 }
 
 pub fn supported() -> bool {
@@ -45,8 +56,8 @@ fn mode(mode: &str) -> JsValue {
 }
 
 /// Lets the user choose a directory. `None` if the user cancelled.
-pub async fn pick_directory() -> Result<Option<JsValue>, String> {
-    let window = web_sys::window().ok_or("kein Fenster")?;
+pub async fn pick_directory() -> Result<Option<JsValue>, FsError> {
+    let window = web_sys::window().ok_or(FsError::NoWindow)?;
     match call_async(&window, "showDirectoryPicker", &[]).await {
         Ok(handle) => Ok(Some(handle)),
         Err(error) if get_string(&error, "name") == "AbortError" => Ok(None),
@@ -55,7 +66,7 @@ pub async fn pick_directory() -> Result<Option<JsValue>, String> {
 }
 
 /// Every file with an ending we upload, in the directory and below.
-pub async fn collect_files(root: &JsValue) -> Result<Vec<FoundFile>, String> {
+pub async fn collect_files(root: &JsValue) -> Result<Box<[FoundFile]>, FsError> {
     let mut found = Vec::new();
     let mut open = vec![root.clone()];
     while let Some(directory) = open.pop() {
@@ -74,17 +85,17 @@ pub async fn collect_files(root: &JsValue) -> Result<Vec<FoundFile>, String> {
                 "file" => {
                     let suffix = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, s)| s.to_lowercase());
                     if suffix.is_some_and(|s| UPLOAD_SUFFIXES.contains(&s.as_str())) {
-                        found.push(FoundFile { file: entry, directory: directory.clone(), name });
+                        found.push(FoundFile { file: entry, directory: directory.clone(), name: name.into() });
                     }
                 }
                 _ => {}
             }
         }
     }
-    Ok(found)
+    Ok(found.into())
 }
 
-pub async fn get_file(handle: &JsValue) -> Result<File, String> {
+pub async fn get_file(handle: &JsValue) -> Result<File, FsError> {
     call_async(handle, "getFile", &[])
         .await
         .and_then(|f| f.dyn_into::<File>())
@@ -106,7 +117,7 @@ pub async fn request_write(directory: &JsValue) -> bool {
 }
 
 /// Deletes a file from its directory. A file that is gone already counts as deleted.
-pub async fn remove_entry(directory: &JsValue, name: &str) -> Result<(), String> {
+pub async fn remove_entry(directory: &JsValue, name: &str) -> Result<(), FsError> {
     match call_async(directory, "removeEntry", &[JsValue::from_str(name)]).await {
         Ok(_) => Ok(()),
         Err(error) if get_string(&error, "name") == "NotFoundError" => Ok(()),
@@ -114,11 +125,7 @@ pub async fn remove_entry(directory: &JsValue, name: &str) -> Result<(), String>
     }
 }
 
-fn describe(error: &JsValue) -> String {
+fn describe(error: &JsValue) -> FsError {
     let message = get_string(error, "message");
-    if message.is_empty() {
-        format!("{error:?}")
-    } else {
-        message
-    }
+    FsError::Browser(if message.is_empty() { format!("{error:?}").into() } else { message.into() })
 }

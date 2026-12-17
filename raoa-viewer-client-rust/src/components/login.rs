@@ -139,7 +139,7 @@ struct RedirectButtonProps {
 /// "Anmelden mit …": leaves the page for the provider and comes back to the callback page.
 #[function_component]
 fn RedirectButton(props: &RedirectButtonProps) -> Html {
-    let error = use_state(|| None::<String>);
+    let error = use_state(|| None::<oidc::OidcError>);
     let onclick = {
         let error = error.clone();
         let (id, issuer, client_id) = (props.id.clone(), props.issuer.clone(), props.client_id.clone());
@@ -157,7 +157,7 @@ fn RedirectButton(props: &RedirectButtonProps) -> Html {
         <>
             <Button variant={ButtonVariant::Primary} block=true label={format!("Anmelden mit {}", props.title)} {onclick}/>
             if let Some(message) = &*error {
-                <Alert inline=true r#type={AlertType::Danger} title="Die Anmeldung konnte nicht gestartet werden"><span>{message.clone()}</span></Alert>
+                <Alert inline=true r#type={AlertType::Danger} title="Die Anmeldung konnte nicht gestartet werden"><span>{message.to_string()}</span></Alert>
             }
         </>
     }

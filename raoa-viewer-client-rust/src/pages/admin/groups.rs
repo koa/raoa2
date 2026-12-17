@@ -1,7 +1,7 @@
 use crate::{
     membership::Period,
     components::{
-        admin::{loading, notice, AdminPage},
+        admin::{loading, notice, AdminNotice, AdminPage},
         check_list::CheckList,
         membership_list::{memberships, membership_updates, MembershipList},
     },
@@ -38,7 +38,7 @@ pub fn GroupList() -> Html {
     let state = use_state(|| None::<Result<Vec<admin_list_groups::AdminListGroupsListGroups>, DataAccessError>>);
     let search = use_state(String::new);
     let reload = use_state(|| 0u32);
-    let message = use_state(|| None::<String>);
+    let message = use_state(|| None::<AdminNotice>);
     let new_name = use_state(String::new);
     {
         let (access, state) = (access.clone(), state.clone());
@@ -78,7 +78,7 @@ pub fn GroupList() -> Html {
                         new_name.set(String::new());
                         reload.set(*reload + 1);
                     }
-                    Err(e) => message.set(Some(e.to_string())),
+                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
                 }
             });
         })
@@ -119,7 +119,7 @@ pub fn GroupList() -> Html {
                     </Flex>
                 </FormGroup>
             </Form>
-            {(*message).clone().map(notice)}
+            {(*message).as_ref().map(notice)}
             <SearchInput aria_label="Gruppen suchen" placeholder="Gruppen suchen" value={(*search).clone()} {onchange}/>
             <List r#type={ListType::Bordered}>{for rows}</List>
         </AdminPage>
@@ -134,9 +134,9 @@ struct GroupData {
     timescoring: String,
     /// the time ranges per user, the users that are member
     users: BTreeMap<String, Vec<Period>>,
-    albums: HashSet<String>,
-    all_users: Rc<Vec<(String, String)>>,
-    all_albums: Rc<Vec<(String, String)>>,
+    albums: HashSet<Box<str>>,
+    all_users: Rc<[(Box<str>, Box<str>)]>,
+    all_albums: Rc<[(Box<str>, Box<str>)]>,
 }
 
 async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAccessError> {
@@ -144,23 +144,23 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
         .graphql::<AdminLoadGroup>(admin_load_group::Variables { id: id.to_string() })
         .await?
         .group_by_id
-        .ok_or_else(|| DataAccessError::Server(format!("Gruppe {id} nicht gefunden")))?;
+        .ok_or_else(|| DataAccessError::GroupNotFound(id.into()))?;
     let users = access.graphql::<AdminListUsers>(admin_list_users::Variables {}).await?.list_users;
     let albums = access.graphql::<AdminListAlbums>(admin_list_albums::Variables {}).await?.list_albums;
-    let mut all_users: Vec<(String, String)> = users
+    let mut all_users: Vec<(Box<str>, Box<str>)> = users
         .into_iter()
         .map(|u| {
             let name = u.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| u.id.clone());
-            (u.id, name)
+            (u.id.into(), name.into())
         })
         .collect();
     all_users.sort_by_key(|u| u.1.to_lowercase());
-    let mut all_albums: Vec<(String, String)> = albums
+    let mut all_albums: Vec<(Box<str>, Box<str>)> = albums
         .into_iter()
         .filter(|a| a.album_time.is_some())
         .map(|a| {
             let name = a.name.clone().unwrap_or_else(|| a.id.clone());
-            (a.id, name)
+            (a.id.into(), name.into())
         })
         .collect();
     all_albums.sort_by_key(|a| a.1.to_lowercase());
@@ -180,11 +180,11 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
         users: memberships(group.members.iter().map(|m| {
             (m.user.id.clone(), Period::from_instants(m.from.as_ref().map(|t| *t.as_ref()), m.until.as_ref().map(|t| *t.as_ref())))
         })),
-        albums: group.can_access.iter().map(|a| a.id.clone()).collect(),
+        albums: group.can_access.iter().map(|a| a.id.as_str().into()).collect(),
         id: group.id,
         name: group.name,
-        all_users: Rc::new(all_users),
-        all_albums: Rc::new(all_albums),
+        all_users: all_users.into(),
+        all_albums: all_albums.into(),
     })
 }
 
@@ -209,7 +209,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     let original = use_state(|| None::<Result<GroupData, DataAccessError>>);
     let draft = use_state(|| None::<GroupData>);
     let tab = use_state(|| Section::Details);
-    let message = use_state(|| None::<String>);
+    let message = use_state(|| None::<AdminNotice>);
     {
         let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
         use_effect_with((*reload, props.id.clone(), access.is_some()), move |_| {
@@ -228,9 +228,9 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
             _ => loading("Lade Gruppe …"),
         };
     };
-    let toggle = |select: fn(&mut GroupData) -> &mut HashSet<String>| {
+    let toggle = |select: fn(&mut GroupData) -> &mut HashSet<Box<str>>| {
         let draft = draft.clone();
-        Callback::from(move |id: String| {
+        Callback::from(move |id: Box<str>| {
             if let Some(mut data) = (*draft).clone() {
                 let set = select(&mut data);
                 if !set.remove(&id) {
@@ -266,7 +266,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                         .symmetric_difference(&before.albums)
                         .map(|album| admin_update_credentials::SingleGroupVisibilityUpdate {
                             group_id: edit.id.clone(),
-                            album_id: album.clone(),
+                            album_id: album.to_string(),
                             is_member: edit.albums.contains(album),
                         })
                         .collect();
@@ -316,10 +316,10 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                 .await;
                 match result {
                     Ok(()) => {
-                        message.set(Some("Gespeichert".into()));
+                        message.set(Some(AdminNotice::Saved));
                         reload.set(*reload + 1);
                     }
-                    Err(e) => message.set(Some(e.to_string())),
+                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
                 }
             });
         })
@@ -349,8 +349,8 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
                             router.push(AppRoute::Admin { page: AdminRoute::Groups });
                         }
                     }
-                    Ok(_) => message.set(Some("Die Gruppe konnte nicht gelöscht werden (fehlende Berechtigung?)".into())),
-                    Err(e) => message.set(Some(e.to_string())),
+                    Ok(_) => message.set(Some(AdminNotice::GroupNotDeleted)),
+                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
                 }
             });
         });
@@ -404,7 +404,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
             </Tabs<Section>>
             <crate::utils::unsaved::UnsavedGuard {changed}/>
             {body}
-            {(*message).clone().map(notice)}
+            {(*message).as_ref().map(notice)}
             <Flex space_items={[SpaceItems::Small]}>
                 <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
                 <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>

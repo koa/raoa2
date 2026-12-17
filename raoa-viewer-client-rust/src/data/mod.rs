@@ -41,7 +41,7 @@ use crate::{
             thumbnail_url,
         },
         session::UserSessionData,
-        storage::{AlbumDetails, AlbumEntry, PendingKeyword, StorageAccess, StorageError},
+        storage::{AlbumDetails, AlbumEntry, EntryKey, PendingKeyword, StorageAccess, StorageError},
     },
     error::FrontendError,
     login::LoginProvider,
@@ -243,8 +243,8 @@ impl DataAccess {
         self.valid_token_str().await
     }
     /// The token for the connection of a subscription (`None` when nobody is signed in).
-    pub async fn live_token(&self) -> Option<String> {
-        self.valid_token_str().await.map(String::from)
+    pub async fn live_token(&self) -> Option<Box<str>> {
+        self.valid_token_str().await
     }
     async fn valid_token_str(&self) -> Option<Box<str>> {
         self.valid_user_session()
@@ -307,12 +307,12 @@ impl DataAccess {
 
     /// Reads the details of an album from the server again and stores them (title, labels, cover).
     /// Returns the name the server gives now.
-    pub async fn refresh_album_details(&self, album_id: &str) -> Result<Option<String>, DataAccessError> {
+    pub async fn refresh_album_details(&self, album_id: &str) -> Result<Option<Box<str>>, DataAccessError> {
         if let Some(token) = self.valid_token_str().await {
             return Ok(self
                 .fetch_album_by_id(token.as_ref(), album_id)
                 .await?
-                .map(|album| album.name.to_string()));
+                .map(|album| album.name));
         }
         Ok(None)
     }
@@ -493,7 +493,7 @@ impl DataAccess {
             .ok_or(DataAccessError::NotSignedIn)?;
         self.query_signed_in::<Q>(&token, variables)
             .await
-            .map_err(|e| DataAccessError::Server(e.to_string()))
+            .map_err(|e| DataAccessError::Query(e.to_string().into()))
     }
     /// Forgets the loaded albums, entries and pictures (not the changes that wait for "Speichern").
     pub async fn clear_cached_data(&self) -> Result<(), DataAccessError> {
@@ -501,14 +501,14 @@ impl DataAccess {
         self.thumbnails.lock().await.clear();
         let keys = JsFuture::from(self.cache_storage.keys())
             .await
-            .map_err(|e| DataAccessError::Server(format!("{e:?}")))?;
+            .map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))?;
         for key in js_sys::Array::from(&keys).iter() {
             let _ = JsFuture::from(self.cache_storage.delete_with_request(&key.unchecked_into())).await;
         }
         Ok(())
     }
     /// The albums that the user keeps for offline use.
-    pub async fn offline_albums(&self) -> Result<Vec<String>, DataAccessError> {
+    pub async fn offline_albums(&self) -> Result<Box<[Box<str>]>, DataAccessError> {
         self.storage().await.list_offline().await.map_err(DataAccessError::FetchAlbum)
     }
     pub async fn set_offline(&self, album_id: &str, offline: bool) -> Result<(), DataAccessError> {
@@ -550,31 +550,27 @@ impl DataAccess {
         }
         info!("Offline copy of {album_id}: {missing} of {total} photos missing");
         if let Some((used, quota)) = crate::utils::storage::storage_estimate().await {
-            use crate::utils::storage::{album_bytes, size};
+            use crate::utils::storage::album_bytes;
             let needed = album_bytes(missing, &sizes);
             let free = (quota - used).max(0.0);
             if needed > free {
-                return Err(DataAccessError::NotEnoughSpace(format!(
-                    "Nicht genug Speicher: für {missing} Fotos werden etwa {} gebraucht, frei sind {}",
-                    size(needed),
-                    size(free)
-                )));
+                return Err(DataAccessError::NotEnoughSpace { missing, needed, free });
             }
         }
         let mut failed = 0;
-        let mut last_error = String::new();
+        let mut last_error = None;
         for (index, entry) in entries.iter().enumerate() {
             for size in sizes {
                 // the object url is dropped at once: only the cache entry counts; one broken preview does not stop the album
                 if let Err(e) = self.fetch_thumbnail(entry, Some(size)).await {
                     failed += 1;
-                    last_error = e.to_string();
+                    last_error = Some(e.to_string().into_boxed_str());
                 }
             }
             progress(index + 1, total);
         }
-        if failed > 0 {
-            return Err(DataAccessError::Server(format!("{failed} Vorschaubilder fehlen: {last_error}")));
+        if let (true, Some(last)) = (failed > 0, last_error) {
+            return Err(DataAccessError::PreviewsMissing { count: failed, last });
         }
         Ok(())
     }
@@ -587,26 +583,26 @@ impl DataAccess {
         } else {
             server_api::original_url(&entry.album_id, &entry.entry_id)
         };
-        let response = fetch_blob(&token, &url).await.map_err(|e| DataAccessError::Server(e.to_string()))?;
-        let blob = response.blob().map_err(|e| DataAccessError::Server(format!("{e:?}")))?;
+        let response = fetch_blob(&token, &url).await.map_err(|e| DataAccessError::Network(e.to_string().into()))?;
+        let blob = response.blob().map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))?;
         JsFuture::from(blob)
             .await
-            .map_err(|e| DataAccessError::Server(format!("{e:?}")))?
+            .map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))?
             .dyn_into::<web_sys::Blob>()
-            .map_err(|e| DataAccessError::Server(format!("{e:?}")))
+            .map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))
     }
     /// The photos of the presentation (`(album id, entry id)`).
-    pub async fn diashow(&self) -> Result<Vec<(String, String)>, DataAccessError> {
+    pub async fn diashow(&self) -> Result<Box<[EntryKey]>, DataAccessError> {
         self.storage().await.list_diashow().await.map_err(DataAccessError::FetchAlbum)
     }
-    pub async fn add_diashow(&self, entries: &[(String, String)]) -> Result<(), DataAccessError> {
+    pub async fn add_diashow(&self, entries: &[EntryKey]) -> Result<(), DataAccessError> {
         self.storage().await.add_diashow(entries).await.map_err(DataAccessError::FetchAlbum)
     }
-    pub async fn remove_diashow(&self, entries: &[(String, String)]) -> Result<(), DataAccessError> {
+    pub async fn remove_diashow(&self, entries: &[EntryKey]) -> Result<(), DataAccessError> {
         self.storage().await.remove_diashow(entries).await.map_err(DataAccessError::FetchAlbum)
     }
     /// The tag changes of an album that wait for "Speichern".
-    pub async fn pending_keywords(&self, album_id: &str) -> Result<Vec<PendingKeyword>, DataAccessError> {
+    pub async fn pending_keywords(&self, album_id: &str) -> Result<Box<[PendingKeyword]>, DataAccessError> {
         self.storage()
             .await
             .list_pending_keywords(album_id)
@@ -615,12 +611,12 @@ impl DataAccess {
     }
     pub async fn change_pending_keywords(
         &self,
-        store: Vec<PendingKeyword>,
-        delete: Vec<String>,
+        store: Box<[PendingKeyword]>,
+        delete: Box<[Box<str>]>,
     ) -> Result<(), DataAccessError> {
         let storage = self.storage().await;
         storage
-            .store_pending_keywords(store)
+            .store_pending_keywords(store.into_vec())
             .await
             .map_err(DataAccessError::StoreAlbum)?;
         storage
@@ -630,13 +626,14 @@ impl DataAccess {
     }
     /// "Abbrechen": drops all waiting changes of the album.
     pub async fn clear_pending_keywords(&self, album_id: &str) -> Result<(), DataAccessError> {
-        let keys: Vec<String> = self
+        let keys: Box<[Box<str>]> = self
             .pending_keywords(album_id)
             .await?
+            .into_vec()
             .into_iter()
             .map(|p| p.key)
             .collect();
-        self.change_pending_keywords(Vec::new(), keys).await
+        self.change_pending_keywords(Box::default(), keys).await
     }
     /// "Speichern": sends the waiting changes of the album in one `mutate` and, if the server took them, stores the
     /// new tags in the local copy of `entries` (the entries of the album as the server last sent them) and drops
@@ -644,23 +641,24 @@ impl DataAccess {
     pub async fn save_pending_keywords(
         &self,
         album_id: &str,
-        entries: Vec<AlbumEntry>,
-    ) -> Result<Vec<AlbumEntry>, DataAccessError> {
+        entries: Box<[AlbumEntry]>,
+    ) -> Result<Box<[AlbumEntry]>, DataAccessError> {
         let token = self
             .valid_token_str()
             .await
             .ok_or(DataAccessError::NotSignedIn)?;
         let mut pending = self.pending_keywords(album_id).await?;
         if pending.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Box::default());
         }
         pending.sort_by(|a, b| a.key.cmp(&b.key));
         let updates = pending
             .iter()
             .map(|change| {
-                let album_id = change.album_id.clone();
-                let album_entry_id = change.entry_id.clone();
-                let keyword = change.keyword.clone();
+                // the graphql client wants `String`
+                let album_id = change.album_id.to_string();
+                let album_entry_id = change.entry_id.to_string();
+                let keyword = change.keyword.to_string();
                 if change.add {
                     mutate::MutationData {
                         add_keyword_mutation: Some(mutate::AddKeywordMutation {
@@ -686,10 +684,11 @@ impl DataAccess {
             .await
             .map_err(DataAccessError::GraphqlMutate)?;
         if let Some(error) = response.mutate.errors.first() {
-            return Err(DataAccessError::Refused(error.message.clone()));
+            return Err(DataAccessError::Refused(error.message.as_str().into()));
         }
         let modified = response.mutate.modified_entries;
-        let changed: Vec<AlbumEntry> = entries
+        let changed: Box<[AlbumEntry]> = entries
+            .into_vec()
             .into_iter()
             .filter_map(|mut entry| {
                 let new = modified.iter().find(|m| m.id == *entry.entry_id)?;
@@ -702,7 +701,7 @@ impl DataAccess {
             .store_album_entries(changed.clone())
             .await
             .map_err(DataAccessError::StoreAlbum)?;
-        self.change_pending_keywords(Vec::new(), pending.into_iter().map(|p| p.key).collect())
+        self.change_pending_keywords(Box::default(), pending.iter().map(|p| p.key.clone()).collect())
             .await?;
         Ok(changed)
     }
@@ -886,6 +885,17 @@ pub enum DataFetchMessage<D> {
     Error(DataAccessError),
 }
 
+/// Why an address cannot carry the sign-in of the git service.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum AddressProblem {
+    #[error("{0}")]
+    Invalid(url::ParseError),
+    #[error("the address cannot carry a user")]
+    NoUser,
+    #[error("the address cannot carry a password")]
+    NoPassword,
+}
+
 #[derive(Debug, Error, Clone)]
 pub enum DataAccessError {
     #[error("Error initializing data access: {0}")]
@@ -904,12 +914,32 @@ pub enum DataAccessError {
     GraphqlMutate(GraphqlAccessError<Mutate>),
     #[error("Not signed in")]
     NotSignedIn,
+    /// a query failed; the text is the one of the graphql client
     #[error("Error from the server: {0}")]
-    Server(String),
+    Query(Box<str>),
+    #[error("Network error: {0}")]
+    Network(Box<str>),
+    /// a browser api failed; the text is the one of the browser
+    #[error("Error in the browser: {0}")]
+    Browser(Box<str>),
     #[error("Server refused the change: {0}")]
-    Refused(String),
-    #[error("{0}")]
-    NotEnoughSpace(String),
+    Refused(Box<str>),
+    #[error("Album {0} not found")]
+    AlbumNotFound(Box<str>),
+    #[error("Group {0} not found")]
+    GroupNotFound(Box<str>),
+    #[error("User {0} not found")]
+    UserNotFound(Box<str>),
+    #[error("The server created no password")]
+    NoSyncPassword,
+    #[error("The address of the page is unknown")]
+    UnknownOrigin,
+    #[error("The address of the git service is not usable: {0}")]
+    Address(AddressProblem),
+    #[error("Not enough space for {missing} photos")]
+    NotEnoughSpace { missing: usize, needed: f64, free: f64 },
+    #[error("{count} previews are missing, the last error: {last}")]
+    PreviewsMissing { count: usize, last: Box<str> },
 }
 
 impl DataAccessError {
@@ -939,18 +969,38 @@ impl DataAccessError {
                 "Fehler beim Ändern der Stichworte".into(),
                 error.to_string().into(),
             ),
-            DataAccessError::NotEnoughSpace(message) => ("Nicht genug Speicher".into(), message.into()),
-            DataAccessError::Server(message) => (
-                "Fehler vom Server".into(),
-                message.clone().into(),
+            DataAccessError::NotEnoughSpace { missing, needed, free } => (
+                "Nicht genug Speicher".into(),
+                format!(
+                    "Nicht genug Speicher: für {missing} Fotos werden etwa {} gebraucht, frei sind {}",
+                    crate::utils::storage::size(*needed),
+                    crate::utils::storage::size(*free)
+                )
+                .into(),
             ),
+            DataAccessError::PreviewsMissing { count, last } => (
+                "Vorschaubilder fehlen".into(),
+                format!("{count} Vorschaubilder fehlen: {last}").into(),
+            ),
+            DataAccessError::Query(message) => ("Fehler vom Server".into(), (&**message).into()),
+            DataAccessError::Network(message) => ("Netzwerkfehler".into(), (&**message).into()),
+            DataAccessError::Browser(message) => ("Fehler im Browser".into(), (&**message).into()),
+            DataAccessError::AlbumNotFound(id) => ("Nicht gefunden".into(), format!("Album {id} nicht gefunden").into()),
+            DataAccessError::GroupNotFound(id) => ("Nicht gefunden".into(), format!("Gruppe {id} nicht gefunden").into()),
+            DataAccessError::UserNotFound(id) => ("Nicht gefunden".into(), format!("Nutzer {id} nicht gefunden").into()),
+            DataAccessError::NoSyncPassword => (
+                "Fehler vom Server".into(),
+                "Der Server hat kein Passwort erstellt (fehlende Berechtigung?)".into(),
+            ),
+            DataAccessError::UnknownOrigin => ("Fehler".into(), "Die Adresse der Seite ist unbekannt".into()),
+            DataAccessError::Address(problem) => ("Fehler".into(), problem.to_string().into()),
             DataAccessError::NotSignedIn => (
                 "Nicht angemeldet".into(),
                 "Zum Ändern musst du angemeldet sein.".into(),
             ),
             DataAccessError::Refused(message) => (
                 "Der Server hat die Änderung abgelehnt".into(),
-                message.clone().into(),
+                (&**message).into(),
             ),
             DataAccessError::StoreAlbum(error) => (
                 "Fehler beim Speichern der lokalen Daten".into(),

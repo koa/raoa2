@@ -10,24 +10,59 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::{form_urlencoded, Url};
 
+/// Why a sign-in with a provider failed. The text is made when it is shown.
+#[derive(Debug, thiserror::Error)]
+pub enum OidcError {
+    #[error("no window")]
+    NoWindow,
+    #[error("no secure random source in this browser")]
+    NoRandomSource,
+    #[error("the address of the page is unknown")]
+    UnknownAddress,
+    #[error("invalid authorization address: {0}")]
+    InvalidAuthorizationAddress(url::ParseError),
+    #[error("The provider does not answer (or does not allow the browser to ask, CORS): {0}")]
+    ProviderUnreachable(reqwest::Error),
+    #[error("The provider answers {status} at {address}")]
+    DiscoveryRefused { status: reqwest::StatusCode, address: Box<str> },
+    #[error("The configuration of the provider is not readable: {0}")]
+    DiscoveryUnreadable(reqwest::Error),
+    #[error("The browser does not store the sign-in state: {0}")]
+    StateNotStored(gloo::storage::errors::StorageError),
+    #[error("The browser refuses the redirect")]
+    RedirectRefused,
+    #[error("The sign-in was not started in this browser tab (or was already used).")]
+    NotStarted,
+    #[error("The answer belongs to another provider.")]
+    WrongProvider,
+    #[error("The provider does not answer: {0}")]
+    TokenEndpointUnreachable(reqwest::Error),
+    #[error("The provider refuses the code ({status}): {text}")]
+    CodeRefused { status: reqwest::StatusCode, text: Box<str> },
+    #[error("The answer of the provider is not readable: {0}")]
+    TokenAnswerUnreadable(reqwest::Error),
+    #[error("The provider sent no ID token (is the scope openid allowed for the client?).")]
+    NoIdToken,
+}
+
 const SCOPE: &str = "openid profile email";
 
 #[derive(Debug, Deserialize)]
 struct Discovery {
-    authorization_endpoint: String,
-    token_endpoint: String,
+    authorization_endpoint: Box<str>,
+    token_endpoint: Box<str>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Pending {
-    provider: String,
-    verifier: String,
-    target: String,
+    provider: Box<str>,
+    verifier: Box<str>,
+    target: Box<str>,
 }
 
 #[derive(Debug, Deserialize)]
 struct TokenResponse {
-    id_token: Option<String>,
+    id_token: Option<Box<str>>,
 }
 
 fn pending_key(state: &str) -> String {
@@ -35,20 +70,20 @@ fn pending_key(state: &str) -> String {
 }
 
 /// Random text from the secure random source of the browser.
-fn random_text(bytes: usize) -> Result<String, String> {
+fn random_text(bytes: usize) -> Result<Box<str>, OidcError> {
     let mut buffer = vec![0u8; bytes];
     web_sys::window()
-        .ok_or("no window")?
+        .ok_or(OidcError::NoWindow)?
         .crypto()
-        .map_err(|_| "no secure random source in this browser")?
+        .map_err(|_| OidcError::NoRandomSource)?
         .get_random_values_with_u8_array(&mut buffer)
-        .map_err(|_| "no secure random source in this browser")?;
-    Ok(URL_SAFE_NO_PAD.encode(buffer))
+        .map_err(|_| OidcError::NoRandomSource)?;
+    Ok(URL_SAFE_NO_PAD.encode(buffer).into())
 }
 
 /// The PKCE challenge of a verifier (method S256).
-pub fn challenge(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+pub fn challenge(verifier: &str) -> Box<str> {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())).into()
 }
 
 /// The address of the provider where the user signs in.
@@ -58,8 +93,8 @@ pub fn authorization_url(
     redirect_uri: &str,
     state: &str,
     challenge: &str,
-) -> Result<String, String> {
-    let mut url = Url::parse(endpoint).map_err(|e| format!("invalid authorization address: {e}"))?;
+) -> Result<Box<str>, OidcError> {
+    let mut url = Url::parse(endpoint).map_err(OidcError::InvalidAuthorizationAddress)?;
     url.query_pairs_mut()
         .append_pair("response_type", "code")
         .append_pair("client_id", client_id)
@@ -68,11 +103,11 @@ pub fn authorization_url(
         .append_pair("state", state)
         .append_pair("code_challenge", challenge)
         .append_pair("code_challenge_method", "S256");
-    Ok(url.into())
+    Ok(String::from(url).into())
 }
 
 /// The body of the request that exchanges the code for tokens.
-pub fn token_request_body(client_id: &str, redirect_uri: &str, code: &str, verifier: &str) -> String {
+pub fn token_request_body(client_id: &str, redirect_uri: &str, code: &str, verifier: &str) -> Box<str> {
     form_urlencoded::Serializer::new(String::new())
         .append_pair("grant_type", "authorization_code")
         .append_pair("client_id", client_id)
@@ -80,53 +115,49 @@ pub fn token_request_body(client_id: &str, redirect_uri: &str, code: &str, verif
         .append_pair("code", code)
         .append_pair("code_verifier", verifier)
         .finish()
+        .into()
 }
 
 /// Where the provider sends the user back to: the callback page of this client for the provider.
-pub fn redirect_uri(provider_id: &str) -> Result<String, String> {
+pub fn redirect_uri(provider_id: &str) -> Result<Box<str>, OidcError> {
     let base = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.base_uri().ok().flatten())
-        .ok_or("the address of the page is unknown")?;
+        .ok_or(OidcError::UnknownAddress)?;
     Ok(callback_address(&base, provider_id))
 }
 
-fn callback_address(base: &str, provider_id: &str) -> String {
+fn callback_address(base: &str, provider_id: &str) -> Box<str> {
     let base = base.split(['?', '#']).next().unwrap_or(base);
     let base = if base.ends_with('/') { base.to_string() } else { format!("{base}/") };
-    format!("{base}auth/callback/{provider_id}")
+    format!("{base}auth/callback/{provider_id}").into()
 }
 
-async fn discover(issuer: &str) -> Result<Discovery, String> {
+async fn discover(issuer: &str) -> Result<Discovery, OidcError> {
     let address = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
-    let response = reqwest::get(&address)
-        .await
-        .map_err(|e| format!("The provider does not answer (or does not allow the browser to ask, CORS): {e}"))?;
+    let response = reqwest::get(&address).await.map_err(OidcError::ProviderUnreachable)?;
     if !response.status().is_success() {
-        return Err(format!("The provider answers {} at {address}", response.status()));
+        return Err(OidcError::DiscoveryRefused { status: response.status(), address: address.into() });
     }
-    response
-        .json()
-        .await
-        .map_err(|e| format!("The configuration of the provider is not readable: {e}"))
+    response.json().await.map_err(OidcError::DiscoveryUnreadable)
 }
 
 /// Sends the browser to the provider. The page to come back to is the current one.
-pub async fn start(provider_id: &str, issuer: &str, client_id: &str) -> Result<(), String> {
+pub async fn start(provider_id: &str, issuer: &str, client_id: &str) -> Result<(), OidcError> {
     let discovery = discover(issuer).await?;
     let state = random_text(24)?;
     let verifier = random_text(48)?;
-    let window = web_sys::window().ok_or("no window")?;
-    let target = window.location().href().map_err(|_| "the address of the page is unknown")?;
+    let window = web_sys::window().ok_or(OidcError::NoWindow)?;
+    let target = window.location().href().map_err(|_| OidcError::UnknownAddress)?;
     SessionStorage::set(
         pending_key(&state),
         Pending {
-            provider: provider_id.to_string(),
+            provider: provider_id.into(),
             verifier: verifier.clone(),
-            target,
+            target: target.into(),
         },
     )
-    .map_err(|e| format!("The browser does not store the sign-in state: {e}"))?;
+    .map_err(OidcError::StateNotStored)?;
     let address = authorization_url(
         &discovery.authorization_endpoint,
         client_id,
@@ -134,10 +165,7 @@ pub async fn start(provider_id: &str, issuer: &str, client_id: &str) -> Result<(
         &state,
         &challenge(&verifier),
     )?;
-    window
-        .location()
-        .assign(&address)
-        .map_err(|_| "The browser refuses the redirect".to_string())
+    window.location().assign(&address).map_err(|_| OidcError::RedirectRefused)
 }
 
 /// The second half: checks `state`, exchanges the code. Returns the ID token and the page to go back to.
@@ -147,36 +175,30 @@ pub async fn finish(
     client_id: &str,
     code: &str,
     state: &str,
-) -> Result<(Box<str>, String), String> {
+) -> Result<(Box<str>, Box<str>), OidcError> {
     let key = pending_key(state);
-    let pending: Pending = SessionStorage::get(&key)
-        .map_err(|_| "The sign-in was not started in this browser tab (or was already used).".to_string())?;
+    let pending: Pending = SessionStorage::get(&key).map_err(|_| OidcError::NotStarted)?;
     SessionStorage::delete(&key);
-    if pending.provider != provider_id {
-        return Err("The answer belongs to another provider.".into());
+    if &*pending.provider != provider_id {
+        return Err(OidcError::WrongProvider);
     }
     let discovery = discover(issuer).await?;
     let body = token_request_body(client_id, &redirect_uri(provider_id)?, code, &pending.verifier);
     let response = reqwest::Client::new()
-        .post(&discovery.token_endpoint)
+        .post(&*discovery.token_endpoint)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(body)
+        .body(String::from(body))
         .send()
         .await
-        .map_err(|e| format!("The provider does not answer: {e}"))?;
+        .map_err(OidcError::TokenEndpointUnreachable)?;
     if !response.status().is_success() {
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
-        return Err(format!("The provider refuses the code ({status}): {text}"));
+        return Err(OidcError::CodeRefused { status, text: text.into() });
     }
-    let tokens: TokenResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("The answer of the provider is not readable: {e}"))?;
-    let token = tokens
-        .id_token
-        .ok_or("The provider sent no ID token (is the scope openid allowed for the client?).")?;
-    Ok((token.into_boxed_str(), pending.target))
+    let tokens: TokenResponse = response.json().await.map_err(OidcError::TokenAnswerUnreadable)?;
+    let token = tokens.id_token.ok_or(OidcError::NoIdToken)?;
+    Ok((token, pending.target))
 }
 
 #[cfg(test)]
@@ -186,7 +208,7 @@ mod test {
     #[test]
     fn challenge_of_the_example_in_rfc_7636() {
         assert_eq!(
-            challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            &*challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
     }
@@ -227,11 +249,11 @@ mod test {
     #[test]
     fn callback_address_follows_the_base() {
         assert_eq!(
-            callback_address("https://v.example/next/", "pocket"),
+            &*callback_address("https://v.example/next/", "pocket"),
             "https://v.example/next/auth/callback/pocket"
         );
         assert_eq!(
-            callback_address("https://v.example/next?x#y", "p"),
+            &*callback_address("https://v.example/next?x#y", "p"),
             "https://v.example/next/auth/callback/p"
         );
     }

@@ -13,7 +13,7 @@ use yew::{function_component, html, html_nested, use_state, Callback, Html, Prop
 #[derive(Properties, PartialEq)]
 pub struct MembershipListProps {
     /// id and name of every group
-    pub items: Rc<Vec<(String, String)>>,
+    pub items: Rc<[(Box<str>, Box<str>)]>,
     /// the time ranges per group; a group without an entry is no membership
     pub memberships: Rc<BTreeMap<String, Vec<Period>>>,
     /// the new ranges of a group, `None` when the user leaves it
@@ -86,7 +86,8 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
         .iter()
         .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.to_lowercase().as_str()))
         .map(|(id, label)| {
-            let periods = props.memberships.get(id);
+            let id: String = id.to_string();
+            let periods = props.memberships.get(&id);
             let on_change = props.on_change.clone();
             let toggle = {
                 let (on_change, id) = (on_change.clone(), id.clone());
@@ -177,7 +178,7 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
             });
             html_nested! {
                 <ListItem key={id.clone()}>
-                    <Checkbox checked={periods.is_some()} onchange={toggle} label={label.clone()}/>
+                    <Checkbox checked={periods.is_some()} onchange={toggle} label={label.to_string()}/>
                     {editor}
                 </ListItem>
             }

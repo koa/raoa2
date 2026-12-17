@@ -1,5 +1,5 @@
 use crate::{
-    components::admin::{loading, AdminPage, PersonRow},
+    components::admin::{loading, AdminNotice, AdminPage, PersonRow},
     data::{
         server_api::graphql::model::{overview_current_user, OverviewCurrentUser},
         DataAccess, DataAccessError,
@@ -24,7 +24,7 @@ pub fn Overview() -> Html {
     let access = use_context::<Rc<DataAccess>>();
     let state = use_state(|| None::<Result<overview_current_user::ResponseData, DataAccessError>>);
     let storage = use_state(|| None::<(f64, f64)>);
-    let message = use_state(|| None::<String>);
+    let message = use_state(|| None::<AdminNotice>);
     {
         let (access, state) = (access.clone(), state.clone());
         use_effect_with(access.is_some(), move |_| {
@@ -56,8 +56,8 @@ pub fn Overview() -> Html {
                 let (storage, message) = (storage.clone(), message.clone());
                 spawn_local(async move {
                     match access.clear_cached_data().await {
-                        Ok(()) => message.set(Some("Gelöscht".to_string())),
-                        Err(e) => message.set(Some(e.to_string())),
+                        Ok(()) => message.set(Some(AdminNotice::Deleted)),
+                        Err(e) => message.set(Some(AdminNotice::Failed(e))),
                     }
                     storage.set(storage_estimate().await);
                 });
@@ -102,7 +102,7 @@ pub fn Overview() -> Html {
                 <Progress value={share} description={format!("{} belegt von {} ({:.0} %)", size(used), size(quota), share * 100.0)}/>
                 <Flex space_items={[SpaceItems::Small]}>
                     <FlexItem><Button variant={ButtonVariant::DangerSecondary} onclick={clear.clone()} label="Gespeicherte Daten löschen"/></FlexItem>
-                    {for (*message).as_ref().map(|m| html_nested! {<FlexItem>{m.clone()}</FlexItem>})}
+                    {for (*message).as_ref().map(|m| html_nested! {<FlexItem>{m.to_string()}</FlexItem>})}
                 </Flex>
             </Stack>
         }

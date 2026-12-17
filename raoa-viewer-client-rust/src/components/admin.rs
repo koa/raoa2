@@ -1,11 +1,58 @@
 //! Small building blocks of the administration pages, made of `patternfly-yew` components.
 
+use crate::data::{
+    server_api::graphql::model::link_request_to_user::AuthenticationChangeError, DataAccessError,
+};
 use patternfly_yew::prelude::{Alert, AlertType, Avatar, AvatarSize, Flex, FlexItem, SpaceItems, Spinner, SpinnerSize, Stack};
+use std::fmt::{self, Display};
 use yew::{function_component, html, Html, Properties};
 
-/// A message after an action ("Gespeichert", an error). Announced by screen readers.
-pub fn notice(text: String) -> Html {
-    html! {<Alert inline=true r#type={AlertType::Info} title={text} live_region=true/>}
+/// A message after an action ("Gespeichert", an error). Announced by screen readers. The text is made here, from
+/// whatever the page keeps (an enum like `AdminNotice`).
+pub fn notice(message: &impl Display) -> Html {
+    html! {<Alert inline=true r#type={AlertType::Info} title={message.to_string()} live_region=true/>}
+}
+
+/// What an administration page tells after an action.
+#[derive(Clone, Debug)]
+pub enum AdminNotice {
+    Saved,
+    Deleted,
+    GroupNotDeleted,
+    Failed(DataAccessError),
+    /// an action on the request of a person failed
+    RequestFailed { name: Box<str>, error: DataAccessError },
+    RequestRemoved(Box<str>),
+    RequestAssigned(Box<str>),
+    LinkRefused(AuthenticationChangeError),
+}
+
+impl Display for AdminNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AdminNotice::Saved => f.write_str("Gespeichert"),
+            AdminNotice::Deleted => f.write_str("Gelöscht"),
+            AdminNotice::GroupNotDeleted => {
+                f.write_str("Die Gruppe konnte nicht gelöscht werden (fehlende Berechtigung?)")
+            }
+            AdminNotice::Failed(error) => write!(f, "{error}"),
+            AdminNotice::RequestFailed { name, error } => write!(f, "{name}: {error}"),
+            AdminNotice::RequestRemoved(name) => write!(f, "Antrag von {name} entfernt"),
+            AdminNotice::RequestAssigned(name) => write!(f, "Anmeldung von {name} zugeordnet"),
+            AdminNotice::LinkRefused(code) => {
+                use AuthenticationChangeError::*;
+                f.write_str(match code {
+                    NOT_ALLOWED => "Keine Berechtigung",
+                    REQUEST_NOT_FOUND => "Der Antrag existiert nicht mehr",
+                    USER_NOT_FOUND => "Der Benutzer existiert nicht",
+                    ALREADY_ASSIGNED => "Diese Anmeldung gehört schon einem Benutzer",
+                    NOT_ASSIGNED => "Die Anmeldung gehört nicht zu diesem Benutzer",
+                    LAST_AUTHENTICATION => "Die letzte Anmeldung eines Benutzers bleibt",
+                    Other(_) => "Unbekannter Fehler",
+                })
+            }
+        }
+    }
 }
 
 #[derive(Properties, PartialEq)]
