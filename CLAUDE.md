@@ -36,6 +36,17 @@
   devices without a login, planned for a Chromecast (Default Media Receiver). Those two paths (`/thumbnail`,
   `/videothumbnail`) answer every origin with CORS headers (`ResourceServerConfig.corsConfigurationSource`, no credentials);
   all other paths stay closed to foreign origins.
+- Access to the media endpoints (`/rest/album/{album}/{entry}/thumbnail|videothumbnail|original`, `/rest/album-zip/{album}`):
+  `ResourceServerConfig` has **no** `authorizeHttpRequests` rule, so the filter chain refuses nothing that has no token: it only
+  establishes a login (bearer token from the header or the cookie `access_token`, expired or expiry-less tokens are dropped, a
+  token the decoder refuses gives 401; basic auth with a temporary password) and every controller has to ask
+  `AuthorizationManager.currentUser(SecurityContextHolder.getContext())` itself (empty = 401, no right to the album = 403).
+  That reads the thread-local context, which is why it works only in this servlet app (`starter-web` next to `webflux`).
+  `/thumbnail` and `/videothumbnail` take a signature (`exp`, `sig`) instead of a login; a signature that is present but
+  wrong, expired or for another album, entry, kind or size is 403 and is never replaced by a valid login; originals and the
+  zip take no signature. `MediaEndpointSecurityTest` runs all of this through the real filter chain with really signed tokens
+  (MockMvc, only index and files mocked; no `spring-security-test` needed): a new endpoint that serves files belongs in it.
+  Checked by breaking the code on purpose (no login check, no expiry check, falling back to the login): the test fails each time.
 - Video previews are streamed through signed links (`MediaUrlSigner`, GraphQL `AlbumEntry.videoStreamUri`), because a
   video tag cannot send an authorization header. The link carries expiry and an HMAC, so any viewer instance can check
   it without shared state. All instances must use the same key: `raoa.viewer.media-url-secret`, otherwise it is derived
