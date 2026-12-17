@@ -227,3 +227,16 @@ test("a browser that never calls back gets a timeout", async () => {
   assert.equal(await cast.init(), false);
   assert.equal(cast.state().problem, "timeout");
 });
+
+test("the diagnostics name the SDK answer and the events", async () => {
+  const f = fakeWindow();
+  f.win.navigator = {userAgent: "UA-test", onLine: true};
+  f.win.location = {href: "https://x/next/cast"};
+  f.win.isSecureContext = true;
+  const cast = createRaoaCast(f.win);
+  await cast.init();
+  const text = cast.diagnostics();
+  assert.match(text, /user agent: UA-test/);
+  assert.match(text, /secure context: true/);
+  assert.match(text, /init: ready/);
+});

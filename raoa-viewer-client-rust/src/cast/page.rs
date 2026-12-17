@@ -9,7 +9,8 @@ use crate::{
     data::{storage::AlbumEntry, DataAccess},
 };
 use patternfly_yew::prelude::{
-    Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, SpaceItems, Stack,
+    Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, ExpandableSection, Flex, FlexItem,
+    SpaceItems, Stack,
     TextInput, TextInputType,
 };
 use std::{future::Future, rc::Rc};
@@ -233,6 +234,45 @@ struct CollectionProps {
 }
 
 /// The presentation on a Chromecast.
+#[derive(yew::Properties, PartialEq)]
+struct DiagnosticsProps {
+    state: CastState,
+}
+
+/// Everything that tells why the Cast does not work, to copy into a message.
+#[function_component]
+fn Diagnostics(props: &DiagnosticsProps) -> Html {
+    let refresh = use_state(|| 0u32);
+    // the text is read at every drawing: the state changes of the SDK draw the page again
+    let _ = (*refresh, &props.state);
+    let text = api::diagnostics();
+    let again = {
+        let refresh = refresh.clone();
+        Callback::from(move |_: MouseEvent| refresh.set(*refresh + 1))
+    };
+    let copy = {
+        let text = text.clone();
+        Callback::from(move |_: MouseEvent| api::copy_text(&text))
+    };
+    html! {
+        <Card>
+            <CardTitle>{"Diagnose"}</CardTitle>
+            <CardBody>
+                <ExpandableSection toggle_text_hidden="Technische Angaben zeigen" toggle_text_expanded="Technische Angaben verbergen" initially_open=true>
+                    <Stack gutter=true>
+                        <div>{"Bei einem Fehler bitte diesen Text kopieren und mitschicken."}</div>
+                        <Flex space_items={[SpaceItems::Small]}>
+                            <FlexItem><Button variant={ButtonVariant::Secondary} onclick={copy} label="Kopieren"/></FlexItem>
+                            <FlexItem><Button variant={ButtonVariant::Secondary} onclick={again} label="Aktualisieren"/></FlexItem>
+                        </Flex>
+                        <pre class="cast-diag">{text}</pre>
+                    </Stack>
+                </ExpandableSection>
+            </CardBody>
+        </Card>
+    }
+}
+
 #[function_component]
 pub fn Cast() -> Html {
     let state = use_cast_state();
@@ -314,6 +354,7 @@ pub fn Cast() -> Html {
         <AdminPage>
             {status}
             <Card><CardTitle>{"Chromecast"}</CardTitle><CardBody>{connection}</CardBody></Card>
+            <Diagnostics state={(*state).clone()}/>
             if state.connected {
                 <Card>
                     <CardTitle>{"Jetzt auf dem Bildschirm"}</CardTitle>

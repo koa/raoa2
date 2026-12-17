@@ -19,6 +19,23 @@ function createRaoaCast(win) {
   let available = false;
   // why the SDK is not usable (shown on the page), empty while it is
   let problem = "";
+  // what happened, with the time since the start; shown on the page so that a failure on a device can be read
+  // without a console (`diagnostics()`)
+  const started = Date.now();
+  const events = [];
+  const log = (text) => {
+    events.push(((Date.now() - started) / 1000).toFixed(2) + " s  " + text);
+    if (events.length > 80) {
+      events.shift();
+    }
+  };
+  const show = (value) => {
+    try {
+      return typeof value === "string" ? value : JSON.stringify(value);
+    } catch (e) {
+      return String(value);
+    }
+  };
 
   const chromeCast = () => win.chrome && win.chrome.cast;
   const context = () => win.cast.framework.CastContext.getInstance();
@@ -109,8 +126,25 @@ function createRaoaCast(win) {
     }
     initPromise = new Promise((resolve) => {
       let timer = null;
+      log("init: start, SDK " + SDK_URL);
+      // errors of scripts the SDK loads itself (for example cast_sender.js of the browser) do not reach our script
+      if (win.addEventListener) {
+        win.addEventListener(
+          "error",
+          (event) => {
+            const target = event.target;
+            if (target && target.src) {
+              log("script error: " + target.src);
+            } else if (event.message) {
+              log("error: " + event.message + (event.filename ? " (" + event.filename + ")" : ""));
+            }
+          },
+          true
+        );
+      }
       const setup = (isAvailable, reason) => {
         clearTimeout(timer);
+        log("callback __onGCastApiAvailable(" + show(isAvailable) + ", " + show(reason === undefined ? null : reason) + ")");
         if (!isAvailable || !win.cast || !win.cast.framework) {
           // the SDK says why in its second argument (for example an insecure page or a missing cast component)
           const detail = reason ? (reason.description || reason.code || JSON.stringify(reason)) : "";
@@ -125,13 +159,18 @@ function createRaoaCast(win) {
           // an open page joins the session of this browser again after a reload
           autoJoinPolicy: chromeCast().AutoJoinPolicy.ORIGIN_SCOPED,
         });
-        ctx.addEventListener(win.cast.framework.CastContextEventType.SESSION_STATE_CHANGED, () => {
+        ctx.addEventListener(win.cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (event) => {
+          log("session state " + show(event && event.sessionState) + (event && event.errorCode ? " error " + event.errorCode : ""));
           watchMedia();
           notify();
         });
         // devices appear and disappear in the network
-        ctx.addEventListener(win.cast.framework.CastContextEventType.CAST_STATE_CHANGED, () => notify());
+        ctx.addEventListener(win.cast.framework.CastContextEventType.CAST_STATE_CHANGED, (event) => {
+          log("cast state " + show(event && event.castState));
+          notify();
+        });
         available = true;
+        log("init: ready");
         watchMedia();
         resolve(true);
         notify();
@@ -143,6 +182,7 @@ function createRaoaCast(win) {
         } catch (e) {
           clearTimeout(timer);
           console.error("cast init failed", e);
+          log("init failed: " + (e && e.stack ? e.stack : String(e)).slice(0, 400));
           problem = "error: " + (e && e.message ? e.message : String(e));
           resolve(false);
           notify();
@@ -153,17 +193,21 @@ function createRaoaCast(win) {
         return;
       }
       win.__onGCastApiAvailable = start;
+      probe();
       // browsers without Cast support may never call back
       timer = setTimeout(() => {
         problem = "timeout";
+        log("init: no callback of the SDK after " + SDK_TIMEOUT_MS / 1000 + " s");
         resolve(false);
         notify();
       }, SDK_TIMEOUT_MS);
       const script = win.document.createElement("script");
       script.src = SDK_URL;
       script.async = true;
+      script.onload = () => log("SDK script loaded");
       script.onerror = () => {
         clearTimeout(timer);
+        log("SDK script could not be loaded");
         problem = "blocked";
         resolve(false);
         notify();
@@ -173,9 +217,54 @@ function createRaoaCast(win) {
     return initPromise;
   }
 
+  /** A text with everything that helps to find out why the Cast does not work (for the page, to copy). */
+  function diagnostics() {
+    const nav = win.navigator || {};
+    const lines = [];
+    const add = (name, value) => lines.push(name + ": " + value);
+    const safe = (fn) => {
+      try {
+        return show(fn());
+      } catch (e) {
+        return "(" + e.message + ")";
+      }
+    };
+    add("time", new Date().toISOString());
+    add("page", safe(() => win.location.href));
+    add("secure context", safe(() => win.isSecureContext));
+    add("user agent", safe(() => nav.userAgent));
+    add("platform", safe(() => (nav.userAgentData ? nav.userAgentData.platform + " " + show(nav.userAgentData.brands) : nav.platform)));
+    add("online", safe(() => nav.onLine));
+    add("language", safe(() => nav.language));
+    add("window.chrome", safe(() => typeof win.chrome));
+    add("chrome.cast", safe(() => (win.chrome && win.chrome.cast ? "present, isAvailable=" + win.chrome.cast.isAvailable + ", keys=" + Object.keys(win.chrome.cast).length : "missing")));
+    add("chrome.cast.media", safe(() => typeof (win.chrome && win.chrome.cast && win.chrome.cast.media)));
+    add("cast.framework", safe(() => (win.cast && win.cast.framework ? "present, version " + win.cast.framework.VERSION : "missing")));
+    add("cast state", safe(() => (available ? context().getCastState() : "(SDK not ready)")));
+    add("session state", safe(() => (available ? context().getSessionState() : "(SDK not ready)")));
+    add("our state", safe(() => ({available, problem})));
+    add("scripts", safe(() => Array.from(win.document.scripts).map((el) => el.src).filter((src) => /gstatic|cast|extension/.test(src))));
+    lines.push("", "events:");
+    return lines.concat(events).join("\n");
+  }
+
+  /** Asks the SDK address without running it: tells a blocked network from a script that cannot start. */
+  function probe() {
+    if (!win.fetch) {
+      return Promise.resolve();
+    }
+    const started = Date.now();
+    return win
+      .fetch(SDK_URL, {mode: "no-cors", cache: "no-store"})
+      .then((response) => log("probe of the SDK address: answer " + response.type + " after " + (Date.now() - started) + " ms"))
+      .catch((e) => log("probe of the SDK address failed: " + e.message));
+  }
+
   /** Opens the device picker of the browser. A running session on the chosen device is joined. */
   function requestSession() {
+    log("requestSession");
     return context().requestSession().then((error) => {
+      log("requestSession answered " + show(error === undefined ? "ok" : error));
       if (error) {
         throw new Error(String(error));
       }
@@ -278,6 +367,8 @@ function createRaoaCast(win) {
 
   return {
     init,
+    diagnostics,
+    probe,
     requestSession,
     state,
     load,

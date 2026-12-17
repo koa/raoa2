@@ -52,3 +52,13 @@
 .cast-seconds .pf-v6-c-form-control {
   max-inline-size: 8rem;
 }
+
+// diagnostic text: long lines (user agent, addresses) wrap, the box scrolls
+.cast-diag {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-block-size: 40vh;
+  overflow: auto;
+  user-select: all;
+  font-size: var(--pf-t--global--font--size--sm);
+}

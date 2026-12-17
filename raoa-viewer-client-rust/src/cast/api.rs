@@ -108,6 +108,24 @@ pub async fn init() -> bool {
     call("init", &[]).await.ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
+/// A text with everything that helps to find out why the Cast does not work.
+pub fn diagnostics() -> String {
+    call_now("diagnostics", &[])
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_else(|| "Die Chromecast-Anbindung (cast.js) ist nicht geladen.".into())
+}
+
+/// Puts a text on the clipboard.
+pub fn copy_text(text: &str) {
+    if let Some(window) = web_sys::window() {
+        let clipboard = Reflect::get(&window.navigator(), &"clipboard".into()).unwrap_or(JsValue::UNDEFINED);
+        if let Ok(write) = Reflect::get(&clipboard, &"writeText".into()).and_then(|f| f.dyn_into::<Function>()) {
+            let _ = write.call1(&clipboard, &text.into());
+        }
+    }
+}
+
 pub fn state() -> CastState {
     call_now("state", &[]).map(parse_state).unwrap_or_default()
 }
