@@ -10,12 +10,15 @@
 // A message to the Chromecast may have 64 KB; an item with its signed link is about 0.7 KB. A long list therefore goes
 // in several requests.
 const BATCH = 40;
+const SDK_TIMEOUT_MS = 8000;
 const SDK_URL = "https://www.gstatic.com/cast/sdk/libs/sender/1.0/cast_framework.js?loadCastFramework=1";
 
 function createRaoaCast(win) {
   const listeners = new Set();
   let initPromise = null;
   let available = false;
+  // why the SDK is not usable (shown on the page), empty while it is
+  let problem = "";
 
   const chromeCast = () => win.chrome && win.chrome.cast;
   const context = () => win.cast.framework.CastContext.getInstance();
@@ -47,6 +50,9 @@ function createRaoaCast(win) {
   function state() {
     const result = {
       available,
+      problem,
+      // NO_DEVICES_AVAILABLE, NOT_CONNECTED, CONNECTING or CONNECTED; empty without the SDK
+      devices: available ? String(context().getCastState() || "") : "",
       connected: false,
       deviceName: "",
       playerState: "IDLE",
@@ -102,9 +108,13 @@ function createRaoaCast(win) {
       return initPromise;
     }
     initPromise = new Promise((resolve) => {
+      let timer = null;
       const start = (isAvailable) => {
+        clearTimeout(timer);
         if (!isAvailable || !win.cast || !win.cast.framework) {
+          problem = "unsupported";
           resolve(false);
+          notify();
           return;
         }
         const ctx = context();
@@ -117,6 +127,8 @@ function createRaoaCast(win) {
           watchMedia();
           notify();
         });
+        // devices appear and disappear in the network
+        ctx.addEventListener(win.cast.framework.CastContextEventType.CAST_STATE_CHANGED, () => notify());
         available = true;
         watchMedia();
         resolve(true);
@@ -127,10 +139,21 @@ function createRaoaCast(win) {
         return;
       }
       win.__onGCastApiAvailable = start;
+      // browsers without Cast support may never call back
+      timer = setTimeout(() => {
+        problem = "timeout";
+        resolve(false);
+        notify();
+      }, SDK_TIMEOUT_MS);
       const script = win.document.createElement("script");
       script.src = SDK_URL;
       script.async = true;
-      script.onerror = () => resolve(false);
+      script.onerror = () => {
+        clearTimeout(timer);
+        problem = "blocked";
+        resolve(false);
+        notify();
+      };
       win.document.head.appendChild(script);
     });
     return initPromise;

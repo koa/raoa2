@@ -268,14 +268,21 @@ pub fn Cast() -> Html {
     let connection = if !*checked {
         html! {<p>{"Prüfe, ob dieser Browser zu einem Chromecast senden kann …"}</p>}
     } else if !state.available {
-        html! {
-            <Alert inline=true r#type={AlertType::Warning}
-                title="Dieser Browser kann nicht zu einem Chromecast senden. Das geht mit Chrome oder Edge im selben Netz wie der Chromecast."/>
-        }
+        let text = match state.problem.as_str() {
+            "blocked" => "Das Cast-Skript von Google konnte nicht geladen werden (Werbeblocker, Firewall oder kein Internet).",
+            "timeout" => "Der Browser meldet nicht, ob er casten kann. Das passiert in Browsern ohne Cast-Unterstützung, nutze Chrome oder Edge.",
+            _ => "Dieser Browser kann nicht zu einem Chromecast senden. Das geht mit Chrome oder Edge.",
+        };
+        html! { <Alert inline=true r#type={AlertType::Warning} title={text}/> }
     } else if !state.connected {
         html! {
             <Stack gutter=true>
-                <div>{"Wähle den Chromecast. Läuft dort schon eine Präsentation, übernimmst du sie."}</div>
+                if state.devices == "NO_DEVICES_AVAILABLE" {
+                    <Alert inline=true r#type={AlertType::Info}
+                        title="Im Netz dieses Browsers wurde kein Chromecast gefunden. Browser und Chromecast müssen im selben Netz sein (kein Gastnetz, kein VPN). Die Suche läuft weiter."/>
+                } else {
+                    <div>{"Chromecast gefunden. Läuft dort schon eine Präsentation, übernimmst du sie."}</div>
+                }
                 <div><Button variant={ButtonVariant::Primary} onclick={choose} label="Chromecast wählen"/></div>
             </Stack>
         }

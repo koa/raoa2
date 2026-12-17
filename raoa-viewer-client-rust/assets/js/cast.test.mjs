@@ -41,6 +41,7 @@ function fakeWindow({withSession = true, items = [], currentItemId = null} = {})
     setOptions: (o) => (options = o),
     addEventListener: (type, l) => stateListeners.push(l),
     requestSession: () => Promise.resolve(null),
+    getCastState: () => "NOT_CONNECTED",
     getCurrentSession: () => (withSession ? {getSessionObj: () => session} : null),
     endCurrentSession: (stop) => calls.push(["end", stop]),
   };
@@ -60,7 +61,7 @@ function fakeWindow({withSession = true, items = [], currentItemId = null} = {})
   };
   const win = {
     chrome: {cast: {media: media_, AutoJoinPolicy: {ORIGIN_SCOPED: "origin_scoped"}}},
-    cast: {framework: {CastContext: {getInstance: () => context}, CastContextEventType: {SESSION_STATE_CHANGED: "state"}}},
+    cast: {framework: {CastContext: {getInstance: () => context}, CastContextEventType: {SESSION_STATE_CHANGED: "state", CAST_STATE_CHANGED: "cast"}}},
   };
   return {win, calls, media, updateListeners, stateListeners, options: () => options};
 }
@@ -71,7 +72,7 @@ test("without the SDK the cast is not available", async () => {
   const doc = {head: {appendChild: (script) => script.onerror()}, createElement: () => ({})};
   const cast = createRaoaCast({document: doc});
   assert.equal(await cast.init(), false);
-  assert.deepEqual(cast.state(), {available: false, connected: false, deviceName: "", playerState: "IDLE", currentItemId: null, items: []});
+  assert.deepEqual(cast.state(), {available: false, problem: "blocked", devices: "", connected: false, deviceName: "", playerState: "IDLE", currentItemId: null, items: []});
 });
 
 test("init sets the default receiver and joins the session of the same origin", async () => {
@@ -218,4 +219,11 @@ test("a long list added behind the shown item keeps its order before the same it
   await cast.add(Array.from({length: 90}, (_, i) => photo(i)), 5, true);
   const inserts = f.calls.filter((c) => c[0] === "insert").map((c) => c[1]);
   assert.deepEqual(inserts.map((r) => [r.items.length, r.insertBefore]), [[40, 2], [40, 2], [10, 2]]);
+});
+
+test("a browser that never calls back gets a timeout", async () => {
+  const doc = {head: {appendChild: () => {}}, createElement: () => ({})};
+  const cast = createRaoaCast({document: doc});
+  assert.equal(await cast.init(), false);
+  assert.equal(cast.state().problem, "timeout");
 });

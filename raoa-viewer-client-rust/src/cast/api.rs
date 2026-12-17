@@ -24,6 +24,12 @@ pub struct QueueItem {
 pub struct CastState {
     /// the Cast SDK is loaded and the browser can send (Chrome, Edge)
     pub available: bool,
+    /// why the SDK is not usable: `unsupported`, `blocked` (script not loaded) or `timeout`; empty otherwise
+    #[serde(default)]
+    pub problem: String,
+    /// `NO_DEVICES_AVAILABLE`, `NOT_CONNECTED`, `CONNECTING` or `CONNECTED`; empty without the SDK
+    #[serde(default)]
+    pub devices: String,
     pub connected: bool,
     pub device_name: String,
     /// `IDLE`, `PLAYING`, `PAUSED` or `BUFFERING`
