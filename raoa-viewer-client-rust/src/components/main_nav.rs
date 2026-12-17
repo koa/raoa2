@@ -119,6 +119,8 @@ pub fn AccountActions() -> Html {
 #[function_component]
 pub fn SideNav(props: &NavProps) -> Html {
     let info = &props.info;
+    // the Chromecast and the viewer both need the server
+    let online = crate::utils::online::use_online();
     let item = |to: AppRoute, label: &str| html_nested! {<NavRouterItem<AppRoute> {to}>{label.to_string()}</NavRouterItem<AppRoute>>};
     let user = info.name.as_ref().map(|name| {
         html! {
@@ -166,7 +168,9 @@ pub fn SideNav(props: &NavProps) -> Html {
                     <NavRouterItem<AppRoute> to={AppRoute::albums()} predicate={Callback::from(|route: AppRoute| is_albums(&route))}>{"Alben"}</NavRouterItem<AppRoute>>
                     <NavRouterItem<AppRoute> to={AppRoute::Overview}>{"Übersicht"}</NavRouterItem<AppRoute>>
                     <NavRouterItem<AppRoute> to={AppRoute::Presentation}>{"Präsentation"}</NavRouterItem<AppRoute>>
-                    <NavRouterItem<AppRoute> to={AppRoute::Cast}>{"Chromecast"}</NavRouterItem<AppRoute>>
+                    {for online.then(|| html_nested! {
+                        <NavRouterItem<AppRoute> to={AppRoute::Cast}>{"Chromecast"}</NavRouterItem<AppRoute>>
+                    })}
                 </NavList>
                 {photos}
                 {administration}
