@@ -146,9 +146,12 @@ viewerResources:
 # Experimental hardware video encoding of the media processor (see CLAUDE.md).
 # mode: legacy (default, unchanged ffmpeg command), software, vaapi, nvenc, qsv or auto.
 # supplementalGroups: extra groups of the job pod (pod securityContext), so that the processor opens the video device without
-# root: the generic-device-plugin gives the device (resource squat.ai/video) to group 44 ("video"); with another
+# root: the generic-device-plugin gives the device (resource deviceResource) to group 44 ("video"); with another
 # device plugin use the group of the node (stat -c %g /dev/dri/renderD128).
+# deviceResource: extended resource that only the video jobs request, so that they land on the node with the device
+# (generic-device-plugin: devic.es/video, formerly squat.ai/video; empty = no request).
 videoEncoder:
+  deviceResource: devic.es/video
   mode: legacy
   vaapiDevice: /dev/dri/renderD128
   vaapiKbpsPerMegapixel: 4000

@@ -107,8 +107,10 @@ public class Poller {
     }
 
     private Map<String, Quantity> videoResources() {
-        return coordinatorProperties.getVideoResource().entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> new Quantity(String.valueOf(e.getValue()))));
+        final String name = coordinatorProperties.getVideoResourceName();
+        if (name == null || name.isBlank())
+            return Map.of();
+        return Map.of(name.trim(), new Quantity("1"));
     }
 
     @Scheduled(fixedDelay = 5 * 1000, initialDelay = 500)

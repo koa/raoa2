@@ -54,7 +54,7 @@ Die Probleme stammen aus `known-issues.md`. Die Ursachen sind teils belegt, teil
 | Analyse fehlender Bilder langsam | Pro Datei wird ein Objekt im Pack geöffnet und der Thumbnail-Bestand über Verzeichnislisten auf CephFS geprüft. Der Aufwand wächst mit der Albumgröße statt mit der Änderung. | JGit 6,4 bis 15 ms pro Objekt, bis 235 s pro Album [gemessen], Poller [Code] |
 | Original-Download mit Timeout | Das Objekt wird erst aus dem Pack gelesen, bevor Daten fließen. Auf Ceph kommt die Latenz dazu. | [Hypothese], Durchsatz [gemessen] |
 | Zähe Start beim Import | JVM, Elasticsearch und Kubernetes-Jobs pro Album. Die JVM selbst startet schnell (Viewer 2,7 s, Koordinator 1,9 s lokal). | [gemessen] lokal, Ursache in Prod [Hypothese] |
-| Video-Hardwarebeschleunigung | Gerätezugriff im Job (`squat.ai/video`). | [Code], Ursache [Hypothese] |
+| Video-Hardwarebeschleunigung | Gerätezugriff im Job (`devic.es/video`). | [Code], Ursache [Hypothese] |
 | Login nur mit Google | Alle 438 Konten laufen über `accounts.google.com`. | [Code] / Metadaten |
 | Sync per Cron und Shell | Kein Resume, keine Prioritäten, bricht bei neuen Fotos ab. | [Angabe] |
 

@@ -4,7 +4,6 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.List;
-import java.util.Map;
 
 @ConfigurationProperties(prefix = "raoa.coordinator")
 @Data
@@ -14,6 +13,6 @@ public class CoordinatorProperties {
     private String mediaProcessorTemplate;
     /** Command of the media processor when it runs as local process (profile "local"). */
     private List<String> localProcessorCommand = List.of();
-    /** Extended resources (name to count) that a job for a video file requests, e.g. {@code devic.es/video: 1}. */
-    private Map<String, Integer> videoResource = Map.of("squat.ai/video", 1);
+    /** Extended resource (one unit) that a job for a video file requests; empty = none. */
+    private String videoResourceName = "devic.es/video";
 }
