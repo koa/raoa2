@@ -11,7 +11,7 @@
 // in several requests.
 const BATCH = 40;
 const SDK_TIMEOUT_MS = 8000;
-const SDK_URL = "https://www.gstatic.com/cast/sdk/libs/sender/1.0/cast_framework.js?loadCastFramework=1";
+const SDK_URL = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
 
 function createRaoaCast(win) {
   const listeners = new Set();

@@ -142,7 +142,10 @@
   (`signedThumbnailUri`, `videoStreamUri`, 24 h). Messages are limited to about 64 KB, so items go in batches of 40.
   `requestSession` must run inside the click (`ensure_session` is called synchronously in the handler, the result is
   awaited later). Chrome/Edge only, same network. Tests: `node --test assets/js/cast.test.mjs`; the real device cannot be
-  tried in the sandbox.
+  tried in the sandbox. The SDK address is `cast_sender.js?loadCastFramework=1` (it loads `chrome.cast` and then the framework;
+  `cast_framework.js` alone never calls back). `cast.js` goes through Trunk as `<script data-trunk>` and so has a hash in its
+  name: with a fixed name the service worker and the http cache kept an old copy that did not match the new wasm. The page
+  shows a diagnostics text (`raoaCast.diagnostics()`) with the SDK answer and the events; ask for it when a device fails.
 
 ## Environment
 
