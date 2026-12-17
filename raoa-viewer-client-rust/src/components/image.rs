@@ -2,7 +2,13 @@ use crate::{
     data::{storage::AlbumEntry, DataAccess, MediaUrl},
     pages::app::routing::AppRoute,
 };
-use log::info;
+use crate::error::FrontendError;
+use log::{info, warn};
+use std::time::Duration;
+use yew::platform::time::sleep;
+
+/// Tries to load a preview (the pause doubles from 0.5 s).
+const RETRIES: u32 = 4;
 use std::{rc::Rc, sync::Arc};
 use tokio::sync::Mutex;
 use web_sys::HtmlElement;
@@ -67,7 +73,8 @@ impl Component for Image {
                 }
             }
             ImageMessage::SetDataUrl(url, l) => {
-                if l == self.length {
+                // a larger one than needed (the picture got smaller meanwhile) is as good
+                if l >= self.length {
                     self.blob_url = Some(url);
                     true
                 } else {
@@ -160,8 +167,17 @@ impl Component for Image {
             let entry = self.entry.clone();
             let scope = scope.clone();
             spawn_local(async move {
-                if let Ok(data) = access.fetch_thumbnail(&entry, Some(length)).await {
-                    scope.send_message(ImageMessage::SetDataUrl(data, length))
+                // a failed request (network hiccup, Safari "Load failed") is tried again a few times; without it the
+                // picture would stay empty until the row is drawn again by scrolling
+                for attempt in 0..RETRIES {
+                    match access.fetch_thumbnail(&entry, Some(length)).await {
+                        Ok(data) => return scope.send_message(ImageMessage::SetDataUrl(data, length)),
+                        Err(FrontendError::NotLoggedIn) => return,
+                        Err(e) => {
+                            warn!("Cannot load the preview of {} ({e}), try {}", entry.name, attempt + 1);
+                            sleep(Duration::from_millis(500 << attempt)).await;
+                        }
+                    }
                 }
             });
         }

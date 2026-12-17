@@ -102,6 +102,8 @@ pub struct DataAccess {
     providers: Vec<LoginProvider>,
     cache_storage: Cache,
     thumbnails: Mutex<LruCache<Box<str>, Arc<Mutex<MediaUrl>>>>,
+    /// limits the pictures that are fetched at the same time
+    thumbnail_slots: tokio::sync::Semaphore,
 }
 
 impl PartialEq for DataAccess {
@@ -138,6 +140,7 @@ impl DataAccess {
             login_dismissed: Cell::new(false),
             providers,
             cache_storage: caches,
+            thumbnail_slots: tokio::sync::Semaphore::new(6),
             thumbnails: Mutex::new(LruCache::new(
                 NonZero::new(100).expect("should be bigger than 0"),
             )),
@@ -829,32 +832,40 @@ impl DataAccess {
         drop(read_lock);
         //info!("Cache miss: {}", entry_path);
 
-        let result = JsFuture::from(self.cache_storage.match_with_str(&entry_path))
-            .await
-            .map_err(js_to_frontend_error)?;
-        if !result.is_undefined() {
-            let media_url = extract_blob_from_result(result)
-                .await
-                .map_err(js_to_frontend_error)?;
+        // a cache that fails (Safari: private mode, quota, a busy storage) must not keep the picture away: then it is
+        // fetched from the network
+        let cached = match JsFuture::from(self.cache_storage.match_with_str(&entry_path)).await {
+            Ok(result) if !result.is_undefined() => extract_blob_from_result(result).await.ok(),
+            Ok(_) => None,
+            Err(e) => {
+                warn!("Cannot read the cache for {entry_path}: {e:?}");
+                None
+            }
+        };
+        if let Some(media_url) = cached {
             let arc = Arc::new(Mutex::new(media_url));
             let mut urls = self.thumbnails.lock().await;
             urls.put(entry_path.into_boxed_str(), arc.clone());
-            Ok(arc)
-        } else if let Some(token) = self.valid_token_str().await {
-            let loaded_blob = fetch_blob(&token, &entry_path).await?;
-            JsFuture::from(self.cache_storage.put_with_str(&entry_path, &loaded_blob))
-                .await
-                .map_err(js_to_frontend_error)?;
-            let result = JsFuture::from(self.cache_storage.match_with_str(&entry_path))
-                .await
-                .map_err(js_to_frontend_error)?;
-            let media_url = extract_blob_from_result(result)
-                .await
-                .map_err(js_to_frontend_error)?;
-            Ok(Arc::new(Mutex::new(media_url)))
-        } else {
-            Err(FrontendError::NotLoggedIn)
+            return Ok(arc);
         }
+        let Some(token) = self.valid_token_str().await else {
+            return Err(FrontendError::NotLoggedIn);
+        };
+        // a few requests at a time: a grid asks for dozens of pictures at once, and Safari answers part of them with
+        // "Load failed"
+        let _slot = self.thumbnail_slots.acquire().await;
+        let response = fetch_blob(&token, &entry_path).await?;
+        // the copy goes to the cache, the picture comes from the answer itself
+        if let Ok(copy) = response.clone() {
+            if let Err(e) = JsFuture::from(self.cache_storage.put_with_str(&entry_path, &copy)).await {
+                warn!("Cannot store {entry_path} in the cache: {e:?}");
+            }
+        }
+        let media_url = extract_blob_from_result(response.into()).await.map_err(js_to_frontend_error)?;
+        let arc = Arc::new(Mutex::new(media_url));
+        let mut urls = self.thumbnails.lock().await;
+        urls.put(entry_path.into_boxed_str(), arc.clone());
+        Ok(arc)
     }
 }
 async fn extract_blob_from_result(result: JsValue) -> Result<MediaUrl, JsValue> {
