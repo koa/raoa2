@@ -94,8 +94,10 @@ pub fn use_cast_state() -> UseStateHandle<CastState> {
             let subscription: api::Shared = Rc::new(RefCell::new(None));
             let keep = subscription.clone();
             spawn_local(async move {
-                if api::init().await {
-                    state.set(api::state());
+                let usable = api::init().await;
+                // also when it failed: the state says why
+                state.set(api::state());
+                if usable {
                     let handle = state.clone();
                     *keep.borrow_mut() = api::subscribe(move |new| handle.set(new));
                 }
