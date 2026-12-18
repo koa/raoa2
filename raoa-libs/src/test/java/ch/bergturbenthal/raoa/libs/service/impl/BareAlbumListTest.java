@@ -201,4 +201,20 @@ class BareAlbumListTest {
         assertEquals("cover.jpg", result.getTitleEntry());
         assertEquals("from the other pod", result.getAlbumTitle(), "the change of the other pod is not lost");
     }
+
+    @Test
+    void namesTheLeftOverLockFileWhenAnUpdateCannotLockTheRef() throws Exception {
+        final UUID id = albumList.createAlbum(List.of("2026", "locked")).block(Duration.ofSeconds(30));
+        final var access = albumList.getAlbum(id).block(Duration.ofSeconds(30));
+        final File gitDir = access.getRepository().block(Duration.ofSeconds(30)).getDirectory();
+        // what a pod that was killed in the middle of a commit leaves behind
+        assertTrue(new File(gitDir, "refs/heads/master.lock").createNewFile());
+
+        final var context = ch.bergturbenthal.raoa.libs.service.Updater.CommitContext.builder().message("x").build();
+        final var error = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> access.updateMetadata(meta -> meta.toBuilder().titleEntry("cover.jpg").build(), context)
+                        .block(Duration.ofSeconds(30)));
+        assertTrue(error.getMessage().startsWith("Lock Failure committing .raoa.json"), error.getMessage());
+        assertTrue(error.getMessage().contains("refs/heads/master.lock exists"), error.getMessage());
+    }
 }

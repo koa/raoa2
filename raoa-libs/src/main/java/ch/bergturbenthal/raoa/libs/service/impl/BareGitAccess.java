@@ -550,8 +550,8 @@ public class BareGitAccess implements GitAccess {
                         final RefUpdate.Result updateResult = ru.update();
                         switch (updateResult) {
                             case LOCK_FAILURE:
-                                throw new IllegalStateException(
-                                        "Lock Failure committing " + String.join(", ", modifiedFiles));
+                                throw new IllegalStateException("Lock Failure committing "
+                                        + String.join(", ", modifiedFiles) + describeRefState(rep, ru));
                             case NOT_ATTEMPTED:
                             case REJECTED_OTHER_REASON:
                             case REJECTED_MISSING_OBJECT:
@@ -630,6 +630,27 @@ public class BareGitAccess implements GitAccess {
                 return rep.getWorkTree().getName();
             }
         });
+    }
+
+    /**
+     * What helps to tell a stale lock file from a ref that moved: the id that the update expected, the id the ref has
+     * on disk now and the lock files of the repository with their age.
+     */
+    private static String describeRefState(final Repository rep, final RefUpdate update) {
+        final StringBuilder text = new StringBuilder(" (expected old id ").append(update.getExpectedOldObjectId());
+        try {
+            final Ref current = rep.getRefDatabase().exactRef("refs/heads/master");
+            text.append(", master on disk ").append(current == null ? "missing" : current.getObjectId().name());
+        } catch (IOException e) {
+            text.append(", master unreadable: ").append(e.getMessage());
+        }
+        for (final String lock : List.of("refs/heads/master.lock", "HEAD.lock", "packed-refs.lock", "index.lock")) {
+            final File file = new File(rep.getDirectory(), lock);
+            if (file.exists())
+                text.append(", ").append(lock).append(" exists, ")
+                        .append((System.currentTimeMillis() - file.lastModified()) / 1000).append(" s old");
+        }
+        return text.append(")").toString();
     }
 
     private static boolean isLockFailure(final Throwable e) {
