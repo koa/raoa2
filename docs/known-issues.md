@@ -1,8 +1,8 @@
 # Up- und Downscaling probleme beim viewer
-- **[TEILWEISE: eine Ursache gefunden und behoben, Wirkung in Produktion ungeprüft; der Abbruch mitten im Transfer (Meldung unten) ist damit nicht erklärt]** - Der git-download bricht manchmal mitten drin ab
+- **[ERLEDIGT, nicht mehr reproduzierbar (Dezember 2026); eine Ursache gefunden und behoben, ob sie den Abbruch mitten im Transfer erklärt, blieb ungeklärt]** - Der git-download bricht manchmal mitten drin ab
   - Gefunden (Produktion, 545 Alben, Sync-Skript): Der Git-Server wartet höchstens 10 s auf die Liste aller Alben. Diese wurde alle 5 Minuten verworfen und von der Platte neu gelesen (geschätzt 20 bis 30 s), pro Viewer-Pod. Wer in dem Fenster fragte, bekam einen 500 (`Timeout on blocking read for 10000000000 NANOSECONDS`, `HttpRepositoryResolver`). Zwei Alben schlugen so fehl, die zwei Fehler im Log lagen 10 s auseinander.
   - Geändert: Die alte Liste wird weiter geliefert, während die neue im Hintergrund gelesen wird. Ein neu gestarteter Pod wird erst ready, wenn die Liste gelesen ist. Prometheus: `raoa_album_scan_seconds`, `raoa_album_scan_albums`, `raoa_album_scan_age_seconds`, `raoa_album_scan_failures_total`.
-  - Offen: Ob die Meldung unten (`curl 92 … INTERNAL_ERROR`, nach „Counting objects“) dieselbe Ursache hat, ist nicht geklärt, der Text ist älter. Der Cilium-Gateway ist als Ursache weder belegt noch ausgeschlossen.
+  - Beobachtung: Seit dem Umbau tritt der Abbruch nicht mehr auf (Test im Dezember 2026). Ob die Meldung unten (`curl 92 … INTERNAL_ERROR`, nach „Counting objects“) dieselbe Ursache hatte, ist nicht geklärt, der Cilium-Gateway ist als Ursache weder belegt noch ausgeschlossen. Kommt sie wieder: Zeit bis zum Abbruch notieren und mit `git -c http.version=HTTP/1.1` gegenprüfen (nur HTTP/2 betroffen = Gateway).
 
         Cloning into bare repository 'Frauenfeld 2026.git'...
         remote: Counting objects: 15669, done
@@ -10,7 +10,7 @@
         error: RPC failed; curl 92 HTTP/2 stream 7 was not closed cleanly: INTERNAL_ERROR (err 2)
         fatal: early EOF
         fatal: fetch-pack: invalid index-pack output
-- **[TEILWEISE: Ursachen gefunden und behoben, Wirkung in Produktion ungeprüft]** - Beim Importieren von neuen Fotos startet die Applikation zäh und bricht immer wieder ab, bis einige viewer gestartet sind. Dann läuft es gut.
+- **[ERLEDIGT, in Produktion bestätigt (Dezember 2026): kein CPU-Spike beim Start und kein Hochskalieren mehr]** - Beim Importieren von neuen Fotos startet die Applikation zäh und bricht immer wieder ab, bis einige viewer gestartet sind. Dann läuft es gut.
   - Gefunden: (1) Der Autoadd-Index (Foto zu Album) wurde wie die Albumliste alle 5 Minuten blockierend neu gelesen, pro Pod. Wer in dem Fenster hochlud, wartete auf den Scan. (2) Ein Foto ohne passendes Album bekam HTTP 200 mit leerem Body, der Client warf einen TypeError und der ganze Import brach ab. (3) Nichts macht den Autoadd-Index nach einer Änderung ungültig, jeder der 3 bis 5 Pods sieht sie erst nach bis zu 5 Minuten. Das erklärt auch, warum das Setzen von autoadd unzuverlässig wirkt, und mein Cache-Umbau (alte Liste weiter liefern) hätte das für den Index verschlimmert.
   - Geändert: Ein Foto ohne Album liest den Index einmal neu (frühestens 15 s nach dem letzten Lesen, mit frischem Master-Branch). Der Server antwortet mit einem Ergebnis ohne Album, der Client zeigt „Dateien ohne Album“ an und lädt die übrigen weiter. Coordinator-Scheduler-Blockade ist behoben (70e6c58).
   - Offen: Der Autoadd-Index bleibt pro Pod bis zu 5 Minuten alt, wenn kein Foto ohne Album nachfragt (siehe `docs/ereignisse-zwischen-pods.md`, Punkt 2: Messaging würde das lösen). Das Hochskalieren bei einem einzelnen, ausgelasteten Pod (HPA 20 % von 250 m CPU) ist nicht angefasst.
