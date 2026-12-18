@@ -36,7 +36,11 @@ Konzept: Elasticsearch-DB und Cache auf SSD, Original-Medien auf HDD
   - Die volle GPU-Kette (`vaapiFullHardware`) ist schneller, hängt aber auf dieser AMD-iGPU ab 1280×720. Dekodieren auf der GPU (`vaapiHwDecode`) ist rund 30-40 % langsamer und bleibt aus.
   - Die 100-Pixel-Video-Vorschau entfällt (der Client spielt Videos nur ab 800 Pixeln).
   - Möglich, aber nicht nötig: Alle Stufen in einem ffmpeg-Aufruf, damit die Quelle nur einmal dekodiert wird (die CPU-Dekodierung ist der grösste Zeitposten). Zielbitrate prüfen (4000 kbit/s je Megapixel, 1080p-Vorschau 479 MB bei 1,39 GB Quelle). Intel/NVIDIA nicht getestet.
-- **[OFFEN]** - git clone von grossen Alben ist sehr langsam
+- **[TEILWEISE: Delta-Suche abgeschaltet, Wirkung in Produktion ungeprüft]** - git clone von grossen Alben ist sehr langsam
+  - Messung (Produktion, „SM Zauggenried 2024“): 17 179 Objekte, 4 Packs, 74 GiB, kein Bitmap-Index, 15 lose Objekte. Die Phasen „Finding sources“ und „Getting sizes“ dauern je Minuten, danach höchstens 1,5 GBit/s (etwa 190 MB/s), obwohl das Netz 10 GBit/s hat.
+  - Gefunden: Viele Packs sind es nicht (4). „Getting sizes“ gehört zur Delta-Suche von JGit; Fotos und Videos sind schon komprimiert, die Suche findet nichts und liest nur jedes Objekt (Header, bei der HDD ein Zugriff je Objekt) noch einmal. Mit `PackConfig.deltaCompress=false` entfallen „Getting sizes“ und „Compressing objects“ (mit JGit 7.3 an einem synthetischen Repository geprüft; „Finding sources“ bleibt).
+  - Geändert: `raoa.viewer.git-delta-compression` (Standard `false`) im Git-Server des Viewers.
+  - Offen: Wirkung in Produktion messen. 1,5 GBit/s sind etwa das, was eine HDD sequenziell liest: Plattendurchsatz mit `dd` im Toolbox-Pod prüfen (`dd if=objects/pack/<pack> of=/dev/null bs=1M count=5000`). Bleibt „Finding sources“ langsam, hilft ein Repack mit Bitmap-Index (`git repack -a -d -b`) oder das Echte `git` als Upload-Pack.
 - **[TEILWEISE: Analyse im Poller <10 ms/Album gemessen, Wirkung in Produktion ungeprüft]** - Analyse der fehlenden Bilder/Videos bei grossen Alben (um den Media-Processor zu starten) ist extrem langsam
 - **[OFFEN – Messung in Produktion nötig]** - Download von Original-Dateien (Foto oder Video) ist oft so langsam, dass der Client ein Timeout bringt. Beim 2. Versuch klappt es dann oft
 - **[OFFEN]** - Der Coordinator hat keinen Timeout für Media-Processor-Jobs. Fällt ein Node mitten im Job aus, wartet er auf den verlorenen Job, und das Album bleibt hängen, bis der Coordinator neu gestartet wird (Dev-Umgebung, Dezember 2026).

@@ -18,6 +18,12 @@ public class ViewerProperties {
     private String mediaUrlSecret;
     /** how long a signed media link stays valid */
     private Duration mediaUrlValidity = Duration.ofHours(6);
+    /**
+     * Whether the git server searches deltas when it builds a pack for a clone or fetch (JGit "Getting sizes" and
+     * "Compressing objects"). The photos and videos are compressed already, so the search finds nothing and only reads
+     * the whole repository once more; existing deltas are still reused.
+     */
+    private boolean gitDeltaCompression = false;
     /** Development only (profile "local"): public key (x509, pem) that signs the accepted JWTs, see LocalJwtConfig. */
     private File localJwtPublicKey;
     /** Results of the driving competitions at menuitslagen.nl (timescoring), see TimescoringService. */

@@ -76,6 +76,10 @@
 - `docs/ereignisse-zwischen-pods.md` lists every event that one pod has to tell another and that is passed on only by
   polling or cache expiry today (new album, autoadd, new album version, commit jobs, users); keep it in step when such a
   cache or poll is added or changed, it is the requirement list for a later messaging solution.
+- The git server of the viewer (`GitServlet`, `/git/*`) builds the pack for a clone without searching deltas (`PackConfig.setDeltaCompress(false)` through
+  `raoa.viewer.git-delta-compression=false`, in `RaoaViewerApplication`): photos and videos are compressed already, and the search
+  (JGit phases "Getting sizes" and "Compressing objects") read every object of the repository once more, minutes for a 70 GB
+  album on the hard disk. Existing deltas are still reused. "Finding sources" (one header read per object) stays.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.

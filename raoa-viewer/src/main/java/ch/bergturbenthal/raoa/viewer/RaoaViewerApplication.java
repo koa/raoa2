@@ -11,6 +11,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.http.server.GitServlet;
+import org.eclipse.jgit.http.server.resolver.DefaultUploadPackFactory;
+import org.eclipse.jgit.storage.pack.PackConfig;
+import org.eclipse.jgit.transport.UploadPack;
 import org.eclipse.jgit.transport.resolver.ReceivePackFactory;
 import org.eclipse.jgit.transport.resolver.RepositoryResolver;
 import org.jetbrains.annotations.NotNull;
@@ -46,8 +49,16 @@ public class RaoaViewerApplication {
 
     @Bean
     public ServletRegistrationBean<GitServlet> gitServlet(final RepositoryResolver<HttpServletRequest> resolver,
-            final ReceivePackFactory<HttpServletRequest> receivePackFactory) {
+            final ReceivePackFactory<HttpServletRequest> receivePackFactory, final ViewerProperties viewerProperties) {
         final GitServlet servlet = new GitServlet();
+        final DefaultUploadPackFactory defaultUploadPackFactory = new DefaultUploadPackFactory();
+        servlet.setUploadPackFactory((request, repository) -> {
+            final UploadPack uploadPack = defaultUploadPackFactory.create(request, repository);
+            final PackConfig packConfig = new PackConfig(repository);
+            packConfig.setDeltaCompress(viewerProperties.isGitDeltaCompression());
+            uploadPack.setPackConfig(packConfig);
+            return uploadPack;
+        });
 
         servlet.setRepositoryResolver(resolver);
         servlet.setReceivePackFactory(receivePackFactory);
