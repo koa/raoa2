@@ -152,7 +152,9 @@ where
             request: request.clone(),
             detail: error.into(),
         })?;
-    if let Some(data) = response.data {
+    let mutation = is_mutation(Q::build_query(request.clone()).query);
+    // a mutation that reports errors did not do what was asked, even if the answer has a (null) `data`
+    if let Some(data) = response.data.filter(|_| !(mutation && response.errors.as_ref().is_some_and(|e| !e.is_empty()))) {
         if let Some(errors) = response.errors {
             let query_type_name = type_name::<Q>();
             for error in errors {
@@ -173,12 +175,23 @@ where
     }
 }
 
+/// Whether the text of the operation is a mutation (not a query or a subscription).
+fn is_mutation(query: &str) -> bool {
+    query.trim_start().starts_with("mutation")
+}
+
 #[cfg(test)]
 mod test {
     use chrono::{TimeZone, Utc};
     use graphql_client::Response;
 
     use crate::data::server_api::graphql::model::{get_album_details, DateTime};
+
+    #[test]
+    fn tells_a_mutation_from_a_query() {
+        assert!(super::is_mutation("\n  mutation AlbumManageUpdate($id: ID!) { updateAlbum }"));
+        assert!(!super::is_mutation("query UserPermissions { currentUser { id } }"));
+    }
 
     #[test]
     fn test_deserialize() {
