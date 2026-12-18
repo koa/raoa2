@@ -43,11 +43,12 @@ data:
             [ "$(ls objects/pack/*.pack | wc -l)" -ne "$packs" ] && echo "$name: packed new objects (packs=$packs)"
         fi
         # Loose objects that stay after a repack are unreachable (aborted pushes, replaced commits): repack never touches
-        # them, only prune does. Once a day, and only what is older than two weeks (a writer that has not set its ref yet).
+        # them, only prune does. Once a day, and only what is older than $PRUNE_EXPIRE (a push or a commit that has written its
+        # objects but not yet set its ref: a few hours at most).
         now=$(date +%s)
         if [ "$loose" -gt 0 ] && [ $((now - $(git config --get raoa.pruneTime || echo 0))) -ge 86400 ]; then
-            git prune --expire=2.weeks.ago || exit
+            git prune --expire="${PRUNE_EXPIRE:-1.day.ago}" || exit
             git config raoa.pruneTime "$now"
-            echo "$name: pruned unreachable objects older than two weeks (loose before: $loose)"
+            echo "$name: pruned unreachable objects older than ${PRUNE_EXPIRE:-1.day.ago} (loose before: $loose)"
         fi
     done

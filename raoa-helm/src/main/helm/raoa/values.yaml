@@ -94,6 +94,9 @@ repack:
   enabled: true
   image: docker.io/alpine/git:v2.30.2
   schedule: '21 * * * *'
+  # Loose objects that no ref reaches are deleted once a day when they are older than this (git prune --expire). It has to be
+  # longer than the longest push or commit: the objects exist before the ref is set. git itself uses 2.weeks.ago.
+  pruneExpire: 1.day.ago
   resources:
     limits:
       cpu: "16"

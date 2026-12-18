@@ -22,6 +22,9 @@ spec:
               command:
                 - /bin/sh
                 - /script/repack
+              env:
+                - name: PRUNE_EXPIRE
+                  value: {{ .Values.repack.pruneExpire | quote }}
               volumeMounts:
               - mountPath: /data
                 name: data
