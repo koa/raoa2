@@ -16,18 +16,30 @@ data:
         esac
         done
     }
-    # Clone and fetch start at once only from a single pack with a bitmap index (JGit of the viewer and git
-    # itself reuse the stored pack and skip counting objects): so a repository is packed again completely
-    # whenever it has loose objects, more than one pack or no bitmap. pack.window=0: photos and videos are
-    # compressed already, searching deltas only costs time (existing deltas are kept).
+    # A clone starts at once only from a pack with a bitmap index (JGit of the viewer and git itself reuse the stored
+    # pack and need no walk over every object). Writing a bitmap means packing the whole repository again (the hours
+    # for a repository of 70 GB), so this is done only when it is needed: no bitmap yet, or more than $max_packs packs.
+    # New objects (the viewer and the coordinator commit all the time) are only packed on their own: that leaves the big
+    # pack with its bitmap alone and costs seconds. pack.window=0: photos and videos are compressed already, searching
+    # deltas only costs time (existing deltas are kept).
+    # A repository that gets no bitmap (e.g. it has no commit) is not packed again until its packs change; the pack
+    # list of the last full repack is kept in the git config key raoa.repackState.
+    max_packs=5
     IFS=$'\n'
     for repodir in $(findGit "/data"); do
         cd "$repodir";
-        basename $(pwd)
+        name=$(basename $(pwd))
         loose=$(git count-objects -v | awk '/^count:/ {print $2}')
         packs=$(ls objects/pack/*.pack 2>/dev/null | wc -l)
         bitmaps=$(ls objects/pack/*.bitmap 2>/dev/null | wc -l)
-        if [ "$loose" -gt 0 ] || [ "$packs" -ne 1 ] || [ "$bitmaps" -ne 1 ]; then
+        packlist=$(ls objects/pack 2>/dev/null | md5sum | cut -d' ' -f1)
+        if [ "$packs" -gt "$max_packs" ] ||
+           { [ "$packs" -gt 0 ] && [ "$bitmaps" -eq 0 ] && [ "$(git config --get raoa.repackState)" != "$packlist" ]; }; then
+            echo "$name: full repack (packs=$packs bitmaps=$bitmaps loose=$loose)"
             git -c pack.window=0 repack -a -d -b || exit
+            git config raoa.repackState "$(ls objects/pack | md5sum | cut -d' ' -f1)"
+        elif [ "$loose" -gt 0 ]; then
+            echo "$name: pack $loose loose objects (packs=$packs)"
+            git -c pack.window=0 repack -d || exit
         fi
     done

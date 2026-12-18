@@ -82,10 +82,13 @@
   `raoa.viewer.git-delta-compression=false`, in `RaoaViewerApplication`): photos and videos are compressed already, and the search
   (JGit phases "Getting sizes" and "Compressing objects") read every object of the repository once more, minutes for a 70 GB
   album on the hard disk. Existing deltas are still reused. "Finding sources" (one header read per object) stays.
-- The hourly repack job (`cronjob-repack.yaml`, script in `configmap-repack-script.yaml`) packs a repository with
-  `git repack -a -d -b` (`pack.window=0`) whenever it has loose objects, more than one pack or no bitmap index. Only a single pack
-  with a bitmap makes a clone start at once (measured on a 74 GiB album: minutes in "Finding sources" before, immediately after
-  the repack), because counting the objects then needs no walk and no header read per object.
+- The hourly repack job (`cronjob-repack.yaml`, script in `configmap-repack-script.yaml`) keeps every repository as one big pack with a bitmap
+  index plus a few small packs. Only a pack with a bitmap makes a clone start at once (measured on a 74 GiB album: minutes in "Finding
+  sources" before, immediately after `git repack -a -d -b`), because counting the objects then needs no walk. A full `repack -a -d -b` rewrites the whole
+  repository (31 min for 8 small dev albums, hours for a big one), so it runs only when a repository has no bitmap yet or more than 5 packs; a repository that
+  gets no bitmap (no commit) is not tried again until its packs change (git config `raoa.repackState`). New objects are only packed on their own
+  (`git repack -d`, seconds, the big pack and its bitmap stay): the viewer and the coordinator commit all the time, and repacking everything for
+  every loose object ran the job for hours every hour.
 - Autoscaling of the viewer (`hpa` in `values.yaml`): target 150 % of the CPU request (250m, i.e. 375m per pod), a pod is added only after
   120 s of load (`hpa.scaleUpStabilizationSeconds`) and at most one per minute, scale down after 20 minutes. The former 20 % (50m)
   was crossed by a single download of an original and scaled from 1 to 5 pods, which does not help: a download stays on one pod.
