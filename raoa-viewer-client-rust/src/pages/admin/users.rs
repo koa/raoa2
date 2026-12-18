@@ -205,7 +205,7 @@ pub fn UserEdit(props: &UserEditProps) -> Html {
         })
     };
 
-    let changed = membership_updates(&before.groups, &edit.groups, |group| (edit.id.clone(), group.to_string())).len() > 0
+    let changed = !membership_updates(&before.groups, &edit.groups, |group| (edit.id.clone(), group.to_string())).is_empty()
         || edit.albums != before.albums
         || edit.can_manage_users != before.can_manage_users
         || edit.is_editor != before.is_editor;

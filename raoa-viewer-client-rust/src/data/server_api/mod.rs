@@ -1,5 +1,4 @@
 use lazy_static::lazy_static;
-use log::error;
 use reqwest::header::InvalidHeaderValue;
 use thiserror::Error;
 use wasm_bindgen::JsCast;
@@ -60,15 +59,15 @@ pub enum Error {
     #[error("cannot fetch data")]
     Reqwest(#[from] reqwest::Error),
     #[error("error {0} from server")]
-    ResponseError(u16),
+    Status(u16),
 }
 
 pub async fn fetch_blob(access_token: &str, url: &str) -> Result<Response, Error> {
-    let mut opts = RequestInit::new();
-    opts.method("GET");
-    opts.mode(RequestMode::Cors);
+    let opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
 
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| Error::JS(e.into()))?;
+    let request = Request::new_with_str_and_init(url, &opts).map_err(|e| Error::JS(e.into()))?;
 
     request
         .headers()
@@ -86,6 +85,6 @@ pub async fn fetch_blob(access_token: &str, url: &str) -> Result<Response, Error
     if resp.ok() {
         Ok(resp)
     } else {
-        Err(Error::ResponseError(resp.status()))
+        Err(Error::Status(resp.status()))
     }
 }

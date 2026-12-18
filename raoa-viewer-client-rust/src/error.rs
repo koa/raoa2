@@ -3,7 +3,6 @@ use std::fmt::{Debug, Display, Formatter};
 
 use crate::data::server_api;
 use crate::data::storage::StorageError;
-use log::error;
 use patternfly_yew::prelude::{Alert, AlertGroup, AlertType};
 use reqwest::header::InvalidHeaderValue;
 use thiserror::Error;
@@ -52,11 +51,6 @@ pub enum FrontendError {
     JS(#[from] JavascriptError),
     #[error("Cannot convert json: {0}")]
     Serde(#[from] serde_json::Error),
-    #[error("Graphql Execution Error: {type_name} {errors:?}")]
-    Graphql {
-        type_name: &'static str,
-        errors: Vec<graphql_client::Error>,
-    },
     #[error("Error on http request: {0}")]
     Reqwest(#[from] reqwest::Error),
     #[error("Invalid http header: {0}")]
@@ -88,35 +82,6 @@ impl FrontendError {
                     <Alert inline=true title="Serialization Error" r#type={AlertType::Danger}>{AttrValue::from(serde_error.to_string())}</Alert>
                 </AlertGroup>
             },
-            FrontendError::Graphql { type_name, errors } => {
-                let graphql_error = errors.clone();
-                html! {
-                    <AlertGroup>
-                        <Alert inline=true title="Error from Server on " r#type={AlertType::Danger}>
-                            <ul>
-                        {
-                          graphql_error.iter().map(|error| {
-                                let message=&error.message;
-                                if let Some(path) = error
-                                    .path.as_ref()
-                                    .map(|p|
-                                        p.iter()
-                                            .map(|path| path.to_string())
-                                            .collect::<Vec<String>>()
-                                            .join("/")
-                                    )
-                                {
-                                    html!{<li>{message}{" at "}{path}</li>}
-                                }else{
-                                    html!{<li>{message}</li>}
-                                }
-                            }).collect::<Html>()
-                        }
-                            </ul>
-                        </Alert>
-                    </AlertGroup>
-                }
-            }
             FrontendError::Reqwest(reqwest_error) => html! {
                 <AlertGroup>
                     <Alert inline=true title="Cannot call Server" r#type={AlertType::Danger}>{AttrValue::from(reqwest_error.to_string())}</Alert>

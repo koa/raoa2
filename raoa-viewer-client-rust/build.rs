@@ -248,22 +248,23 @@ fn create_module(mut items: Vec<Item>, name: Ident) -> Item {
             use wasm_bindgen::prelude::wasm_bindgen;
         ),
     );
-    let swiper_options_mod = Item::Mod(ItemMod {
-        attrs: Default::default(),
+    
+    // generated code: the warnings about it are not worth a hand-written exception per item
+    Item::Mod(ItemMod {
+        attrs: vec![parse_quote!(#[allow(unused_imports, unused_variables, unused_parens, clippy::module_inception)])],
         vis: Visibility::Inherited,
         unsafety: None,
         mod_token: Default::default(),
         ident: name,
         content: Some((Brace::default(), items)),
         semi: None,
-    });
-    swiper_options_mod
+    })
 }
 
 fn append_field(items: &mut Vec<ForeignItem>, parent_type: Type, name: &str, ty: Type) {
     let js_name = Ident::new(&name.to_case(Case::Camel), Span::call_site());
     let setter = Ident::new(&format!("set_{name}"), Span::call_site());
-    let name = Ident::new(&name, Span::call_site());
+    let name = Ident::new(name, Span::call_site());
     items.push(parse_quote!(
         #[wasm_bindgen(method, getter,js_name=#js_name)]
         pub fn #name(this: &#parent_type) -> #ty;

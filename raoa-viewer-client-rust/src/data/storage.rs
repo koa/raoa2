@@ -1,4 +1,4 @@
-use std::{rc::Rc, time::Duration};
+use std::rc::Rc;
 
 use crate::data::server_api::graphql::model::DateTime;
 use log::info;
@@ -182,7 +182,7 @@ impl StorageAccess {
             .transaction(&[ALBUM_LIST, ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
         let entries_store = tx.store(ALBUM_ENTRIES)?;
         let key_value = JsValue::from_str(id);
-        let key = KeyRange::only(&key_value).map_err(|e| rexie::Error::IdbError(e))?;
+        let key = KeyRange::only(&key_value).map_err(rexie::Error::IdbError)?;
         let mut offset = 0;
         loop {
             let entries = entries_store
@@ -250,7 +250,7 @@ impl StorageAccess {
         let store = tx.store(ALBUM_ENTRIES)?;
         let index = store.index(ALBUM_ENTRIES_IDX_ALBUM)?;
         let key_value = JsValue::from_str(album_id);
-        let range = KeyRange::only(&key_value).map_err(|e| rexie::Error::IdbError(e))?;
+        let range = KeyRange::only(&key_value).map_err(rexie::Error::IdbError)?;
         let key = Some(range);
 
         let total_amount = index.count(key.clone()).await?;
@@ -270,7 +270,7 @@ impl StorageAccess {
             .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadOnly)?;
         let index = tx.store(PENDING_KEYWORDS)?.index(PENDING_KEYWORDS_IDX_ALBUM)?;
         let key_value = JsValue::from_str(album_id);
-        let range = KeyRange::only(&key_value).map_err(|e| rexie::Error::IdbError(e))?;
+        let range = KeyRange::only(&key_value).map_err(rexie::Error::IdbError)?;
         index
             .get_all(Some(range), None)
             .await?
@@ -351,9 +351,6 @@ impl AlbumDetails {
     pub fn id(&self) -> &str {
         &self.id
     }
-    pub fn name(&self) -> &str {
-        &self.name
-    }
     pub fn version(&self) -> &str {
         &self.version
     }
@@ -365,9 +362,10 @@ impl AlbumDetails {
     pub fn entry_count(&self) -> u32 {
         self.entry_count
     }
-    pub fn fnch_album_id(&self) -> Option<&str> {
-        self.fnch_album_id.as_deref()
+    pub fn name(&self) -> &str {
+        &self.name
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: Box<str>,
         name: Box<str>,
@@ -447,66 +445,6 @@ impl AlbumEntry {
     }
     pub fn entry_id(&self) -> &str {
         &self.entry_id
-    }
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-    pub fn target_width(&self) -> u32 {
-        self.target_width
-    }
-    pub fn target_height(&self) -> u32 {
-        self.target_height
-    }
-    pub fn created(&self) -> Option<&DateTime> {
-        self.created.as_ref()
-    }
-    pub fn keywords(&self) -> &[Box<str>] {
-        &self.keywords
-    }
-    pub fn camera_model(&self) -> Option<&str> {
-        self.camera_model.as_deref()
-    }
-    pub fn exposure_time(&self) -> Option<Duration> {
-        self.exposure_time.map(|t| Duration::from_nanos(t))
-    }
-    pub fn f_number(&self) -> Option<OrderedFloat<f32>> {
-        self.f_number
-    }
-    pub fn focal_length_35(&self) -> Option<OrderedFloat<f32>> {
-        self.focal_length_35
-    }
-    pub fn iso_speed_ratings(&self) -> Option<OrderedFloat<f32>> {
-        self.iso_speed_ratings
-    }
-    pub fn new(
-        album_id: Box<str>,
-        entry_id: Box<str>,
-        name: Box<str>,
-        target_width: u32,
-        target_height: u32,
-        created: Option<DateTime>,
-        keywords: Box<[Box<str>]>,
-        camera_model: Option<Box<str>>,
-        exposure_time: Option<Duration>,
-        f_number: Option<OrderedFloat<f32>>,
-        focal_length_35: Option<OrderedFloat<f32>>,
-        iso_speed_ratings: Option<OrderedFloat<f32>>,
-    ) -> Self {
-        Self {
-            album_id,
-            entry_id,
-            name,
-            target_width,
-            target_height,
-            created,
-            keywords,
-            camera_model,
-            exposure_time: exposure_time.map(|d| d.as_nanos() as u64),
-            f_number,
-            focal_length_35,
-            iso_speed_ratings,
-            content_type: None,
-        }
     }
 }
 #[cfg(test)]

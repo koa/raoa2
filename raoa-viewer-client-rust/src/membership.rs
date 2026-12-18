@@ -27,11 +27,8 @@ impl Period {
     pub fn is_valid(&self) -> bool {
         self.first() <= self.last()
     }
-    pub fn is_unlimited(&self) -> bool {
-        self.from.is_none() && self.until.is_none()
-    }
     /// The range as the instants of the server.
-    pub fn to_instants(&self) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
+    pub fn to_instants(self) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
         (
             self.from.and_then(start_of_day),
             self.until.and_then(|d| d.checked_add_days(Days::new(1))).and_then(start_of_day),

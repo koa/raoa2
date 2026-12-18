@@ -183,7 +183,7 @@ pub fn SideNav(props: &NavProps) -> Html {
 #[function_component]
 pub fn BottomTabs(props: &NavProps) -> Html {
     let info = &props.info;
-    let route = yew_nested_router::prelude::use_router::<AppRoute>().map(|router| router.active_target.clone()).flatten();
+    let route = yew_nested_router::prelude::use_router::<AppRoute>().and_then(|router| router.active_target.clone());
     let current = |check: fn(&AppRoute) -> bool| route.as_ref().is_some_and(check);
     let tab = |to: AppRoute, icon: Icon, label: &str, active: bool, count: usize| {
         let class = if active { "bottom-tab current" } else { "bottom-tab" };

@@ -17,7 +17,7 @@ use gloo::{events::{EventListener, EventListenerOptions}, storage::{LocalStorage
 use log::error;
 use patternfly_yew::prelude::{
     Alert, AlertType, Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress, SpaceItems,
-    Spinner, Stack,
+    Stack,
 };
 use std::{cell::Cell, cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
 use std::time::Duration;
@@ -95,7 +95,6 @@ pub struct SingleAlbum {
 enum ProcessingState {
     #[default]
     None,
-    FetchingInfinite,
     Progress(f64),
     Error(DataAccessError),
 }
@@ -103,7 +102,6 @@ enum ProcessingState {
 pub enum SingleAlbumMessage {
     /// the server reports a change of an album: read this one again when it is ours
     Live(crate::utils::live::AlbumEvent),
-    StartProgress,
     FinishProgress,
     EntryList(EntryList),
     UpdateProgress(f64),
@@ -509,14 +507,8 @@ impl Component for SingleAlbum {
                 self.filter_open = !self.filter_open;
                 true
             }
-            SingleAlbumMessage::StartProgress => {
-                self.processing = ProcessingState::FetchingInfinite;
-                true
-            }
             SingleAlbumMessage::FinishProgress => match &self.processing {
-                ProcessingState::None
-                | ProcessingState::FetchingInfinite
-                | ProcessingState::Progress(_) => {
+                ProcessingState::None | ProcessingState::Progress(_) => {
                     self.processing = ProcessingState::None;
                     true
                 }
@@ -809,7 +801,7 @@ impl Component for SingleAlbum {
             }
             let total = self.selected.len();
             let chips = counts.into_iter().map(|(keyword, count)| {
-                let name: Box<str> = Box::from(&*keyword);
+                let name: Box<str> = Box::from(keyword);
                 let onclick = link.callback(move |_| SingleAlbumMessage::ChangeTag(name.clone(), false));
                 yew::html_nested! {
                     <FlexItem>
@@ -908,7 +900,6 @@ impl Component for SingleAlbum {
         };
         let indicator = match &self.processing {
             ProcessingState::None => html! {},
-            ProcessingState::FetchingInfinite => html! {<Spinner/>},
             ProcessingState::Progress(value) => {
                 html! {<Progress description="Lade Album Inhalt" {value}/>}
             }

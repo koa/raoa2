@@ -74,7 +74,7 @@ impl Component for EntryHeader {
         }
     }
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
+    fn view(&self, _ctx: &Context<Self>) -> Html {
         html! {<>{
             if let Some(data)=&self.loaded_title{
                 html!(data)

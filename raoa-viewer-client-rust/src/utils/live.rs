@@ -56,17 +56,14 @@ impl LiveAlbums {
         let (task_alive, task_socket) = (alive.clone(), socket.clone());
         spawn_local(async move {
             while task_alive.get() {
-                match access.live_token().await {
-                    Some(token) => {
-                        let closed = connect(&token, &on_event, &task_socket);
-                        if let Some(closed) = closed {
-                            // wait until the connection ends
-                            while !closed.get() && task_alive.get() {
-                                sleep(Duration::from_secs(1)).await;
-                            }
+                if let Some(token) = access.live_token().await {
+                    let closed = connect(&token, &on_event, &task_socket);
+                    if let Some(closed) = closed {
+                        // wait until the connection ends
+                        while !closed.get() && task_alive.get() {
+                            sleep(Duration::from_secs(1)).await;
                         }
                     }
-                    None => {}
                 }
                 sleep(PAUSE).await;
             }

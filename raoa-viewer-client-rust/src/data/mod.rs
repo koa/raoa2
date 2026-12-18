@@ -2,7 +2,6 @@ use gloo::{
     file::ObjectUrl,
     storage::{LocalStorage, Storage},
 };
-use itertools::Itertools;
 use log::{error, info, warn};
 use lru::LruCache;
 use ordered_float::OrderedFloat;
@@ -75,7 +74,7 @@ impl PartialEq for MediaUrl {
 
 impl Debug for MediaUrl {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "MediaUrl: {}", self.0.to_string())
+        write!(f, "MediaUrl: {}", &*self.0)
     }
 }
 
@@ -280,7 +279,7 @@ impl DataAccess {
             for (idx, album) in responses.list_albums.iter().enumerate() {
                 if let Some(found_entry) =
                     existing_albums.remove(album.id.as_str()).filter(|entry| {
-                        Some(entry.version()) == album.version.as_ref().map(|x| x.as_str())
+                        Some(entry.version()) == album.version.as_deref()
                     })
                 {
                     all_albums.push(found_entry.clone());
@@ -326,7 +325,7 @@ impl DataAccess {
         album_id: &str,
     ) -> Result<Option<AlbumDetails>, DataAccessError> {
         let details = self.query_signed_in::<GetAlbumDetails>(
-            &token,
+            token,
             get_album_details::Variables {
                 album_id: album_id.to_string(),
             },
@@ -389,13 +388,6 @@ impl DataAccess {
         Ok(fetched)
     }
 
-    pub fn is_token_valid(&self) -> bool {
-        self.login_data
-            .borrow()
-            .as_ref()
-            .map(|s| s.is_token_valid())
-            .unwrap_or(false)
-    }
     pub async fn album_data(&self, id: &str) -> Result<Option<AlbumDetails>, DataAccessError> {
         let data = self
             .storage()
@@ -817,6 +809,8 @@ impl DataAccess {
         }
         Ok(())
     }
+    // the wasm client has one thread: the `Arc`s are shared with the futures, not between threads
+    #[allow(clippy::arc_with_non_send_sync)]
     pub async fn fetch_thumbnail(
         &self,
         entry: &AlbumEntry,

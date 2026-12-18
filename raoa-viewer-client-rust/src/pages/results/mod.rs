@@ -234,7 +234,7 @@ async fn load_photos(access: Rc<DataAccess>, id: &str) -> Vec<(i64, String)> {
 pub fn AlbumResults(props: &ResultsProps) -> Html {
     let access = use_context::<Rc<DataAccess>>();
     let state = use_state(|| None::<Result<Rc<Loaded>, LoadError>>);
-    let photos = use_state(|| Photos::default());
+    let photos = use_state(Photos::default);
     {
         let (access, photos, id) = (access.clone(), photos.clone(), props.id.clone());
         use_effect_with((access.is_some(), props.id.clone()), move |_| {

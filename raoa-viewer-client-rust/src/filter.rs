@@ -32,13 +32,6 @@ impl FilterParams {
     pub fn is_empty(&self) -> bool {
         *self == FilterParams::default()
     }
-    /// Number of the settings that are active (for the label of the panel).
-    pub fn active(&self) -> usize {
-        usize::from(self.media.is_some())
-            + usize::from(self.from.is_some() && self.until.is_some())
-            + usize::from(self.keywords.as_ref().is_some_and(|k| !k.0.is_empty()))
-            + usize::from(self.reduce.is_some_and(|r| r > 0))
-    }
     pub fn keyword_list(&self) -> &[Box<str>] {
         self.keywords.as_ref().map_or(&[], |k| &*k.0)
     }
@@ -109,11 +102,11 @@ impl FilterParams {
         if wanted.is_empty() {
             return true;
         }
-        let has = |w: &Box<str>| entry.keywords.contains(w);
+        let has = |w: &str| entry.keywords.iter().any(|k| &**k == w);
         if self.combine_or() {
-            wanted.iter().any(has)
+            wanted.iter().any(|w| has(w))
         } else {
-            wanted.iter().all(has)
+            wanted.iter().all(|w| has(w))
         }
     }
 
@@ -282,10 +275,5 @@ mod test {
         let tagged = facets(&FilterParams::default().toggle_keyword("Start"), &album());
         assert_eq!(tagged.days.iter().map(|d| d.1).sum::<usize>(), 2);
         assert_eq!(tagged.keywords[0].1, 3);
-    }
-    #[test]
-    fn active_settings_are_counted() {
-        let f = FilterParams::default().with_media(Some(MediaKind::Photo)).toggle_keyword("x").with_reduce(1000);
-        assert_eq!(f.active(), 3);
     }
 }

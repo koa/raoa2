@@ -252,7 +252,7 @@ pub fn GroupEdit(props: &GroupEditProps) -> Html {
     let changed = edit.name != before.name
         || edit.fnch != before.fnch
         || edit.timescoring != before.timescoring
-        || membership_updates(&before.users, &edit.users, |user| (user.to_string(), edit.id.clone())).len() > 0
+        || !membership_updates(&before.users, &edit.users, |user| (user.to_string(), edit.id.clone())).is_empty()
         || edit.albums != before.albums;
     let save = {
         let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());

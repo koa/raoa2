@@ -37,7 +37,6 @@ rexie = "0.6.2"
 chrono = "0.4.46"
 ordered-float = { version = "5.5.1", features = ["serde"] }
 wasm-bindgen-futures = "0.4.80"
-itertools = "0.15.0"
 gloo-events = "0.3.1"
 self_cell = "1.0.4"
 lru = "0.19.2"

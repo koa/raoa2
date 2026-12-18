@@ -16,10 +16,9 @@ use log::error;
 use patternfly_yew::prelude::{
     Alert, AlertType, Button, ButtonVariant, Flex, FlexItem, Icon, Label, Level, SpaceItems, Stack, StackItem, Title,
 };
-use std::ops::Deref;
 use std::{cmp::Ordering, rc::Rc};
 use tokio_stream::StreamExt;
-use wasm_bindgen::{closure::Closure, JsCast};
+use wasm_bindgen::JsCast;
 use web_sys::{Event, HtmlElement};
 use yew::{
     html, html::Scope, html_nested, platform::spawn_local, virtual_dom::VNode, Callback, Component,
@@ -37,7 +36,6 @@ pub struct SingleEntry {
     fullscreen: bool,
     fullscreen_listener: Option<gloo::events::EventListener>,
     slide_change_listener: Option<gloo::events::EventListener>,
-    processing_state: ProcessingState,
     entries_of_album: Box<[AlbumEntry]>,
     /// tag changes that wait for "Speichern" in the grid: shown here as well
     pending: std::collections::HashMap<Box<str>, crate::data::storage::PendingKeyword>,
@@ -61,18 +59,10 @@ pub struct SingleEntry {
     done_message: Option<Box<str>>,
 }
 #[derive(Debug, Default)]
-enum ProcessingState {
-    #[default]
-    None,
-    FetchingInfinite,
-    Progress(f64),
-    Error(DataAccessError),
-}
-#[derive(Debug, Default)]
 pub enum SingleEntryMessage {
     #[default]
     Noop,
-    OnSlideChange(Event),
+    OnSlideChange,
     UpdateDataFetch(DataFetchMessage<Box<[AlbumEntry]>>),
     PendingLoaded(Box<[crate::data::storage::PendingKeyword]>),
     ActivateEntry(Box<str>),
@@ -108,7 +98,7 @@ pub enum SingleEntryMessage {
 }
 /// What went wrong with an action of the detail panel (the text is made when it is shown).
 #[derive(Debug, thiserror::Error)]
-enum ActionError {
+pub enum ActionError {
     #[error("Herunterladen fehlgeschlagen: {0}")]
     Download(DataAccessError),
     #[error("{0}")]
@@ -159,7 +149,6 @@ impl Component for SingleEntry {
             fullscreen: false,
             fullscreen_listener: None,
             slide_change_listener: None,
-            processing_state: Default::default(),
             entries_of_album: Box::new([]),
             pending: Default::default(),
             tag_input: Default::default(),
@@ -191,7 +180,7 @@ impl Component for SingleEntry {
                 }
                 false
             }
-            SingleEntryMessage::OnSlideChange(_) => {
+            SingleEntryMessage::OnSlideChange => {
                 // after the transition: the slides get their new neighbours and the middle one is shown again
                 if let Some(swiper) = self.swiper() {
                     let replacement = match swiper.active_index() {
@@ -226,7 +215,7 @@ impl Component for SingleEntry {
                 let (store, delete) = crate::pending::change(
                     &self.pending,
                     &self.album_id,
-                    &[current.entry_id.clone()],
+                    std::slice::from_ref(&current.entry_id),
                     &keyword,
                     add,
                 );
@@ -283,18 +272,14 @@ impl Component for SingleEntry {
                     } else {
                         data
                     };
-                    self.processing_state = ProcessingState::None;
                     ctx.link()
                         .send_message(SingleEntryMessage::ActivateEntry(self.entry_id.clone()));
                     false
                 }
-                DataFetchMessage::Progress(p) => {
-                    self.processing_state = ProcessingState::Progress(p);
-                    true
-                }
+                DataFetchMessage::Progress(_) => false,
                 DataFetchMessage::Error(error) => {
-                    self.processing_state = ProcessingState::Error(error);
-                    true
+                    error!("Cannot load the entries of the album: {error}");
+                    false
                 }
             },
             SingleEntryMessage::ActivateEntry(entry_id) => {
@@ -336,10 +321,10 @@ impl Component for SingleEntry {
                         view: AlbumRoute::Entry {
                             id: self.entry_id.to_string(),
                             filter: ctx.props().filter.clone(),
-                            info: Some(true).filter(|_| ctx.props().info),
+                            info: ctx.props().info.then_some(true),
                         },
                     };
-                    if let Some(mut router_context) = self.router_context.clone() {
+                    if let Some(router_context) = self.router_context.clone() {
                         router_context.replace(target.clone());
                     }
                     true
@@ -414,7 +399,7 @@ impl Component for SingleEntry {
                 true
             }
             SingleEntryMessage::ToggleInfo => {
-                if let Some(mut router) = self.router_context.clone() {
+                if let Some(router) = self.router_context.clone() {
                     router.replace(AppRoute::Album {
                         id: self.album_id.to_string(),
                         view: AlbumRoute::Entry {
@@ -705,11 +690,10 @@ impl Component for SingleEntry {
                 }
             }
         }
-        if first_render {
-            if let Some(node) = self.image_slider_ref.cast::<HtmlElement>() {
+        if first_render && self.image_slider_ref.cast::<HtmlElement>().is_some() {
                 // The element is replaced by a new one a moment after the first render (the web component
                 // initializes itself), so a listener on the element would be lost: the events bubble to the document.
-                let slide_change = ctx.link().callback(SingleEntryMessage::OnSlideChange);
+                let slide_change = ctx.link().callback(|_: Event| SingleEntryMessage::OnSlideChange);
                 self.slide_change_listener = Some(gloo::events::EventListener::new(
                     &gloo::utils::document(),
                     "swiperslidechangetransitionend",
@@ -756,7 +740,6 @@ impl Component for SingleEntry {
                     }
                 });
             }
-        }
     }
 }
 

@@ -51,7 +51,7 @@ async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
             (u.id.into(), label.into())
         })
         .collect();
-    users.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    users.sort_by_key(|user| user.1.to_lowercase());
     Ok(Loaded { requests: requests.into(), users: users.into() })
 }
 

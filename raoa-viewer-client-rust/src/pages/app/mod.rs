@@ -5,7 +5,7 @@ use patternfly_yew::prelude::{BackdropViewer, Page, PageSidebar, Spinner, ToastV
 use web_sys::{Event, HtmlElement};
 use yew::{
     function_component, html, html_nested, platform::spawn_local, use_state_eq, Callback, Context,
-    ContextProvider, Html, Properties, TargetCast,
+    ContextProvider, Html, TargetCast,
 };
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
 

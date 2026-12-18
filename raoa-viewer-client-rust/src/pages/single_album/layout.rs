@@ -93,8 +93,8 @@ impl Layout {
             }
             let mut row_start = group_start;
             let mut sum = 0.0;
-            for idx in group_start..group_end {
-                let ratio = aspect_ratio(&entries[idx]);
+            for (idx, entry) in entries.iter().enumerate().take(group_end).skip(group_start) {
+                let ratio = aspect_ratio(entry);
                 if idx > row_start && sum + ratio > row_ratio * ROW_TOLERANCE {
                     items.push(Self::row(row_start, idx, sum, row_ratio, false));
                     row_start = idx;

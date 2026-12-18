@@ -118,6 +118,7 @@
   (`yew-nested-router` needs `FromStr`, which `Box<str>` lacks), GraphQL `Variables`, yew props and `html!` children
   (`AttrValue`/`String`, convert with `.to_string()` where it is drawn), functions that only format a text for display
   (`utils::locale`, `utils::storage::size`). `Box<str>::as_str()` is unstable: write `&*text` or `.as_ref()`.
+- `cargo clippy --target wasm32-unknown-unknown --all-targets -- --no-deps` is clean (apart from what `src/cast` has to say): keep it so, fix a warning instead of adding an `allow`. Exceptions that stay have a reason in a comment (generated swiper bindings get their `allow` in `build.rs`, the wrapper of the whole swiper api in `utils/swiper.rs`, `AuthRoute` because `#[derive(Target)]` writes complex types). `cargo clippy --fix` does not work here (it fails on the generated code): fix by hand.
 - patternfly-yew's `SearchInput` is a controlled field: pass `value` (the text as typed, lower-case it only when
   filtering), otherwise every key press resets the field and `onchange` gets just the last character. Test inputs
   with real key events (CDP `Input.insertText`), not only with a dispatched `input` event.

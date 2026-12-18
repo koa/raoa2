@@ -28,9 +28,6 @@ impl<Q: GraphQLQuery> GraphqlAccessError<Q> {
     pub fn is_unauthorized(&self) -> bool {
         matches!(self.detail, GraphqlAccessErrorDetail::Unauthorized)
     }
-    fn type_name() -> &'static str {
-        type_name::<Q>()
-    }
 }
 
 impl<Q> Debug for GraphqlAccessError<Q>

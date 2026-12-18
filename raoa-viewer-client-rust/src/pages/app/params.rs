@@ -31,7 +31,7 @@ macro_rules! list_type {
             fn from_parameter_value(value: &str) -> Option<Self> {
                 Some(Self(parse_list(value)))
             }
-            fn to_parameter_value(&self) -> Cow<str> {
+            fn to_parameter_value(&self) -> Cow<'_, str> {
                 render_list(&self.0).into()
             }
         }
@@ -62,7 +62,7 @@ impl SimpleParameterValue for Combine {
             _ => None,
         }
     }
-    fn to_parameter_value(&self) -> Cow<str> {
+    fn to_parameter_value(&self) -> Cow<'_, str> {
         match self {
             Self::And => "a",
             Self::Or => "o",
@@ -85,7 +85,7 @@ impl SimpleParameterValue for MediaKind {
             _ => None,
         }
     }
-    fn to_parameter_value(&self) -> Cow<str> {
+    fn to_parameter_value(&self) -> Cow<'_, str> {
         match self {
             Self::Photo => "p",
             Self::Video => "v",

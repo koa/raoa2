@@ -42,7 +42,6 @@ pub struct Image {
 pub enum ImageMessage {
     SetLength(u16),
     SetDataUrl(Arc<Mutex<MediaUrl>>, u16),
-    Resized,
 }
 
 impl Component for Image {
@@ -85,7 +84,6 @@ impl Component for Image {
                     false
                 }
             }
-            ImageMessage::Resized => true,
         }
     }
 

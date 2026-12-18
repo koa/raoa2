@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)] // the code that `#[derive(Target)]` writes for the optional query parameters
 use crate::{
     cast::Cast,
     pages::app::{
@@ -357,10 +358,6 @@ impl AppRoute {
             AppRoute::Auth { .. } => html! {"Anmeldung"},
         }
     }
-}
-
-fn not_yet(title: &str) -> Html {
-    html! {<p>{format!("{title}: noch nicht im neuen Client vorhanden")}</p>}
 }
 
 #[cfg(test)]

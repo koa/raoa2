@@ -197,7 +197,7 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
     let parts = root.get("parts").ok_or(ParseError::NoResults)?;
     let mut order: Vec<String> = Vec::new();
     let mut starters: HashMap<(String, String), Starter> = HashMap::new();
-    let mut entry = |class: &str, number: &str, order: &mut Vec<String>| -> (String, String) {
+    let entry = |class: &str, number: &str, order: &mut Vec<String>| -> (String, String) {
         if !order.iter().any(|c| c == class) {
             order.push(class.to_string());
         }

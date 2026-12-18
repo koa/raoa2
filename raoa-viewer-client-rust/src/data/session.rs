@@ -27,8 +27,8 @@ impl PartialEq for ParsedAndRaw {
         self.borrow_owner() == other.borrow_owner()
     }
 }
-#[allow(clippy::borrowed_box)]
-fn parse_token(t: &Box<str>) -> Option<Token<Header, Claims, Unverified>> {
+#[allow(clippy::borrowed_box)] // the signature that `ParsedAndRaw::new` asks for
+fn parse_token(t: &Box<str>) -> Option<Token<Header, Claims, Unverified<'_>>> {
     Token::<Header, Claims, Unverified<'_>>::parse_unverified(t).ok()
 }
 
@@ -52,9 +52,6 @@ impl UserSessionData {
 
     pub fn jwt(&self) -> &str {
         self.0.borrow_owner()
-    }
-    pub fn token(&self) -> Option<Token<Header, Claims, Unverified<'_>>> {
-        Token::<Header, Claims, Unverified<'_>>::parse_unverified(self.jwt()).ok()
     }
     #[allow(dead_code)]
     pub fn valid_until(&self) -> Option<SecondsSinceEpoch> {

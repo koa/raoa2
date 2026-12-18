@@ -11,6 +11,9 @@ use web_sys::{File, ProgressEvent, XmlHttpRequest};
 /// How often an upload is tried again after a failure.
 const RETRIES: usize = 3;
 
+/// The sender that reports the end of an upload once.
+type Finish = Rc<RefCell<Option<oneshot::Sender<Result<(), UploadError>>>>>;
+
 /// Why an upload failed. The text is made when it is shown.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum UploadError {
@@ -63,7 +66,7 @@ async fn upload_once(token: &str, name: &str, file: &File, progress: impl Fn(f64
 
     let (tx, rx) = oneshot::channel::<Result<(), UploadError>>();
     let tx = Rc::new(RefCell::new(Some(tx)));
-    let finish = |tx: &Rc<RefCell<Option<oneshot::Sender<Result<(), UploadError>>>>>, result: Result<(), UploadError>| {
+    let finish = |tx: &Finish, result: Result<(), UploadError>| {
         if let Some(tx) = tx.borrow_mut().take() {
             let _ = tx.send(result);
         }

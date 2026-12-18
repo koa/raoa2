@@ -14,6 +14,7 @@ pub struct Swiper {
     delegate: JsSwiper,
 }
 
+#[allow(dead_code)] // the wrapper of the whole js api, not only what the pages use today
 pub struct SwiperOptions {
     delegate: JsSwiperOptions,
 }
@@ -48,6 +49,7 @@ macro_rules! delegate_method {
     };
 }
 
+#[allow(dead_code)] // the wrapper of the whole js api, not only what the pages use today
 impl Swiper {
     pub fn new(element: HtmlElement) -> Result<Self, Error> {
         let delegate = swiper_of_element(element)?;
