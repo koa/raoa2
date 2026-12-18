@@ -7,6 +7,7 @@ import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.ListOptions;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodSpec;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
@@ -29,6 +30,8 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.Closeable;
 import java.net.URLEncoder;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -53,10 +56,16 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
     private final Map<Long, MonoSink<Boolean>> waitingForCompletion = Collections.synchronizedMap(new HashMap<>());
     private final Scheduler scheduler;
     private final KubernetesSerialization kubernetesSerialization;
+    private final Duration jobDeadline;
+    private final KubernetesClient kubernetesClient;
     private Watch watch;
+    /** A pod may run this long beyond the deadline before the coordinator gives up on it (the node is gone). */
+    static final Duration STUCK_GRACE = Duration.ofMinutes(15);
 
     public KubernetesMediaProcessor(final KubernetesClient kubernetesClient, final CoordinatorProperties properties,
             ScheduledExecutorService executorService) {
+        this.kubernetesClient = kubernetesClient;
+        jobDeadline = properties.getJobDeadline();
         kubernetesSerialization = kubernetesClient.getKubernetesSerialization();
         jobs = kubernetesClient.batch().v1().jobs();
         mediaProcessorTemplate = properties.getMediaProcessorTemplate();
@@ -96,6 +105,7 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
             try {
                 final List<Job> items = jobs.list(createListOptions()).getItems();
                 items.forEach(jobStatusConsumer);
+                items.forEach(this::deleteIfStuck);
                 startWatch(jobStatusConsumer, executorService);
             } catch (Exception ex) {
                 log.warn("Error polling", ex);
@@ -103,6 +113,32 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
         }, 1, 1, TimeUnit.MINUTES);
 
         startWatch(jobStatusConsumer, executorService);
+    }
+
+    /**
+     * Kubernetes ends a pod after the deadline, but not when its node is gone: the pod stays "running" and the album
+     * would wait for ever. A job whose pod started longer ago than the deadline plus a grace time is reported as failed
+     * and deleted.
+     */
+    private void deleteIfStuck(final Job job) {
+        final String name = job.getMetadata().getName();
+        final List<Pod> pods = kubernetesClient.pods().withLabel("job-name", name).list().getItems();
+        if (!hasStuckPod(pods, Instant.now().minus(jobDeadline).minus(STUCK_GRACE)))
+            return;
+        log.warn("Job {} is still running more than {} after the start of its pod, give up on it", name, jobDeadline);
+        final MonoSink<Boolean> waitingSink = waitingForCompletion
+                .remove(Long.parseLong(job.getMetadata().getLabels().get("job-id")));
+        if (waitingSink != null)
+            waitingSink.success(false);
+        jobs.withName(name).delete();
+    }
+
+    /** Whether a pod that is neither finished nor failed was started before {@code startedBefore}. */
+    static boolean hasStuckPod(final Collection<Pod> pods, final Instant startedBefore) {
+        return pods.stream().map(Pod::getStatus)
+                .filter(status -> status != null && status.getStartTime() != null
+                        && !"Succeeded".equals(status.getPhase()) && !"Failed".equals(status.getPhase()))
+                .anyMatch(status -> Instant.parse(status.getStartTime()).isBefore(startedBefore));
     }
 
     @NotNull
@@ -158,6 +194,8 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
             metadata.setName("raoa-job-ref-" + jobId);
             final PodSpec podSpec = jobData.getSpec().getTemplate().getSpec();
             podSpec.getSecurityContext().getSupplementalGroups().add(44l);
+            podSpec.setActiveDeadlineSeconds(jobDeadline.toSeconds());
+            jobData.getSpec().setBackoffLimit(2);
             final Container processorContainer = podSpec.getContainers().stream()
                     .filter(container -> container.getName().equals("media-processor")).findFirst()
                     .orElseThrow(() -> new RuntimeException("No container named media-processor"));

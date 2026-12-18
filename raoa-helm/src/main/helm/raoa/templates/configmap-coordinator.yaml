@@ -7,6 +7,7 @@ metadata:
 data:
   {{ include "raoa.common.config" . | nindent 2}}
   {{ toYaml .Values.coordinatorSettings | nindent 2 }}
+  raoa.coordinator.jobDeadline: {{ .Values.processorJobDeadline | quote }}
   raoa.coordinator.thumbnailCleanup.enabled: {{ .Values.thumbnailCleanup.enabled | quote }}
   raoa.coordinator.thumbnailCleanup.dryRun: {{ .Values.thumbnailCleanup.dryRun | quote }}
   raoa.coordinator.videoResourceName: {{ .Values.videoEncoder.deviceResource | quote }}

@@ -19,6 +19,9 @@ priorityClass:
 #viewer: raoa-essential
 
 imageProcessorCount: 3
+# How long the pod of a media processor job may run, counted from the start of the pod (not from the creation of the job: a
+# video job that waits for the device does not count). After that Kubernetes ends the pod and the coordinator gives up on the job.
+processorJobDeadline: 3h
 
 imagePullSecrets: [ ]
 nameOverride: ""

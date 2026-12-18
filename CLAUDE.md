@@ -91,6 +91,12 @@
   every loose object ran the job for hours every hour. Loose objects that stay after a repack are unreachable (measured on a production album: 9 loose,
   `prune-packable: 0`, `git prune --dry-run` lists them): repack never removes them, so the job runs `git prune --expire=<repack.pruneExpire>` (default `1.day.ago`: the objects of a push or
   commit exist before its ref is set, which takes hours at most; git itself uses 2 weeks) once a day per repository (git config `raoa.pruneTime`).
+- A media processor job must end: the coordinator sets `activeDeadlineSeconds` on the **pod** (`raoa.coordinator.job-deadline`, helm
+  `processorJobDeadline`, default 3 h) and `backoffLimit` 2 on the job. The deadline of a pod counts from its start, that of a job from its
+  creation, and a video job waits for the single `devic.es/video` while it is pending: with the job deadline the later ones would fail without
+  having run. Kubernetes cannot end a pod whose node is gone, so the coordinator's minute poll (`KubernetesMediaProcessor.deleteIfStuck`) also
+  reports a job as failed and deletes it when a pod that is neither finished nor failed started more than the deadline plus 15 min ago. It reads
+  the pods through the `view` cluster role that the service account has (the role `job-coordinator` only has the jobs).
 - Autoscaling of the viewer (`hpa` in `values.yaml`): target 150 % of the CPU request (250m, i.e. 375m per pod), a pod is added only after
   120 s of load (`hpa.scaleUpStabilizationSeconds`) and at most one per minute, scale down after 20 minutes. The former 20 % (50m)
   was crossed by a single download of an original and scaled from 1 to 5 pods, which does not help: a download stays on one pod.
