@@ -64,6 +64,10 @@ security:
   #    jwkSetUri: https://login.example.org/.well-known/jwks.json
 monitoring:
   enabled: true
+  # Grafana dashboard (ConfigMap with the label grafana_dashboard, picked up by the Grafana sidecar). Leave it off where
+  # the deployment chart (raoa-prod) brings its own copy of the dashboard under another name.
+  dashboard:
+    enabled: false
 # Removal of previews of vanished files and albums (coordinator, see CLAUDE.md "ThumbnailCleanup"): dryRun only logs and
 # counts (raoa_thumbnail_cleanup_orphan_*), set it to false when those numbers look right.
 thumbnailCleanup:
