@@ -23,6 +23,9 @@ use yew::{
 const PAST: usize = 15;
 const UPCOMING: usize = 50;
 
+/// A cast command that is started later (the buttons only keep the function that makes it).
+type CastFuture = std::pin::Pin<Box<dyn Future<Output = Result<(), CastError>>>>;
+
 type Message = UseStateHandle<Option<Result<Sent, CastError>>>;
 
 /// Runs a command and shows its error.
@@ -109,7 +112,7 @@ fn Now(props: &NowProps) -> Html {
         });
     }
     let message = &props.message;
-    let command = |f: fn() -> std::pin::Pin<Box<dyn Future<Output = Result<(), CastError>>>>| {
+    let command = |f: fn() -> CastFuture| {
         let message = message.clone();
         Callback::from(move |_: MouseEvent| run(&message, f()))
     };
