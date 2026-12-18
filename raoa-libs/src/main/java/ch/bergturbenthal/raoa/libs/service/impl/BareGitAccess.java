@@ -92,6 +92,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class BareGitAccess implements GitAccess {
     public static final String METADATA_FILENAME = ".raoa.json";
+    private static final String MASTER_REF = "refs/heads/master";
     private static final Duration REPOSITORY_CACHE_TIME = Duration.ofSeconds(20);
     private static final ObjectWriter albumMetaWriter;
     private static final com.fasterxml.jackson.databind.ObjectReader albumMetaRader;
@@ -283,7 +284,7 @@ public class BareGitAccess implements GitAccess {
     private Mono<Ref> findMasterRef() {
         return cachedMasterRef.updateAndGet(refMono -> Objects.requireNonNullElseGet(refMono,
                 () -> repository.map(Repository::getRefDatabase)
-                        .flatMap(db -> asyncService.asyncMono(() -> db.findRef("master")))
+                        .flatMap(db -> asyncService.asyncMono(() -> db.findRef(MASTER_REF)))
                         .cache(REPOSITORY_CACHE_TIME)))
         // .publishOn(processScheduler)
         ;
@@ -543,7 +544,12 @@ public class BareGitAccess implements GitAccess {
                         objectInserter.flush();
 
                         RevCommit revCommit = rep.parseCommit(commitId);
-                        RefUpdate ru = rep.updateRef(Constants.HEAD);
+                        // the branch that is read is "master", so it is the one to update: HEAD may point to another
+                        // branch
+                        // ("nomaster", a trick of the old sync scripts), then an update of HEAD writes to that branch
+                        // and
+                        // the check of the old id against master fails for good
+                        RefUpdate ru = rep.updateRef(MASTER_REF);
                         ru.setNewObjectId(commitId);
                         ru.setRefLogMessage("auto import" + revCommit.getShortMessage(), false);
                         masterRef.map(Ref::getObjectId).ifPresent(ru::setExpectedOldObjectId);
@@ -639,7 +645,7 @@ public class BareGitAccess implements GitAccess {
     private static String describeRefState(final Repository rep, final RefUpdate update) {
         final StringBuilder text = new StringBuilder(" (expected old id ").append(update.getExpectedOldObjectId());
         try {
-            final Ref current = rep.getRefDatabase().exactRef("refs/heads/master");
+            final Ref current = rep.getRefDatabase().exactRef(MASTER_REF);
             text.append(", master on disk ").append(current == null ? "missing" : current.getObjectId().name());
         } catch (IOException e) {
             text.append(", master unreadable: ").append(e.getMessage());

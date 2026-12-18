@@ -217,4 +217,22 @@ class BareAlbumListTest {
         assertTrue(error.getMessage().startsWith("Lock Failure committing .raoa.json"), error.getMessage());
         assertTrue(error.getMessage().contains("refs/heads/master.lock exists"), error.getMessage());
     }
+
+    @Test
+    void updatesMasterAlsoWhenHeadPointsToAnotherBranch() throws Exception {
+        final UUID id = albumList.createAlbum(List.of("2026", "nomaster")).block(Duration.ofSeconds(30));
+        final var access = albumList.getAlbum(id).block(Duration.ofSeconds(30));
+        final var repository = access.getRepository().block(Duration.ofSeconds(30));
+        // repositories of the old sync scripts: HEAD points to a branch that is not the one that is read
+        final var link = repository.getRefDatabase().newUpdate("HEAD", false);
+        assertEquals(org.eclipse.jgit.lib.RefUpdate.Result.FORCED, link.link("refs/heads/nomaster"));
+        access.forgetCachedState();
+
+        final var context = ch.bergturbenthal.raoa.libs.service.Updater.CommitContext.builder().message("x").build();
+        assertTrue(access.updateMetadata(meta -> meta.toBuilder().titleEntry("cover.jpg").build(), context)
+                .block(Duration.ofSeconds(30)));
+        Thread.sleep(300);
+        assertEquals("cover.jpg", access.getMetadata().block(Duration.ofSeconds(30)).getTitleEntry());
+        assertNull(repository.getRefDatabase().exactRef("refs/heads/nomaster"), "nomaster is not touched");
+    }
 }
