@@ -90,6 +90,18 @@
   120 s of load (`hpa.scaleUpStabilizationSeconds`) and at most one per minute, scale down after 20 minutes. The former 20 % (50m)
   was crossed by a single download of an original and scaled from 1 to 5 pods, which does not help: a download stays on one pod.
   A deployment chart that sets its own `hpa.metrics` (raoa-prod) has to follow.
+- Previews (thumbnail dir `<album uuid>/<size>/<ab>/<rest of the object id>.jpg|.mp4`) are named after the object id of the file in the
+  git tree, so a replaced or deleted photo, a deleted album, the 100 pixel video previews of earlier versions and unfinished
+  temp files (`*-tmp.jpg`, `*-tmp.mp4`, uuid names) stay behind. `ThumbnailCleanup` (coordinator, every `interval`, default 6 h)
+  removes them: a media file in the tree of the album keeps its previews; files younger than `min-age` (24 h) stay; an album whose
+  tree reads as empty is left alone; the directory of a vanished album goes only when it was missing in two runs in a row (the album
+  list skips a repository that cannot be read for a moment). **Dry run is the default**
+  (`raoa.coordinator.thumbnail-cleanup.dry-run`, helm `thumbnailCleanup.dryRun`): it logs and sets `raoa_thumbnail_cleanup_orphan_files/bytes`;
+  switch it off when those numbers look right. Further metrics: `raoa_thumbnail_cleanup_seconds`, `_deleted_files_total`,
+  `_deleted_bytes_total`, `_failures_total`, `_last_run`.
+- Grafana dashboard: `templates/dashboard-raoa.yaml` (`monitoring.dashboard.enabled`, default off because raoa-prod has its own
+  copy under the name `raoa`): downloads per user, autoscaling (needs kube-state-metrics), CPU, heap, album scan and preview cleanup.
+  The legends are Helm-escaped (`{{`{{user}}`}}`), render it with `helm template` and parse the JSON when changing it.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.
