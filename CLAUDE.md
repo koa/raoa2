@@ -88,7 +88,9 @@
   repository (31 min for 8 small dev albums, hours for a big one), so it runs only when a repository has no bitmap yet or more than 5 packs; a repository that
   gets no bitmap (no commit) is not tried again until its packs change (git config `raoa.repackState`). New objects are only packed on their own
   (`git repack -d`, seconds, the big pack and its bitmap stay): the viewer and the coordinator commit all the time, and repacking everything for
-  every loose object ran the job for hours every hour.
+  every loose object ran the job for hours every hour. Loose objects that stay after a repack are unreachable (measured on a production album: 9 loose,
+  `prune-packable: 0`, `git prune --dry-run` lists them): repack never removes them, so the job runs `git prune --expire=2.weeks.ago` once a day
+  per repository (git config `raoa.pruneTime`).
 - Autoscaling of the viewer (`hpa` in `values.yaml`): target 150 % of the CPU request (250m, i.e. 375m per pod), a pod is added only after
   120 s of load (`hpa.scaleUpStabilizationSeconds`) and at most one per minute, scale down after 20 minutes. The former 20 % (50m)
   was crossed by a single download of an original and scaled from 1 to 5 pods, which does not help: a download stays on one pod.
