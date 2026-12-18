@@ -66,6 +66,21 @@ monitoring:
   enabled: true
 importer:
   enabled: false
+# Deployment with git and a shell on the data volumes (/data, /cache, /import) for analyses by hand. 0 replicas until
+# scaled up: kubectl scale deploy/<fullname>-toolbox --replicas=1; kubectl exec -it deploy/<fullname>-toolbox -- sh
+# readOnly: false is needed to try a repack or other changes (the pod runs as the user of the application).
+toolbox:
+  enabled: true
+  replicas: 0
+  readOnly: true
+  image: docker.io/alpine/git:v2.30.2
+  resources:
+    limits:
+      cpu: "4"
+      memory: 2Gi
+    requests:
+      cpu: 100m
+      memory: 64Mi
 repack:
   enabled: true
   image: docker.io/alpine/git:v2.30.2

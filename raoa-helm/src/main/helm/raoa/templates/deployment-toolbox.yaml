@@ -1,0 +1,57 @@
+{{- if .Values.toolbox.enabled }}
+# Pod with git and a shell next to the data volumes, for analyses and debugging by hand (the other images are distroless
+# or have no git). Starts with 0 replicas: `kubectl scale deploy/<name>-toolbox --replicas=1`, then
+# `kubectl exec -it deploy/<name>-toolbox -- sh`; scale back to 0 when done.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "raoa.fullname" . }}-toolbox
+  labels:
+  {{- include "raoa.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.toolbox.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "raoa.name" . }}-toolbox
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "raoa.name" . }}-toolbox
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+      {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: toolbox
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.toolbox.image }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sleep", "infinity"]
+          volumeMounts:
+            - mountPath: /data
+              name: data
+              readOnly: {{ .Values.toolbox.readOnly }}
+            - mountPath: /cache
+              name: shared-cache
+              readOnly: {{ .Values.toolbox.readOnly }}
+            - mountPath: /import
+              name: shared-import
+              readOnly: {{ .Values.toolbox.readOnly }}
+          resources:
+            {{- toYaml .Values.toolbox.resources | nindent 12 }}
+      volumes:
+        - name: data
+          {{- include "raoa.dataVolume" . | nindent 10 }}
+        - name: shared-cache
+          {{- include "raoa.cacheVolume" . | nindent 10 }}
+        - name: shared-import
+          {{- include "raoa.importVolume" . | nindent 10 }}
+{{- end }}

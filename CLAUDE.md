@@ -173,6 +173,12 @@
   name: with a fixed name the service worker and the http cache kept an old copy that did not match the new wasm. The page
   shows a diagnostics text (`raoaCast.diagnostics()`) with the SDK answer and the events; ask for it when a device fails. "Connected" needs `session.status === "connected"` (the SDK keeps handing out a session whose connection broke); a refused command (`lastError`) and the stop reason of the receiver (`idleReason`, e.g. `ERROR`) are shown on the page and logged (`command failed:`, `player …`, `session update …`).
 
+- Helm `toolbox` (`templates/deployment-toolbox.yaml`): a deployment with git and a shell on the volumes `/data` (repositories),
+  `/cache` and `/import`, **0 replicas** by default, for analyses by hand because the application images are distroless or
+  have no git: `kubectl scale deploy/<fullname>-toolbox --replicas=1`, `kubectl exec -it deploy/<fullname>-toolbox -- sh`,
+  scale back to 0 afterwards. Mounts read-only (`toolbox.readOnly: false` to try a repack). Not to be confused with `debug`
+  (that switches on the Java debugger of viewer and coordinator).
+
 ## Environment
 
 - Claude runs in a Podman container; anything written outside the project directory (including
