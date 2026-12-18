@@ -30,12 +30,12 @@
   - Geändert: `MultiIssuerJwtDecoder` wählt den Anbieter nach `iss` und prüft Audience und Aussteller je Anbieter. Zweiter Anbieter: PocketID (`https://login.berg-turbenthal.ch`), konfiguriert über Helm `security.authProviders`. Google bleibt unverändert. Fehlt `email_verified` im Token, schlägt `requestAccess` nicht mehr mit einer NullPointerException fehl. Der Admin ordnet eine Zugriffsanfrage einem bestehenden Benutzer zu (`assignRequestToUser`). Der Rust-Client zeigt die Anbieterwahl auf der Login-Seite und meldet per Redirect an. Der Angular-Client hat ebenfalls eine Anbieterwahl (deprecated, nicht im Browser getestet).
 # Performance Probleme
 Konzept: Elasticsearch-DB und Cache auf SSD, Original-Medien auf HDD
-- **[TEILWEISE ERLEDIGT: auf der Dev-Umgebung (Ryzen 9 7900X3D, VAAPI) getestet und funktionsfähig, Produktion noch nicht umgestellt]** - HW-Beschleunigung bei Video-Skalierung funktioniert meistens nicht
+- **[ERLEDIGT: VAAPI-Encoding funktioniert sehr gut (Dezember 2026); weitere Optimierungen nur bei Bedarf]** - HW-Beschleunigung bei Video-Skalierung funktioniert meistens nicht
   - Einstellung: `videoEncoder.mode: vaapi` im Chart (Standard `legacy` = unverändert). Ergebnisse stehen mit `logFile: /cache/hwenc.log` in einer Datei, weil die Job-Pods gelöscht werden.
   - Messung (7:25 min, 1080p60, 1,39 GB): Hybridkette (CPU dekodiert und skaliert, GPU encodiert) 68 s / 94 s / 131 s für 800 / 1600 / 1080p, zusammen rund 1,5-fache Echtzeit. Software braucht für ein 10-min-Video über eine Stunde.
   - Die volle GPU-Kette (`vaapiFullHardware`) ist schneller, hängt aber auf dieser AMD-iGPU ab 1280×720. Dekodieren auf der GPU (`vaapiHwDecode`) ist rund 30-40 % langsamer und bleibt aus.
   - Die 100-Pixel-Video-Vorschau entfällt (der Client spielt Videos nur ab 800 Pixeln).
-  - Offen: Alle Stufen in einem ffmpeg-Aufruf, damit die Quelle nur einmal dekodiert wird (die CPU-Dekodierung ist der grösste Zeitposten). Zielbitrate prüfen (4000 kbit/s je Megapixel, 1080p-Vorschau 479 MB bei 1,39 GB Quelle). Intel/NVIDIA nicht getestet.
+  - Möglich, aber nicht nötig: Alle Stufen in einem ffmpeg-Aufruf, damit die Quelle nur einmal dekodiert wird (die CPU-Dekodierung ist der grösste Zeitposten). Zielbitrate prüfen (4000 kbit/s je Megapixel, 1080p-Vorschau 479 MB bei 1,39 GB Quelle). Intel/NVIDIA nicht getestet.
 - **[OFFEN]** - git clone von grossen Alben ist sehr langsam
 - **[TEILWEISE: Analyse im Poller <10 ms/Album gemessen, Wirkung in Produktion ungeprüft]** - Analyse der fehlenden Bilder/Videos bei grossen Alben (um den Media-Processor zu starten) ist extrem langsam
 - **[OFFEN – Messung in Produktion nötig]** - Download von Original-Dateien (Foto oder Video) ist oft so langsam, dass der Client ein Timeout bringt. Beim 2. Versuch klappt es dann oft
