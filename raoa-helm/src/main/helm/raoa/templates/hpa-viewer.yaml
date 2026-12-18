@@ -8,6 +8,12 @@ metadata:
 spec:
   maxReplicas: {{ default 3 .Values.hpa.maxReplicas }}
   behavior:
+    scaleUp:
+      stabilizationWindowSeconds: {{ default 120 .Values.hpa.scaleUpStabilizationSeconds }}
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
     scaleDown:
       stabilizationWindowSeconds: 1200
   metrics:

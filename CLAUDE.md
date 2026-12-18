@@ -86,6 +86,10 @@
   `git repack -a -d -b` (`pack.window=0`) whenever it has loose objects, more than one pack or no bitmap index. Only a single pack
   with a bitmap makes a clone start at once (measured on a 74 GiB album: minutes in "Finding sources" before, immediately after
   the repack), because counting the objects then needs no walk and no header read per object.
+- Autoscaling of the viewer (`hpa` in `values.yaml`): target 150 % of the CPU request (250m, i.e. 375m per pod), a pod is added only after
+  120 s of load (`hpa.scaleUpStabilizationSeconds`) and at most one per minute, scale down after 20 minutes. The former 20 % (50m)
+  was crossed by a single download of an original and scaled from 1 to 5 pods, which does not help: a download stays on one pod.
+  A deployment chart that sets its own `hpa.metrics` (raoa-prod) has to follow.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.

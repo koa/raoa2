@@ -115,14 +115,19 @@ gateway:
   hostnames: [ ]
   httproute:
     annotations: [ ]
+# Autoscaling of the viewer: the target is a share of the CPU request (viewerResources.requests.cpu, 250m), so 150 means
+# 375m per pod on average. 20 (50m) was crossed by a single download of an original, which scaled from 1 to 5 pods
+# without helping: a download stays on one pod. A pod is only added when the load lasts longer than
+# scaleUpStabilizationSeconds, and one pod per minute at most; scaling down waits 20 minutes.
 hpa:
   enable: true
   maxReplicas: 5
+  scaleUpStabilizationSeconds: 120
   metrics:
     - resource:
         name: cpu
         target:
-          averageUtilization: 20
+          averageUtilization: 150
           type: Utilization
       type: Resource
 data:
