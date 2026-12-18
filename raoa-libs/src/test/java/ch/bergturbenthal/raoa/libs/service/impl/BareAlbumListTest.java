@@ -175,4 +175,30 @@ class BareAlbumListTest {
         other.autoaddRefreshOnMiss = Duration.ZERO;
         assertEquals(id, other.albumOf(photo).block(Duration.ofSeconds(30)));
     }
+
+    @Test
+    void updatesAnAlbumThatAnotherProcessCommittedToMeanwhile() throws Exception {
+        final UUID id = albumList.createAlbum(List.of("2026", "shared")).block(Duration.ofSeconds(30));
+        final var access = albumList.getAlbum(id).block(Duration.ofSeconds(30));
+        // reads (and so caches) the state of the repository, as a request of the viewer does
+        assertNotNull(access.getMetadata().block(Duration.ofSeconds(30)));
+
+        // another pod commits to the same repository: its own access, so the cache above does not see it
+        final java.io.File gitDir = access.getRepository().block(Duration.ofSeconds(30)).getDirectory();
+        final var other = BareGitAccess.accessOf(gitDir.toPath(), Path.of("shared"),
+                new ExecutorAsyncService(executor, Optional.of(meterRegistry)),
+                reactor.core.scheduler.Schedulers.immediate(), meterRegistry);
+        final var context = ch.bergturbenthal.raoa.libs.service.Updater.CommitContext.builder().message("other")
+                .build();
+        assertTrue(other.updateMetadata(meta -> meta.toBuilder().albumTitle("from the other pod").build(), context)
+                .block(Duration.ofSeconds(30)));
+
+        // before: "Lock Failure committing .raoa.json"
+        assertTrue(access.updateMetadata(meta -> meta.toBuilder().titleEntry("cover.jpg").build(), context)
+                .block(Duration.ofSeconds(30)));
+        Thread.sleep(300); // the metadata of an access is kept for 100 ms
+        final var result = access.getMetadata().block(Duration.ofSeconds(30));
+        assertEquals("cover.jpg", result.getTitleEntry());
+        assertEquals("from the other pod", result.getAlbumTitle(), "the change of the other pod is not lost");
+    }
 }

@@ -104,6 +104,8 @@ public class BareGitAccess implements GitAccess {
 
     private final Mono<Repository> repository;
     private final Mono<AlbumMeta> albumMetaSupplier;
+    /** The metadata as they are in the repository now (no short cache): the base of a change. */
+    private final Mono<AlbumMeta> freshMetaSupplier;
     private final MeterRegistry meterRegistry;
     private final Path relativePath;
     private final AsyncService asyncService;
@@ -123,28 +125,34 @@ public class BareGitAccess implements GitAccess {
                 .asyncMono(() -> new FileRepositoryBuilder().setGitDir(path.toFile()).readEnvironment().build())
                 .cache(REPOSITORY_CACHE_TIME);
 
-        metaIfExists = readObject(METADATA_FILENAME).flatMap(l -> createAsyncMonoOptional(() -> {
-            try (final ObjectStream src = l.openStream()) {
-                return Optional.of(albumMetaRader.<AlbumMeta> readValue(src));
-            } catch (MissingObjectException e) {
-                return Optional.empty();
-            }
-        })).flatMap(data -> {
-            if (data.getAlbumId() == null) {
-                final AlbumMeta.AlbumMetaBuilder albumMetaBuilder = data.toBuilder();
-                final AlbumMeta updatedMeta = albumMetaBuilder.albumId(UUID.randomUUID()).build();
-                return writeNewMetadata(updatedMeta, Updater.CommitContext.builder().message("set album id").build())
-                        .flatMap(Updater::close).thenReturn(updatedMeta);
-            } else {
-                return Mono.just(data);
-            }
-        }).cache(Duration.ofMillis(100));
-        albumMetaSupplier = metaIfExists.switchIfEmpty(Mono.defer(() -> createName().flatMap(name -> {
+        // deferred: `readObject` takes the cached ref and tree when it is called, so without `defer` they would be the
+        // ones of the constructor and `forgetCachedState` would never reach the metadata
+        final Mono<AlbumMeta> metaIfExistsUncached = Mono.defer(() -> readObject(METADATA_FILENAME))
+                .flatMap(l -> createAsyncMonoOptional(() -> {
+                    try (final ObjectStream src = l.openStream()) {
+                        return Optional.of(albumMetaRader.<AlbumMeta> readValue(src));
+                    } catch (MissingObjectException e) {
+                        return Optional.empty();
+                    }
+                })).flatMap(data -> {
+                    if (data.getAlbumId() == null) {
+                        final AlbumMeta.AlbumMetaBuilder albumMetaBuilder = data.toBuilder();
+                        final AlbumMeta updatedMeta = albumMetaBuilder.albumId(UUID.randomUUID()).build();
+                        return writeNewMetadata(updatedMeta,
+                                Updater.CommitContext.builder().message("set album id").build()).flatMap(Updater::close)
+                                        .thenReturn(updatedMeta);
+                    } else {
+                        return Mono.just(data);
+                    }
+                });
+        metaIfExists = metaIfExistsUncached.cache(Duration.ofMillis(100));
+        freshMetaSupplier = metaIfExistsUncached.switchIfEmpty(Mono.defer(() -> createName().flatMap(name -> {
             final UUID uuid = UUID.randomUUID();
             final AlbumMeta newMetadata = AlbumMeta.builder().albumId(uuid).albumTitle(name).build();
             return writeNewMetadata(newMetadata, Updater.CommitContext.builder().message("create metadata").build())
                     .flatMap(Updater::close).thenReturn(newMetadata);
-        }))).retryWhen(Retry.backoff(5, Duration.ofMillis(500))).cache(Duration.ofMillis(100));
+        }))).retryWhen(Retry.backoff(5, Duration.ofMillis(500)));
+        albumMetaSupplier = freshMetaSupplier.cache(Duration.ofMillis(100));
     }
 
     public static BareGitAccess accessOf(Path path, final Path relativePath, AsyncService ioScheduler,
@@ -345,7 +353,15 @@ public class BareGitAccess implements GitAccess {
 
     @Override
     public Mono<Updater> createUpdater() {
+        // the ref and the tree are cached for a while, but another pod may have committed since: an update starts from
+        // what is in the repository now (with a stale ref the commit fails with "Lock Failure")
+        return Mono.defer(() -> {
+            forgetCachedState();
+            return createUpdaterOnCurrentState();
+        });
+    }
 
+    private Mono<Updater> createUpdaterOnCurrentState() {
         return repository.flatMap(
                 rep -> findMasterRef().flatMap(r -> readTree(r).map(t -> Tuples.of(Optional.of(r), Optional.of(t))))
                         .defaultIfEmpty(Tuples.of(Optional.empty(), Optional.empty()))
@@ -616,6 +632,11 @@ public class BareGitAccess implements GitAccess {
         });
     }
 
+    private static boolean isLockFailure(final Throwable e) {
+        return e instanceof IllegalStateException && e.getMessage() != null
+                && e.getMessage().startsWith("Lock Failure");
+    }
+
     @Override
     public Mono<AlbumMeta> getMetadata() {
         return albumMetaSupplier;
@@ -624,9 +645,14 @@ public class BareGitAccess implements GitAccess {
     @Override
     public Mono<Boolean> updateMetadata(final Function<AlbumMeta, AlbumMeta> mutation,
             final Updater.CommitContext context) {
-        return albumMetaSupplier.map(mutation)
-                .flatMap((AlbumMeta newMetadata) -> writeNewMetadata(newMetadata, context)).map(u -> true)
-                .defaultIfEmpty(false);
+        // a commit of someone else between reading and writing is a lock failure: read again and apply the change again
+        return Mono.defer(() -> {
+            forgetCachedState();
+            return freshMetaSupplier.map(mutation)
+                    .flatMap((AlbumMeta newMetadata) -> writeNewMetadata(newMetadata, context)).map(u -> true)
+                    .defaultIfEmpty(false);
+        }).retryWhen(Retry.backoff(3, Duration.ofMillis(250)).filter(BareGitAccess::isLockFailure)
+                .onRetryExhaustedThrow((spec, signal) -> signal.failure()));
     }
 
     @Override

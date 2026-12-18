@@ -62,6 +62,7 @@
 - Video previews exist from 800 pixels up (`FileAndScale.hasVideo()`); the 100 pixel size has only the still image, because
   the client plays videos in the single view only. The poller and the media processor use the same rule, otherwise an
   entry would never count as processed.
+- `BareGitAccess` caches the master ref and tree for 20 s. Every update (`createUpdater`, `updateMetadata`) starts with `forgetCachedState()` and reads the metadata without the short cache (`freshMetaSupplier`), otherwise a commit of another pod within those seconds fails with `IllegalStateException: Lock Failure committing .raoa.json` (the expected old ref is stale; seen when setting the cover) or overwrites its change. `updateMetadata` also tries again 3 times on a lock failure. `readObject` is deferred wherever it is stored in a field: without `defer` it keeps the cache entries of the constructor. `BareAlbumListTest.updatesAnAlbumThatAnotherProcessCommittedToMeanwhile` covers it.
 - The list of the albums (`BareAlbumList`, `RefreshingCache`) is read from the repository directory (every album: its
   metadata from the disk; tens of seconds for 545 albums on a hard disk). An old list is answered while a new one is
   read after 5 minutes (and after an import commit); only the first read, `createAlbum` and an unknown album id wait.
