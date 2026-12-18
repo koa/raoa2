@@ -16,9 +16,18 @@ data:
         esac
         done
     }
+    # Clone and fetch start at once only from a single pack with a bitmap index (JGit of the viewer and git
+    # itself reuse the stored pack and skip counting objects): so a repository is packed again completely
+    # whenever it has loose objects, more than one pack or no bitmap. pack.window=0: photos and videos are
+    # compressed already, searching deltas only costs time (existing deltas are kept).
     IFS=$'\n'
     for repodir in $(findGit "/data"); do
         cd "$repodir";
         basename $(pwd)
-        git repack || exit
+        loose=$(git count-objects -v | awk '/^count:/ {print $2}')
+        packs=$(ls objects/pack/*.pack 2>/dev/null | wc -l)
+        bitmaps=$(ls objects/pack/*.bitmap 2>/dev/null | wc -l)
+        if [ "$loose" -gt 0 ] || [ "$packs" -ne 1 ] || [ "$bitmaps" -ne 1 ]; then
+            git -c pack.window=0 repack -a -d -b || exit
+        fi
     done

@@ -82,6 +82,10 @@
   `raoa.viewer.git-delta-compression=false`, in `RaoaViewerApplication`): photos and videos are compressed already, and the search
   (JGit phases "Getting sizes" and "Compressing objects") read every object of the repository once more, minutes for a 70 GB
   album on the hard disk. Existing deltas are still reused. "Finding sources" (one header read per object) stays.
+- The hourly repack job (`cronjob-repack.yaml`, script in `configmap-repack-script.yaml`) packs a repository with
+  `git repack -a -d -b` (`pack.window=0`) whenever it has loose objects, more than one pack or no bitmap index. Only a single pack
+  with a bitmap makes a clone start at once (measured on a 74 GiB album: minutes in "Finding sources" before, immediately after
+  the repack), because counting the objects then needs no walk and no header read per object.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.
