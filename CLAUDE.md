@@ -267,6 +267,10 @@
 
 ### Lokaler Betrieb ohne Kubernetes (Profil `local`)
 
+- **Fertiges Setup: `devstack/`** (Skripte + `README.md`): `devstack/stack.sh up` startet Elasticsearch, Proxy und Viewer (Port 8090) auf einer Kopie der Beispielalben
+  aus `/photos`; `gql.sh`, `token.sh`, `build.sh`, `coordinator.sh`, Headless-Chromium mit `browser/real.mjs` für Tests gegen die echte Software. Zuerst dort nachsehen,
+  die Einzelschritte unten sind der Hintergrund.
+
 - Viewer, Koordinator und Media-Processor haben je ein `application-local.yaml` (Kubernetes aus, JWT-Prüfung im
   Viewer mit lokalem Schlüssel (`raoa.viewer.local-jwt-public-key` = `${RAOA_DIR}/jwt-public.pem`, RS256; `sub` = `raoa.superuser`), Elasticsearch auf `127.0.0.1:9200`). Der `kubernetes:`-Import steht nur noch im Profil `!local`.
   Im Profil `local` startet der `LocalMediaProcessor` den Media-Processor als lokalen Prozess
