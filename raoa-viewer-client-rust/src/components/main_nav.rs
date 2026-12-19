@@ -199,14 +199,15 @@ pub fn BottomTabs(props: &NavProps) -> Html {
     let top_level = route.as_ref().is_some_and(|r| {
         matches!(r, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Overview | AppRoute::Admin { page: AdminRoute::Overview })
     });
-    if !top_level {
-        return html! {};
-    }
+    // hooks before the early return: the number of hooks must be the same in every render
     let account_open = use_state(|| false);
     let toggle = {
         let account_open = account_open.clone();
         Callback::from(move |_| account_open.set(!*account_open))
     };
+    if !top_level {
+        return html! {};
+    }
     html! {
         <>
         if *account_open {
