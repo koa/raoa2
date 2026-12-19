@@ -256,6 +256,8 @@ type Album {
     canAccessedByGroup: [Group!]!
     canAccessedByUser: [User!]!
     zipDownloadUri: String
+    "Proof for the form post that downloads the originals as a zip (uri, exp, sig), valid for 10 minutes"
+    downloadTicket: DownloadTicket!
     albumTime: DateTime
     labels: [Label!]!
     keywordCounts: [KeywordCount!]!
@@ -263,6 +265,13 @@ type Album {
     albumPath: [String!]!
     "Results of the driving competition (label timescoring-event) as stored in the album: JSON text or null"
     timescoring: String
+}
+
+type DownloadTicket {
+    "Where to post the form (fields exp, sig and one entry per photo, none for the whole album)"
+    uri: String!
+    exp: Long!
+    sig: String!
 }
 
 type KeywordCount {

@@ -12,6 +12,8 @@ import ch.bergturbenthal.raoa.viewer.model.graphql.KeywordCount;
 import ch.bergturbenthal.raoa.viewer.model.graphql.LabelValue;
 import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
 import ch.bergturbenthal.raoa.viewer.model.graphql.UserReference;
+import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
+import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
 import ch.bergturbenthal.raoa.viewer.service.impl.TimescoringService;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
@@ -40,9 +42,11 @@ public class AlbumQuery {
     private final DataViewService dataViewService;
     private final AlbumList albumList;
     private final TimescoringService timescoringService;
+    private final MediaUrlSigner mediaUrlSigner;
 
     public AlbumQuery(final DataViewService dataViewService, final AlbumList albumList,
-            final TimescoringService timescoringService) {
+            final TimescoringService timescoringService, final MediaUrlSigner mediaUrlSigner) {
+        this.mediaUrlSigner = mediaUrlSigner;
         this.dataViewService = dataViewService;
         this.albumList = albumList;
         this.timescoringService = timescoringService;
@@ -57,6 +61,22 @@ public class AlbumQuery {
     @SchemaMapping(typeName = TYPE_NAME)
     public String zipDownloadUri(Album album) {
         return album.getContext().getContexRootPath() + "/rest/album-zip/" + album.getId().toString();
+    }
+
+    /**
+     * The proof that the form post of {@link AlbumListController#downloadOriginals} needs: the album was reached with
+     * the login of the client, so the right to read it is checked already.
+     */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public DownloadTicket downloadTicket(Album album) {
+        final MediaUrlSigner.Signature signature = mediaUrlSigner.sign(album.getId(),
+                AlbumListController.DOWNLOAD_TICKET_ENTRY, AlbumListController.DOWNLOAD_TICKET_KIND, 0,
+                AlbumListController.DOWNLOAD_TICKET_VALIDITY);
+        return new DownloadTicket(album.getContext().getContexRootPath() + "/rest/album-download/" + album.getId(),
+                signature.expiry(), signature.signature());
+    }
+
+    public record DownloadTicket(String uri, long exp, String sig) {
     }
 
     // TODO: resolve also groups

@@ -50,7 +50,10 @@ public class ResourceServerConfig {
     SecurityFilterChain webOAuth2FilterChain(final HttpSecurity httpSecurity) throws Exception {
         final DefaultBearerTokenResolver defaultBearerTokenResolver = new DefaultBearerTokenResolver();
         return httpSecurity.cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/git/**"))
+                // the zip of the originals is posted by a form without a login: the ticket in its body is the proof
+                // (and unknown to a
+                // foreign page), so a csrf token would add nothing
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/git/**", "/rest/album-download/**"))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .oauth2ResourceServer(
                         resourceServer -> resourceServer.jwt(Customizer.withDefaults()).bearerTokenResolver(request -> {

@@ -9,12 +9,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import ch.bergturbenthal.raoa.elastic.model.AuthenticationId;
 import ch.bergturbenthal.raoa.elastic.model.PersonalUserData;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
+import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.ThumbnailFilenameService;
 import ch.bergturbenthal.raoa.viewer.ResourceServerConfig;
 import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
@@ -30,6 +32,7 @@ import com.nimbusds.jwt.SignedJWT;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.Filter;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
@@ -44,8 +47,16 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import jakarta.servlet.http.Cookie;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +69,7 @@ import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -358,5 +370,114 @@ class MediaEndpointSecurityTest {
         final String query = "?maxLength=1600&exp=" + s.expiry() + "&sig=" + s.signature();
         assertEquals(401, status(get("/rest/album/" + ALBUM + "/" + ENTRY + "/original" + query)));
         assertEquals(401, status(get("/rest/album-zip/" + ALBUM + query)));
+    }
+
+    // ------------------------------------------------------------------------- download of the originals
+
+    private static final byte[] ORIGINAL = "the original photo".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] OTHER_ORIGINAL = "another one".getBytes(StandardCharsets.UTF_8);
+
+    /** An album with two photos that the ticket may fetch. */
+    private static void albumWithTwoPhotos() {
+        final GitAccess access = mock(GitAccess.class);
+        when(access.getName()).thenReturn(Mono.just("Turnier 2026"));
+        when(access.listFiles(any())).thenReturn(Flux.just(
+                new GitAccess.GitFileEntry("IMG_1.jpg", FileMode.REGULAR_FILE, ObjectId.fromString(ENTRY)),
+                new GitAccess.GitFileEntry("IMG_2.jpg", FileMode.REGULAR_FILE, ObjectId.fromString(OTHER_ENTRY))));
+        when(access.readObject(eq(ObjectId.fromString(ENTRY))))
+                .thenReturn(Mono.just(new ObjectLoader.SmallObject(Constants.OBJ_BLOB, ORIGINAL)));
+        when(access.readObject(eq(ObjectId.fromString(OTHER_ENTRY))))
+                .thenReturn(Mono.just(new ObjectLoader.SmallObject(Constants.OBJ_BLOB, OTHER_ORIGINAL)));
+        when(ALBUMS.getAlbum(ALBUM)).thenReturn(Mono.just(access));
+    }
+
+    private static MockHttpServletRequestBuilder download(final UUID album, final MediaUrlSigner.Signature ticket,
+            final String... entries) {
+        final MockHttpServletRequestBuilder request = post("/rest/album-download/" + album)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED);
+        if (ticket != null)
+            request.param("exp", String.valueOf(ticket.expiry())).param("sig", ticket.signature());
+        if (entries.length > 0)
+            request.param("entry", entries);
+        return request;
+    }
+
+    private static MediaUrlSigner.Signature ticket(final UUID album) {
+        return SIGNER.sign(album, AlbumListController.DOWNLOAD_TICKET_ENTRY, AlbumListController.DOWNLOAD_TICKET_KIND,
+                0, AlbumListController.DOWNLOAD_TICKET_VALIDITY);
+    }
+
+    private static Map<String, byte[]> unzip(final byte[] zip) throws Exception {
+        final Map<String, byte[]> files = new LinkedHashMap<>();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry())
+                files.put(entry.getName(), in.readAllBytes());
+        }
+        return files;
+    }
+
+    @Test
+    void aTicketDeliversTheOriginalsOfTheAlbumAsAZipWithoutLogin() throws Exception {
+        albumWithTwoPhotos();
+        final MvcResult result = result(download(ALBUM, ticket(ALBUM)));
+        assertEquals(200, result.getResponse().getStatus());
+        assertEquals("application/zip", result.getResponse().getContentType());
+        assertEquals(true, result.getResponse().getHeader("Content-Disposition").contains("Turnier"));
+        final Map<String, byte[]> files = unzip(result.getResponse().getContentAsByteArray());
+        assertEquals(List.of("IMG_1.jpg", "IMG_2.jpg"), List.copyOf(files.keySet()));
+        assertArrayEquals(ORIGINAL, files.get("IMG_1.jpg"));
+        assertArrayEquals(OTHER_ORIGINAL, files.get("IMG_2.jpg"));
+    }
+
+    @Test
+    void aTicketWithAListDeliversOnlyThoseEntries() throws Exception {
+        albumWithTwoPhotos();
+        final Map<String, byte[]> files = unzip(
+                result(download(ALBUM, ticket(ALBUM), OTHER_ENTRY)).getResponse().getContentAsByteArray());
+        assertEquals(List.of("IMG_2.jpg"), List.copyOf(files.keySet()));
+    }
+
+    @Test
+    void withoutAValidTicketNothingIsDelivered() throws Exception {
+        albumWithTwoPhotos();
+        // no ticket, a ticket of another album, a photo link instead of a ticket, an expired and a tampered ticket
+        assertEquals(403, status(download(ALBUM, null)));
+        assertEquals(403, status(download(ALBUM, ticket(OTHER_ALBUM))));
+        assertEquals(403,
+                status(download(ALBUM, SIGNER.sign(ALBUM, ENTRY, AlbumListController.IMAGE_LINK_KIND, 1600))));
+        assertEquals(403, status(download(ALBUM, SIGNER.sign(ALBUM, AlbumListController.DOWNLOAD_TICKET_ENTRY,
+                AlbumListController.IMAGE_LINK_KIND, 0))));
+        final Clock longAgo = Clock.fixed(Instant.now().minus(Duration.ofDays(2)), java.time.ZoneOffset.UTC);
+        assertEquals(403, status(download(ALBUM, new MediaUrlSigner("test-secret", null, Duration.ofHours(1), longAgo)
+                .sign(ALBUM, AlbumListController.DOWNLOAD_TICKET_ENTRY, AlbumListController.DOWNLOAD_TICKET_KIND, 0))));
+        final MediaUrlSigner.Signature t = ticket(ALBUM);
+        assertEquals(403, status(download(ALBUM, new MediaUrlSigner.Signature(t.expiry(), t.signature() + "x"))));
+        assertEquals(403, status(download(ALBUM, new MediaUrlSigner.Signature(t.expiry() + 3600, t.signature()))));
+        assertEquals(403,
+                status(download(ALBUM,
+                        new MediaUrlSigner("other-secret", null, Duration.ofHours(1), Clock.systemUTC()).sign(ALBUM,
+                                AlbumListController.DOWNLOAD_TICKET_ENTRY, AlbumListController.DOWNLOAD_TICKET_KIND,
+                                0))));
+    }
+
+    @Test
+    void aLoginDoesNotReplaceTheTicketAndATicketIsNoLogin() throws Exception {
+        albumWithTwoPhotos();
+        indexKnows(user(Set.of(ALBUM), false));
+        assertEquals(403, status(download(ALBUM, null).header("Authorization", "Bearer " + validToken())));
+        // the ticket opens the zip only, nothing else
+        final MediaUrlSigner.Signature t = ticket(ALBUM);
+        assertEquals(401, status(
+                get("/rest/album/" + ALBUM + "/" + ENTRY + "/original?exp=" + t.expiry() + "&sig=" + t.signature())));
+    }
+
+    @Test
+    void badEntriesAndMissingAlbumsAreRefusedAfterTheTicketIsChecked() throws Exception {
+        albumWithTwoPhotos();
+        assertEquals(400, status(download(ALBUM, ticket(ALBUM), "not-an-id")));
+        // an entry that is not in the album
+        assertEquals(404, status(download(ALBUM, ticket(ALBUM), "0000000000000000000000000000000000000001")));
+        // the album does not exist (any more)
+        assertEquals(404, status(download(OTHER_ALBUM, ticket(OTHER_ALBUM))));
     }
 }
