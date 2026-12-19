@@ -1,6 +1,6 @@
 //! A warning before the user leaves a page with unsaved changes.
 //!
-//! A page reports its state with `<UnsavedGuard {changed}/>` (a component, because the pages return early while loading). While it is set, a click on a link to another address asks
+//! A page reports its state with `<UnsavedGuard {changed}/>`. While it is set, a click on a link to another address asks
 //! first, and closing or reloading the tab triggers the browser's own question. The back button of the browser cannot be
 //! stopped from the page (the router has switched the page already), so it is not covered.
 
@@ -8,7 +8,7 @@ use gloo::events::{EventListener, EventListenerOptions};
 use std::cell::Cell;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, Event, HtmlAnchorElement, MouseEvent};
-use yew::{function_component, html, hook, use_effect_with, Html, Properties};
+use yew::{html, Component, Context, Html, Properties};
 
 thread_local! {
     static DIRTY: Cell<bool> = const { Cell::new(false) };
@@ -80,24 +80,35 @@ fn install() {
     .forget();
 }
 
-/// Reports whether the page has unsaved changes; reset when the page is left.
-#[hook]
-pub fn use_unsaved(changed: bool) {
-    use_effect_with(changed, |changed| {
-        install();
-        DIRTY.with(|dirty| dirty.set(*changed));
-        || DIRTY.with(|dirty| dirty.set(false))
-    });
-}
-
 #[derive(Properties, PartialEq)]
 pub struct UnsavedGuardProps {
     pub changed: bool,
 }
 
-/// Renders nothing; while it is shown with `changed`, leaving the page asks first.
-#[function_component]
-pub fn UnsavedGuard(props: &UnsavedGuardProps) -> Html {
-    use_unsaved(props.changed);
-    html! {}
+/// Renders nothing; while it is shown with `changed`, leaving the page asks first. The state is reset when it is
+/// removed.
+pub struct UnsavedGuard;
+
+impl Component for UnsavedGuard {
+    type Message = ();
+    type Properties = UnsavedGuardProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        install();
+        DIRTY.with(|dirty| dirty.set(ctx.props().changed));
+        Self
+    }
+
+    fn changed(&mut self, ctx: &Context<Self>, _old_props: &Self::Properties) -> bool {
+        DIRTY.with(|dirty| dirty.set(ctx.props().changed));
+        false
+    }
+
+    fn view(&self, _ctx: &Context<Self>) -> Html {
+        html! {}
+    }
+
+    fn destroy(&mut self, _ctx: &Context<Self>) {
+        DIRTY.with(|dirty| dirty.set(false));
+    }
 }

@@ -1,23 +1,23 @@
-//! The navigation of the app: a sidebar on wide screens, tabs at the bottom on narrow ones (see `local.scss`).
-//! Both show the same main pages; what the user may not use is left out.
-
 use crate::{
+    components::{admin::PersonRow, login::LoginControl},
     data::{
         server_api::graphql::model::{
             list_pending_requests, overview_current_user, ListPendingRequests, OverviewCurrentUser,
         },
         DataAccess,
     },
-    components::{admin::PersonRow, login::{use_watch, LoginControl}},
     pages::app::routing::{AdminRoute, AppRoute},
+    utils::{
+        online::{is_online, listen_online, OnlineGuard},
+        watch::{spawn_watch, WatchGuard},
+    },
 };
 use patternfly_yew::prelude::{Badge, Icon, Nav, NavGroup, NavList, NavRouterItem};
 use std::rc::Rc;
 use yew::{
-    function_component, hook, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
-    Html, Properties,
+    html, html_nested, Callback, Children, Component, Context, ContextHandle, ContextProvider, Html, Properties,
 };
-use yew_nested_router::components::Link;
+use yew_nested_router::{components::Link, prelude::RouterContext};
 
 /// What the navigation needs to know about the signed-in user.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -31,51 +31,100 @@ pub struct NavInfo {
     pub open_requests: usize,
 }
 
-/// Loads the user (again after another sign-in). Without a user the navigation shows the albums only.
-#[hook]
-pub fn use_nav_info() -> NavInfo {
-    let access = use_context::<Rc<DataAccess>>();
-    // without data access there is no session: a channel that never changes
-    let receiver = access.as_ref().map(|a| a.login_data().clone()).unwrap_or_else(|| tokio::sync::watch::channel(None).1);
-    let session = use_watch(receiver);
-    let info = use_state(NavInfo::default);
-    {
-        let info = info.clone();
-        use_effect_with((access.is_some(), session), move |(_, _)| {
-            if let Some(access) = access {
-                spawn_local(async move {
-                    let Ok(data) = access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await
-                    else {
-                        info.set(NavInfo::default());
-                        return;
-                    };
-                    let Some(user) = data.current_user else {
-                        info.set(NavInfo::default());
-                        return;
-                    };
-                    let can_manage_users = user.can_manage_users.unwrap_or(false);
-                    let open_requests = if can_manage_users {
-                        access
-                            .graphql::<ListPendingRequests>(list_pending_requests::Variables {})
-                            .await
-                            .map(|r| r.list_pending_requests.len())
-                            .unwrap_or(0)
-                    } else {
-                        0
-                    };
-                    info.set(NavInfo {
-                        name: user.info.as_ref().and_then(|i| i.name.clone()),
-                        email: user.info.as_ref().and_then(|i| i.email.clone()),
-                        picture: user.info.as_ref().and_then(|i| i.picture.clone()),
-                        can_edit: user.can_edit.unwrap_or(false),
-                        can_manage_users,
-                        open_requests,
-                    });
-                });
-            }
-        });
+async fn load_nav_info(access: Rc<DataAccess>) -> NavInfo {
+    let Ok(data) = access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await else {
+        return NavInfo::default();
+    };
+    let Some(user) = data.current_user else {
+        return NavInfo::default();
+    };
+    let can_manage_users = user.can_manage_users.unwrap_or(false);
+    let open_requests = if can_manage_users {
+        access
+            .graphql::<ListPendingRequests>(list_pending_requests::Variables {})
+            .await
+            .map(|r| r.list_pending_requests.len())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    NavInfo {
+        name: user.info.as_ref().and_then(|i| i.name.clone()),
+        email: user.info.as_ref().and_then(|i| i.email.clone()),
+        picture: user.info.as_ref().and_then(|i| i.picture.clone()),
+        can_edit: user.can_edit.unwrap_or(false),
+        can_manage_users,
+        open_requests,
     }
-    (*info).clone()
+}
+
+#[derive(Properties, PartialEq)]
+pub struct NavInfoProviderProps {
+    #[prop_or_default]
+    pub children: Children,
+}
+
+pub enum NavInfoMessage {
+    /// the session changed: load the user again
+    Reload,
+    Loaded { generation: u32, info: NavInfo },
+}
+
+/// Loads the user (again after another sign-in) and gives it to `SideNav` and `BottomTabs` below it as a `NavInfo`
+/// context. Without a user the navigation shows the albums only.
+pub struct NavInfoProvider {
+    info: NavInfo,
+    access: Option<Rc<DataAccess>>,
+    /// the answer of an older load is dropped
+    generation: u32,
+    _watch: Option<WatchGuard>,
+    _context: Option<ContextHandle<Rc<DataAccess>>>,
+}
+
+impl Component for NavInfoProvider {
+    type Message = NavInfoMessage;
+    type Properties = NavInfoProviderProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        // without data access there is no session and the navigation stays empty
+        let (access, context) = match ctx.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        let watch = access.as_ref().map(|access| {
+            ctx.link().send_message(NavInfoMessage::Reload);
+            spawn_watch(ctx.link(), access.login_data().clone(), |_| NavInfoMessage::Reload)
+        });
+        Self { info: NavInfo::default(), access, generation: 0, _watch: watch, _context: context }
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            NavInfoMessage::Reload => {
+                if let Some(access) = self.access.clone() {
+                    self.generation += 1;
+                    let generation = self.generation;
+                    ctx.link().send_future(async move {
+                        NavInfoMessage::Loaded { generation, info: load_nav_info(access).await }
+                    });
+                }
+                false
+            }
+            NavInfoMessage::Loaded { generation, info } => {
+                if generation != self.generation || self.info == info {
+                    return false;
+                }
+                self.info = info;
+                true
+            }
+        }
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        html! {
+            <ContextProvider<NavInfo> context={self.info.clone()}>{ctx.props().children.clone()}</ContextProvider<NavInfo>>
+        }
+    }
 }
 
 fn is_albums(route: &AppRoute) -> bool {
@@ -96,132 +145,225 @@ fn badge(count: usize) -> Html {
     }
 }
 
-#[derive(Properties, PartialEq)]
-pub struct NavProps {
-    pub info: NavInfo,
+/// The active page of the router (`None` outside of a router).
+fn active_route(router: &RouterContext<AppRoute>) -> Option<AppRoute> {
+    router.active_target.clone()
+}
+
+pub enum RouteMessage {
+    Route(Option<AppRoute>),
 }
 
 /// "Klassische Oberfläche" (the same page in the classic client) and sign out.
-#[function_component]
-pub fn AccountActions() -> Html {
-    let route = yew_nested_router::prelude::use_router::<AppRoute>()
-        .and_then(|router| router.active_target.clone())
-        .unwrap_or_else(AppRoute::albums);
-    html! {
-        <div class="account-actions">
-            <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln">{"Klassische Oberfläche"}</a>
-            <LoginControl/>
-        </div>
+pub struct AccountActions {
+    route: Option<AppRoute>,
+    _router: Option<ContextHandle<RouterContext<AppRoute>>>,
+}
+
+impl Component for AccountActions {
+    type Message = RouteMessage;
+    type Properties = ();
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let callback = ctx.link().callback(|router: RouterContext<AppRoute>| RouteMessage::Route(active_route(&router)));
+        let (route, handle) = match ctx.link().context::<RouterContext<AppRoute>>(callback) {
+            Some((router, handle)) => (active_route(&router), Some(handle)),
+            None => (None, None),
+        };
+        Self { route, _router: handle }
     }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let RouteMessage::Route(route) = msg;
+        self.route = route;
+        true
+    }
+
+    fn view(&self, _ctx: &Context<Self>) -> Html {
+        let route = self.route.clone().unwrap_or_else(AppRoute::albums);
+        html! {
+            <div class="account-actions">
+                <a class="ui-switch" href={route.classic_url()} title="Zur klassischen Oberfläche wechseln">{"Klassische Oberfläche"}</a>
+                <LoginControl/>
+            </div>
+        }
+    }
+}
+
+pub enum SideNavMessage {
+    Info(NavInfo),
+    Online(bool),
 }
 
 /// The sidebar content: the user, the main pages, and for editors and administrators the rest.
-#[function_component]
-pub fn SideNav(props: &NavProps) -> Html {
-    let info = &props.info;
-    // the Chromecast and the viewer both need the server
-    let online = crate::utils::online::use_online();
-    let item = |to: AppRoute, label: &str| html_nested! {<NavRouterItem<AppRoute> {to}>{label.to_string()}</NavRouterItem<AppRoute>>};
-    let user = info.name.as_ref().map(|name| {
-        html! {
-            <div class="pf-v6-u-p-md">
-                <PersonRow name={name.clone()} email={info.email.clone().unwrap_or_default()} picture={info.picture.clone()}/>
-            </div>
-        }
-    });
-    let account = html! {<div class="pf-v6-u-px-md pf-v6-u-pb-md"><AccountActions/></div>};
-    let photos = (info.can_edit || info.can_manage_users).then(|| {
-        html! {
-            <NavGroup title="Fotos">
-                {for [item(AppRoute::Import, "Importieren")]}
-            </NavGroup>
-        }
-    });
-    let administration = info.can_manage_users.then(|| {
-        let requests = html_nested! {
-            <NavRouterItem<AppRoute> to={AppRoute::Admin { page: AdminRoute::Requests }}>
-                {"Offene Anträge "}{badge(info.open_requests)}
-            </NavRouterItem<AppRoute>>
+pub struct SideNav {
+    info: NavInfo,
+    /// the Chromecast and the viewer both need the server
+    online: bool,
+    _online: OnlineGuard,
+    _info: Option<ContextHandle<NavInfo>>,
+}
+
+impl Component for SideNav {
+    type Message = SideNavMessage;
+    type Properties = ();
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (info, handle) = match ctx.link().context::<NavInfo>(ctx.link().callback(SideNavMessage::Info)) {
+            Some((info, handle)) => (info, Some(handle)),
+            None => (NavInfo::default(), None),
         };
-        html! {
-            <NavGroup title="Verwaltung">
-                {for [
-                    html_nested! {
-                        <NavRouterItem<AppRoute> to={admin()} predicate={Callback::from(|route: AppRoute| is_admin_overview(&route))}>
-                            {"Verwalten"}
-                        </NavRouterItem<AppRoute>>
-                    },
-                    requests,
-                    item(AppRoute::Admin { page: AdminRoute::Users }, "Nutzer"),
-                    item(AppRoute::Admin { page: AdminRoute::Groups }, "Gruppen"),
-                    item(AppRoute::Sync, "Alben sichern"),
-                ]}
-            </NavGroup>
+        Self { info, online: is_online(), _online: listen_online(ctx.link(), SideNavMessage::Online), _info: handle }
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            SideNavMessage::Info(info) => self.info = info,
+            SideNavMessage::Online(online) => self.online = online,
         }
-    });
-    html! {
-        <>
-            {user}
-            {account}
-            <Nav>
-                <NavList>
-                    <NavRouterItem<AppRoute> to={AppRoute::albums()} predicate={Callback::from(|route: AppRoute| is_albums(&route))}>{"Alben"}</NavRouterItem<AppRoute>>
-                    <NavRouterItem<AppRoute> to={AppRoute::Overview}>{"Übersicht"}</NavRouterItem<AppRoute>>
-                    <NavRouterItem<AppRoute> to={AppRoute::Presentation}>{"Präsentation"}</NavRouterItem<AppRoute>>
-                    {for online.then(|| html_nested! {
-                        <NavRouterItem<AppRoute> to={AppRoute::Cast}>{"Chromecast"}</NavRouterItem<AppRoute>>
-                    })}
-                </NavList>
-                {photos}
-                {administration}
-            </Nav>
-        </>
+        true
+    }
+
+    fn view(&self, _ctx: &Context<Self>) -> Html {
+        let info = &self.info;
+        let item = |to: AppRoute, label: &str| html_nested! {<NavRouterItem<AppRoute> {to}>{label.to_string()}</NavRouterItem<AppRoute>>};
+        let user = info.name.as_ref().map(|name| {
+            html! {
+                <div class="pf-v6-u-p-md">
+                    <PersonRow name={name.clone()} email={info.email.clone().unwrap_or_default()} picture={info.picture.clone()}/>
+                </div>
+            }
+        });
+        let account = html! {<div class="pf-v6-u-px-md pf-v6-u-pb-md"><AccountActions/></div>};
+        let photos = (info.can_edit || info.can_manage_users).then(|| {
+            html! {
+                <NavGroup title="Fotos">
+                    {for [item(AppRoute::Import, "Importieren")]}
+                </NavGroup>
+            }
+        });
+        let administration = info.can_manage_users.then(|| {
+            let requests = html_nested! {
+                <NavRouterItem<AppRoute> to={AppRoute::Admin { page: AdminRoute::Requests }}>
+                    {"Offene Anträge "}{badge(info.open_requests)}
+                </NavRouterItem<AppRoute>>
+            };
+            html! {
+                <NavGroup title="Verwaltung">
+                    {for [
+                        html_nested! {
+                            <NavRouterItem<AppRoute> to={admin()} predicate={Callback::from(|route: AppRoute| is_admin_overview(&route))}>
+                                {"Verwalten"}
+                            </NavRouterItem<AppRoute>>
+                        },
+                        requests,
+                        item(AppRoute::Admin { page: AdminRoute::Users }, "Nutzer"),
+                        item(AppRoute::Admin { page: AdminRoute::Groups }, "Gruppen"),
+                        item(AppRoute::Sync, "Alben sichern"),
+                    ]}
+                </NavGroup>
+            }
+        });
+        html! {
+            <>
+                {user}
+                {account}
+                <Nav>
+                    <NavList>
+                        <NavRouterItem<AppRoute> to={AppRoute::albums()} predicate={Callback::from(|route: AppRoute| is_albums(&route))}>{"Alben"}</NavRouterItem<AppRoute>>
+                        <NavRouterItem<AppRoute> to={AppRoute::Overview}>{"Übersicht"}</NavRouterItem<AppRoute>>
+                        <NavRouterItem<AppRoute> to={AppRoute::Presentation}>{"Präsentation"}</NavRouterItem<AppRoute>>
+                        {for self.online.then(|| html_nested! {
+                            <NavRouterItem<AppRoute> to={AppRoute::Cast}>{"Chromecast"}</NavRouterItem<AppRoute>>
+                        })}
+                    </NavList>
+                    {photos}
+                    {administration}
+                </Nav>
+            </>
+        }
     }
 }
 
+pub enum BottomTabsMessage {
+    Info(NavInfo),
+    Route(Option<AppRoute>),
+    ToggleAccount,
+}
+
 /// The tabs at the bottom of narrow screens.
-#[function_component]
-pub fn BottomTabs(props: &NavProps) -> Html {
-    let info = &props.info;
-    let route = yew_nested_router::prelude::use_router::<AppRoute>().and_then(|router| router.active_target.clone());
-    let current = |check: fn(&AppRoute) -> bool| route.as_ref().is_some_and(check);
-    let tab = |to: AppRoute, icon: Icon, label: &str, active: bool, count: usize| {
-        let class = if active { "bottom-tab current" } else { "bottom-tab" };
-        html! {
-            <Link<AppRoute> {to} {class}>
-                <span aria-hidden="true">{icon}</span>
-                <span>{label.to_string()}</span>
-                {badge(count)}
-            </Link<AppRoute>>
-        }
-    };
-    // the photos get the whole screen in the albums and the single view
-    let top_level = route.as_ref().is_some_and(|r| {
-        matches!(r, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Overview | AppRoute::Admin { page: AdminRoute::Overview })
-    });
-    // hooks before the early return: the number of hooks must be the same in every render
-    let account_open = use_state(|| false);
-    let toggle = {
-        let account_open = account_open.clone();
-        Callback::from(move |_| account_open.set(!*account_open))
-    };
-    if !top_level {
-        return html! {};
+pub struct BottomTabs {
+    info: NavInfo,
+    route: Option<AppRoute>,
+    account_open: bool,
+    _info: Option<ContextHandle<NavInfo>>,
+    _router: Option<ContextHandle<RouterContext<AppRoute>>>,
+}
+
+impl Component for BottomTabs {
+    type Message = BottomTabsMessage;
+    type Properties = ();
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (info, info_handle) = match ctx.link().context::<NavInfo>(ctx.link().callback(BottomTabsMessage::Info)) {
+            Some((info, handle)) => (info, Some(handle)),
+            None => (NavInfo::default(), None),
+        };
+        let callback =
+            ctx.link().callback(|router: RouterContext<AppRoute>| BottomTabsMessage::Route(active_route(&router)));
+        let (route, router_handle) = match ctx.link().context::<RouterContext<AppRoute>>(callback) {
+            Some((router, handle)) => (active_route(&router), Some(handle)),
+            None => (None, None),
+        };
+        Self { info, route, account_open: false, _info: info_handle, _router: router_handle }
     }
-    html! {
-        <>
-        if *account_open {
-            <div class="account-sheet"><AccountActions/></div>
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            BottomTabsMessage::Info(info) => self.info = info,
+            BottomTabsMessage::Route(route) => self.route = route,
+            BottomTabsMessage::ToggleAccount => self.account_open = !self.account_open,
         }
-        <nav class="bottom-tabs" aria-label="Hauptnavigation">
-            {tab(AppRoute::albums(), Icon::Image, "Alben", current(is_albums), 0)}
-            {tab(AppRoute::Overview, Icon::User, "Übersicht", current(|r| matches!(r, AppRoute::Overview)), 0)}
-            {info.can_manage_users.then(|| tab(admin(), Icon::Cog, "Verwalten", current(|r| matches!(r, AppRoute::Admin { .. })), info.open_requests))}
-            <button type="button" class={if *account_open { "bottom-tab current" } else { "bottom-tab" }} onclick={toggle}>
-                <span aria-hidden="true">{Icon::User}</span>
-                <span>{"Konto"}</span>
-            </button>
-        </nav>
-        </>
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let info = &self.info;
+        let route = &self.route;
+        // the photos get the whole screen in the albums and the single view
+        let top_level = route.as_ref().is_some_and(|r| {
+            matches!(r, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Overview | AppRoute::Admin { page: AdminRoute::Overview })
+        });
+        if !top_level {
+            return html! {};
+        }
+        let current = |check: fn(&AppRoute) -> bool| route.as_ref().is_some_and(check);
+        let tab = |to: AppRoute, icon: Icon, label: &str, active: bool, count: usize| {
+            let class = if active { "bottom-tab current" } else { "bottom-tab" };
+            html! {
+                <Link<AppRoute> {to} {class}>
+                    <span aria-hidden="true">{icon}</span>
+                    <span>{label.to_string()}</span>
+                    {badge(count)}
+                </Link<AppRoute>>
+            }
+        };
+        let toggle = ctx.link().callback(|_| BottomTabsMessage::ToggleAccount);
+        html! {
+            <>
+            if self.account_open {
+                <div class="account-sheet"><AccountActions/></div>
+            }
+            <nav class="bottom-tabs" aria-label="Hauptnavigation">
+                {tab(AppRoute::albums(), Icon::Image, "Alben", current(is_albums), 0)}
+                {tab(AppRoute::Overview, Icon::User, "Übersicht", current(|r| matches!(r, AppRoute::Overview)), 0)}
+                {info.can_manage_users.then(|| tab(admin(), Icon::Cog, "Verwalten", current(|r| matches!(r, AppRoute::Admin { .. })), info.open_requests))}
+                <button type="button" class={if self.account_open { "bottom-tab current" } else { "bottom-tab" }} onclick={toggle}>
+                    <span aria-hidden="true">{Icon::User}</span>
+                    <span>{"Konto"}</span>
+                </button>
+            </nav>
+            </>
+        }
     }
 }

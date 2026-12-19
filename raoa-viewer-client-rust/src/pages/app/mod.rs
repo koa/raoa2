@@ -10,7 +10,7 @@ use yew::{
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
 
 use crate::{
-    components::{login::LoginOverlay, main_nav::{use_nav_info, BottomTabs, SideNav}},
+    components::{login::LoginOverlay, main_nav::{BottomTabs, NavInfoProvider, SideNav}},
     data::{server_api::fetch_settings, DataAccess, DataAccessError},
     error::FrontendError,
     login,
@@ -125,20 +125,21 @@ fn main_page() -> Html {
             }
         })
     };
-    let nav_info = use_nav_info();
     let tools = html! {
         <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header()}/>
     };
     html! {
+        <NavInfoProvider>
         <BackdropViewer>
             <ToastViewer>
-                <Page {on_main_scroll} {tools} sidebar={html_nested!(<PageSidebar><SideNav info={nav_info.clone()}/></PageSidebar>)}>
+                <Page {on_main_scroll} {tools} sidebar={html_nested!(<PageSidebar><SideNav/></PageSidebar>)}>
                     <RouterSwitch<AppRoute>
                         render = {move |route:AppRoute| route.switch_main(*top, *height, *scroll_top)}
                     />
                 </Page>
-                <BottomTabs info={nav_info}/>
+                <BottomTabs/>
             </ToastViewer>
         </BackdropViewer>
+        </NavInfoProvider>
     }
 }
