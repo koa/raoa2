@@ -15,7 +15,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 /**
  * The identity providers whose tokens the viewer accepts: Google (client id and keys as before) and the ones in
- * {@code raoa.viewer.auth-providers}. Not in the profile "local", which has its own decoder (LocalJwtConfig).
+ * {@code raoa.viewer.auth-providers}. Not in the profile "local", which has its own decoder (LocalJwtConfig, plus the
+ * configured providers).
  */
 @Configuration
 @Profile("!local")
@@ -33,6 +34,12 @@ public class AuthProvidersConfig {
                 MultiIssuerJwtDecoder.lazy(() -> MultiIssuerJwtDecoder.withChecks(
                         withAlgorithms(NimbusJwtDecoder.withJwkSetUri(googleKeys)), Set.of(GOOGLE_ISSUER),
                         properties.getClientProperties().getGoogleClientId())));
+        addProviders(decoders, properties);
+        return new MultiIssuerJwtDecoder(decoders);
+    }
+
+    /** Adds the decoders of {@code raoa.viewer.auth-providers}; also used by the profile "local". */
+    static void addProviders(final Map<String, Supplier<JwtDecoder>> decoders, final ViewerProperties properties) {
         for (final ViewerProperties.AuthProvider provider : properties.getAuthProviders()) {
             final String issuer = MultiIssuerJwtDecoder.normalize(provider.getIssuer());
             if (decoders.containsKey(issuer)) {
@@ -49,7 +56,6 @@ public class AuthProvidersConfig {
                         provider.getAudience());
             }));
         }
-        return new MultiIssuerJwtDecoder(decoders);
     }
 
     private static NimbusJwtDecoder withAlgorithms(final NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder builder) {
