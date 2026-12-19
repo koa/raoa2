@@ -122,7 +122,6 @@ fn main_page() -> Html {
                 top.set(target.offset_top());
                 height.set(target.offset_height());
                 scroll_top.set(target.scroll_top());
-                //info!("Scroll Top: {}", target.scroll_top());
             }
         })
     };

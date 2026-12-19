@@ -3,7 +3,7 @@ use crate::{
     pages::app::routing::AppRoute,
 };
 use crate::error::FrontendError;
-use log::{info, warn};
+use log::{debug, warn};
 use std::time::Duration;
 use yew::platform::time::sleep;
 
@@ -60,7 +60,6 @@ impl Component for Image {
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
-        //info!("msg: {msg:?}");
         match msg {
             ImageMessage::SetLength(l) => {
                 if l > self.length {
@@ -77,7 +76,7 @@ impl Component for Image {
                     self.blob_url = Some(url);
                     true
                 } else {
-                    info!(
+                    debug!(
                         "Length changed from {l} to {}, ignoring outdated response",
                         self.length
                     );
@@ -113,7 +112,6 @@ impl Component for Image {
             }
             Some(src) => {
                 let src = src.blocking_lock().to_string();
-                //let src = src.to_string();
                 html!(<img {src}/>)
             }
         };
@@ -150,12 +148,7 @@ impl Component for Image {
             .div_ref
             .cast::<HtmlElement>()
             .expect("div_ref not attached to div element");
-        //let window = window().unwrap();
-        //let window_height = window.inner_height().unwrap().as_f64().unwrap();
         let rect = div.get_bounding_client_rect();
-        //let visible = rect.bottom() > 0.0 && rect.top() < window_height;
-        //scope.send_message(ImageMessage::ShowImage(visible));
-        //info!("Size: {}:{}", rect.width(), rect.height());
         let length = find_target_length(f64::max(rect.width(), rect.height()) as u16);
         scope.send_message(ImageMessage::SetLength(length));
         if self.blob_url.is_none() && length > 0 {

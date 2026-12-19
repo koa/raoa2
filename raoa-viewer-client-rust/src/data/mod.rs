@@ -816,15 +816,12 @@ impl DataAccess {
         entry: &AlbumEntry,
         max_length: Option<u16>,
     ) -> Result<Arc<Mutex<MediaUrl>>, FrontendError> {
-        //info!("Fetch length {max_length:?}");
         let entry_path = thumbnail_url(&entry.album_id, &entry.entry_id, max_length);
         let mut read_lock = self.thumbnails.lock().await;
         if let Some(url) = read_lock.get(entry_path.as_str()) {
-            //info!("Found in cache");
             return Ok(url.clone());
         }
         drop(read_lock);
-        //info!("Cache miss: {}", entry_path);
 
         // a cache that fails (Safari: private mode, quota, a busy storage) must not keep the picture away: then it is
         // fetched from the network
