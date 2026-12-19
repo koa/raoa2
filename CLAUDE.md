@@ -172,7 +172,7 @@
 - Dates and times go through `utils::locale` (language of the browser), not a fixed locale or `chrono` formats.
   The texts of the interface are German only (no translation layer yet).
 - Browser apis that web-sys has only as unstable api (file system access of the import) are called through `js_sys`
-  (`pages/import/fs.rs`), not by switching on `--cfg=web_sys_unstable_apis`. The handles of the import are stored
+  (`utils/fs.rs`), not by switching on `--cfg=web_sys_unstable_apis`. The handles of the import are stored
   in IndexedDB as they are (`UploadedFile`, store `uploaded_files`); a change of the stores raises the version in
   `StorageAccess::new`.
 - Navigation (`components/main_nav.rs`): `Page` sidebar (PatternFly shows it from 1200 px) and, below that, the

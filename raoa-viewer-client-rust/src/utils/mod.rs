@@ -1,4 +1,5 @@
 pub mod availability;
+pub mod fs;
 pub mod live;
 pub mod online;
 pub mod locale;

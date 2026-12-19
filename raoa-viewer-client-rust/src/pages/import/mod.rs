@@ -1,7 +1,7 @@
 //! Import: photos of a directory of this device go to the server, are committed into their albums and can then be
 //! deleted from the device. Needs the file system access api (Chromium).
 
-mod fs;
+use crate::utils::fs;
 mod upload;
 
 use crate::{
