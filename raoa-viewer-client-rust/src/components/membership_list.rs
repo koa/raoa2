@@ -4,11 +4,11 @@ use crate::{
 };
 use chrono::{Local, NaiveDate};
 use patternfly_yew::prelude::{
-    Button, ButtonVariant, Checkbox, Flex, FlexItem, HelperText, HelperTextItem, List, ListItem, ListType,
-    SearchInput, SpaceItems, TextInput, TextInputType,
+    Button, ButtonVariant, Checkbox, Flex, FlexItem, HelperText, HelperTextItem, List, ListItem, ListType, SearchInput,
+    SpaceItems, TextInput, TextInputType,
 };
 use std::{collections::BTreeMap, rc::Rc};
-use yew::{function_component, html, html_nested, use_state, Callback, Html, Properties};
+use yew::{html, html_nested, Callback, Component, Context, Html, Properties};
 
 #[derive(Properties, PartialEq)]
 pub struct MembershipListProps {
@@ -74,14 +74,34 @@ fn format_day(day: Option<NaiveDate>) -> String {
 
 /// The groups of a user: a check box per group and, for a member, its time ranges (first and last day, empty is
 /// open). A user can be in a group for several separate ranges.
-#[function_component]
-pub fn MembershipList(props: &MembershipListProps) -> Html {
-    let search = use_state(String::new);
-    let onsearch = {
-        let search = search.clone();
-        Callback::from(move |value: String| search.set(value))
-    };
-    let rows = props
+pub struct MembershipList {
+    /// the text of the search field as typed
+    search: String,
+}
+
+pub enum MembershipListMessage {
+    Search(String),
+}
+
+impl Component for MembershipList {
+    type Message = MembershipListMessage;
+    type Properties = MembershipListProps;
+
+    fn create(_ctx: &Context<Self>) -> Self {
+        Self { search: String::new() }
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let MembershipListMessage::Search(search) = msg;
+        self.search = search;
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let props = ctx.props();
+        let search = &self.search;
+        let onsearch = ctx.link().callback(MembershipListMessage::Search);
+        let rows = props
         .items
         .iter()
         .filter(|(_, label)| search.is_empty() || label.to_lowercase().contains(search.to_lowercase().as_str()))
@@ -183,11 +203,12 @@ pub fn MembershipList(props: &MembershipListProps) -> Html {
                 </ListItem>
             }
         });
-    html! {
-        <>
-            <HelperText><HelperTextItem>{"Unbegrenzt gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</HelperTextItem></HelperText>
-            <SearchInput aria_label="Suchen" placeholder="Suchen" value={(*search).clone()} onchange={onsearch}/>
-            <List r#type={ListType::Plain}>{for rows}</List>
-        </>
+        html! {
+            <>
+                <HelperText><HelperTextItem>{"Unbegrenzt gilt die Mitgliedschaft immer. Mit Zeiträumen gilt sie vom ersten bis zum letzten Tag (jeweils einschliesslich), auch in mehreren getrennten Zeiträumen."}</HelperTextItem></HelperText>
+                <SearchInput aria_label="Suchen" placeholder="Suchen" value={search.clone()} onchange={onsearch}/>
+                <List r#type={ListType::Plain}>{for rows}</List>
+            </>
+        }
     }
 }

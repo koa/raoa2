@@ -3,6 +3,7 @@
 
 pub mod model;
 
+use crate::pages::app::params::FilterParams;
 use crate::{
     data::{
         server_api::graphql::model::{fnch_data, timescoring, FnchData, Timescoring},
@@ -15,14 +16,10 @@ use crate::{
     utils::locale::{date_time, day_time, time},
 };
 use model::{known_names, normalize, parse, Class, Results, Score, Starter};
-use crate::pages::app::params::FilterParams;
-use patternfly_yew::prelude::{Alert, AlertType, Flex, FlexItem, Label, Spinner, SpaceItems, Stack};
+use patternfly_yew::prelude::{Alert, AlertType, Flex, FlexItem, Label, SpaceItems, Spinner, Stack};
 use std::rc::Rc;
-use yew::{
-    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
-    MouseEvent, Properties,
-};
 use tokio_stream::StreamExt;
+use yew::{html, html_nested, Callback, Component, Context, ContextHandle, Html, MouseEvent, Properties};
 use yew_nested_router::components::Link;
 
 #[derive(Properties, PartialEq)]
@@ -31,7 +28,7 @@ pub struct ResultsProps {
     pub class: Option<String>,
 }
 
-struct Loaded {
+pub struct Loaded {
     name: String,
     results: Option<Results>,
     known: Vec<Vec<String>>,
@@ -39,7 +36,7 @@ struct Loaded {
 
 /// Why the results cannot be shown. The text is made when it is shown.
 #[derive(Debug, thiserror::Error)]
-enum LoadError {
+pub enum LoadError {
     #[error("{0}")]
     Data(#[from] crate::data::DataAccessError),
     #[error("Album nicht gefunden")]
@@ -50,7 +47,9 @@ enum LoadError {
 
 async fn load(access: &DataAccess, id: &str) -> Result<Loaded, LoadError> {
     let album = access
-        .graphql::<Timescoring>(timescoring::Variables { album_id: id.to_string() })
+        .graphql::<Timescoring>(timescoring::Variables {
+            album_id: id.to_string(),
+        })
         .await?
         .album_by_id
         .ok_or(LoadError::AlbumNotFound)?;
@@ -70,17 +69,33 @@ async fn load(access: &DataAccess, id: &str) -> Result<Loaded, LoadError> {
                 .collect()
         })
         .unwrap_or_default();
-    Ok(Loaded { name: album.name.unwrap_or_default(), results, known })
+    Ok(Loaded {
+        name: album.name.unwrap_or_default(),
+        results,
+        known,
+    })
 }
 
 /// `43.92 (3.)`; the status instead of the place if the driver did not finish.
 fn cell(score: &Option<Score>) -> String {
     match score {
         None => String::new(),
-        Some(Score { status: Some(status), points, .. }) => {
-            if points.is_empty() { status.clone() } else { format!("{points} ({status})") }
+        Some(Score {
+            status: Some(status),
+            points,
+            ..
+        }) => {
+            if points.is_empty() {
+                status.clone()
+            } else {
+                format!("{points} ({status})")
+            }
         }
-        Some(Score { points, place: Some(place), .. }) => format!("{points} ({place}.)"),
+        Some(Score {
+            points,
+            place: Some(place),
+            ..
+        }) => format!("{points} ({place}.)"),
         Some(Score { points, .. }) => points.clone(),
     }
 }
@@ -101,7 +116,11 @@ fn photo_link(album: &str, photos: &[(i64, String)], t: i64, text: String) -> Ht
         Some(entry) => {
             let to = AppRoute::Album {
                 id: album.to_string(),
-                view: AlbumRoute::Grid { filter: FilterParams::default(), select: None, focus: Some(entry.to_string()) },
+                view: AlbumRoute::Grid {
+                    filter: FilterParams::default(),
+                    select: None,
+                    focus: Some(entry.to_string()),
+                },
             };
             html! {<Link<AppRoute> {to}>{text}</Link<AppRoute>>}
         }
@@ -149,69 +168,105 @@ struct ClassTableProps {
     photos: Photos,
 }
 
-#[function_component]
-fn ClassTable(props: &ClassTableProps) -> Html {
-    let open = use_state(|| None::<String>);
-    let (show, known) = (props.show, &props.known);
-    let columns = 6 + [show.0, show.1, show.2].iter().filter(|s| **s).count();
-    let row = |starter: &Starter| {
-        let is_known = known.contains(&normalize(&starter.name));
-        let place = starter
-            .total
-            .as_ref()
-            .map(|t| match (&t.status, t.place) {
-                (Some(status), _) => status.clone(),
-                (None, Some(place)) => format!("{place}."),
-                _ => String::new(),
-            })
-            .unwrap_or_default();
-        let has_times = starter.dressage_start.is_some() || !starter.obstacles.is_empty() || starter.cones_start.is_some();
-        let is_open = open.as_deref() == Some(starter.number.as_str());
-        let toggle = {
-            let (open, number) = (open.clone(), starter.number.clone());
-            Callback::from(move |_: MouseEvent| open.set(if open.as_deref() == Some(number.as_str()) { None } else { Some(number.clone()) }))
-        };
-        let name = starter.name.trim_start_matches('*').to_string();
-        // the name opens the times of the driver (the table scrolls sideways on a phone: no extra column)
-        let name_cell = if has_times {
-            html! {<button type="button" class="name-toggle" aria-expanded={is_open.to_string()} title="Zeiten anzeigen" onclick={toggle}>{name}{if is_open { " ▴" } else { " ▾" }}</button>}
+enum ClassTableMessage {
+    /// show or hide the times of the driver with this number
+    Toggle(String),
+}
+
+struct ClassTable {
+    /// the number of the driver whose times are shown
+    open: Option<String>,
+}
+
+impl Component for ClassTable {
+    type Message = ClassTableMessage;
+    type Properties = ClassTableProps;
+
+    fn create(_ctx: &Context<Self>) -> Self {
+        Self { open: None }
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let ClassTableMessage::Toggle(number) = msg;
+        self.open = if self.open.as_deref() == Some(number.as_str()) {
+            None
         } else {
-            html! {{name}}
+            Some(number)
         };
-        html! {<>
-            <tr class={if is_known { "fnch-known" } else { "" }} key={starter.number.clone()}>
-                <td class="number">{place}</td>
-                <td class="number hide-small">{starter.number.clone()}</td>
-                <td>{name_cell}</td>
-                <td class="number"><strong>{starter.total.as_ref().map(|t| t.points.clone()).unwrap_or_default()}</strong></td>
-                <td class="hide-small">{starter.country.clone()}</td>
-                <td class="hide-small">{starter.horses.clone()}</td>
-                {if show.0 { html! {<td class="number">{cell(&starter.dressage)}</td>} } else { html! {} }}
-                {if show.1 { html! {<td class="number">{cell(&starter.marathon)}</td>} } else { html! {} }}
-                {if show.2 { html! {<td class="number">{cell(&starter.cones)}</td>} } else { html! {} }}
-            </tr>
-            {if is_open { html! {
-                <tr class="result-times"><td colspan={columns.to_string()}><div class="result-box">{times(starter, &props.album, &props.photos)}</div></td></tr>
-            } } else { html! {} }}
-        </>}
-    };
-    html! {
-        <div class="fnch-scroll"><table class="fnch-table">
-            <thead><tr>
-                <th>{"Rang"}</th><th class="hide-small">{"Nr."}</th><th>{"Name"}</th><th>{"Gesamt"}</th><th class="hide-small">{"Land"}</th><th class="hide-small">{"Pferde"}</th>
-                {if show.0 { html! {<th>{"Dressur"}</th>} } else { html! {} }}
-                {if show.1 { html! {<th>{"Marathon"}</th>} } else { html! {} }}
-                {if show.2 { html! {<th>{"Hindernisse"}</th>} } else { html! {} }}
-            </tr></thead>
-            <tbody>{for props.class.starters.iter().map(row)}</tbody>
-        </table></div>
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let (props, open) = (ctx.props(), &self.open);
+        let (show, known) = (props.show, &props.known);
+        let columns = 6 + [show.0, show.1, show.2].iter().filter(|s| **s).count();
+        let row = |starter: &Starter| {
+            let is_known = known.contains(&normalize(&starter.name));
+            let place = starter
+                .total
+                .as_ref()
+                .map(|t| match (&t.status, t.place) {
+                    (Some(status), _) => status.clone(),
+                    (None, Some(place)) => format!("{place}."),
+                    _ => String::new(),
+                })
+                .unwrap_or_default();
+            let has_times =
+                starter.dressage_start.is_some() || !starter.obstacles.is_empty() || starter.cones_start.is_some();
+            let is_open = open.as_deref() == Some(starter.number.as_str());
+            let toggle = {
+                let number = starter.number.clone();
+                ctx.link()
+                    .callback(move |_: MouseEvent| ClassTableMessage::Toggle(number.clone()))
+            };
+            let name = starter.name.trim_start_matches('*').to_string();
+            // the name opens the times of the driver (the table scrolls sideways on a phone: no extra column)
+            let name_cell = if has_times {
+                html! {<button type="button" class="name-toggle" aria-expanded={is_open.to_string()} title="Zeiten anzeigen" onclick={toggle}>{name}{if is_open { " ▴" } else { " ▾" }}</button>}
+            } else {
+                html! {{name}}
+            };
+            html! {<>
+                <tr class={if is_known { "fnch-known" } else { "" }} key={starter.number.clone()}>
+                    <td class="number">{place}</td>
+                    <td class="number hide-small">{starter.number.clone()}</td>
+                    <td>{name_cell}</td>
+                    <td class="number"><strong>{starter.total.as_ref().map(|t| t.points.clone()).unwrap_or_default()}</strong></td>
+                    <td class="hide-small">{starter.country.clone()}</td>
+                    <td class="hide-small">{starter.horses.clone()}</td>
+                    {if show.0 { html! {<td class="number">{cell(&starter.dressage)}</td>} } else { html! {} }}
+                    {if show.1 { html! {<td class="number">{cell(&starter.marathon)}</td>} } else { html! {} }}
+                    {if show.2 { html! {<td class="number">{cell(&starter.cones)}</td>} } else { html! {} }}
+                </tr>
+                {if is_open { html! {
+                    <tr class="result-times"><td colspan={columns.to_string()}><div class="result-box">{times(starter, &props.album, &props.photos)}</div></td></tr>
+                } } else { html! {} }}
+            </>}
+        };
+        html! {
+            <div class="fnch-scroll"><table class="fnch-table">
+                <thead><tr>
+                    <th>{"Rang"}</th><th class="hide-small">{"Nr."}</th><th>{"Name"}</th><th>{"Gesamt"}</th><th class="hide-small">{"Land"}</th><th class="hide-small">{"Pferde"}</th>
+                    {if show.0 { html! {<th>{"Dressur"}</th>} } else { html! {} }}
+                    {if show.1 { html! {<th>{"Marathon"}</th>} } else { html! {} }}
+                    {if show.2 { html! {<th>{"Hindernisse"}</th>} } else { html! {} }}
+                </tr></thead>
+                <tbody>{for props.class.starters.iter().map(row)}</tbody>
+            </table></div>
+        }
     }
 }
 
 /// The photos of the album with their time: the stored entries, or, when the album was never opened here, the first
 /// answer of the server.
 async fn load_photos(access: Rc<DataAccess>, id: &str) -> Vec<(i64, String)> {
-    let mut entries = access.storage().await.list_album_entries(id).await.map(|e| e.to_vec()).unwrap_or_default();
+    let mut entries = access
+        .storage()
+        .await
+        .list_album_entries(id)
+        .await
+        .map(|e| e.to_vec())
+        .unwrap_or_default();
     if entries.is_empty() {
         let mut stream = access.clone().fetch_album_content_interactive(id);
         while let Some(message) = stream.next().await {
@@ -230,46 +285,92 @@ async fn load_photos(access: Rc<DataAccess>, id: &str) -> Vec<(i64, String)> {
 }
 
 /// The results of the album, one class at a time (`?class=` in the address).
-#[function_component]
-pub fn AlbumResults(props: &ResultsProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let state = use_state(|| None::<Result<Rc<Loaded>, LoadError>>);
-    let photos = use_state(Photos::default);
-    {
-        let (access, photos, id) = (access.clone(), photos.clone(), props.id.clone());
-        use_effect_with((access.is_some(), props.id.clone()), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move { photos.set(Rc::new(load_photos(access, &id).await)) });
-            }
+pub struct AlbumResults {
+    access: Option<Rc<DataAccess>>,
+    state: Option<Result<Rc<Loaded>, LoadError>>,
+    photos: Photos,
+    _context: Option<ContextHandle<Rc<DataAccess>>>,
+}
+
+pub enum AlbumResultsMessage {
+    /// the answer for the album with this id (the answer of another album is dropped)
+    Loaded(String, Result<Rc<Loaded>, LoadError>),
+    Photos(String, Photos),
+}
+
+impl AlbumResults {
+    fn load_all(&self, ctx: &Context<Self>) {
+        let Some(access) = self.access.clone() else { return };
+        let id = ctx.props().id.clone();
+        let photos_access = access.clone();
+        let photos_id = id.clone();
+        ctx.link().send_future(async move {
+            let photos = Rc::new(load_photos(photos_access, &photos_id).await);
+            AlbumResultsMessage::Photos(photos_id, photos)
+        });
+        ctx.link().send_future(async move {
+            let result = load(&access, &id).await.map(Rc::new);
+            AlbumResultsMessage::Loaded(id, result)
         });
     }
-    {
-        let (access, state, id) = (access.clone(), state.clone(), props.id.clone());
-        use_effect_with((access.is_some(), props.id.clone()), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move { state.set(Some(load(&access, &id).await.map(Rc::new))) });
-            }
-        });
+}
+
+impl Component for AlbumResults {
+    type Message = AlbumResultsMessage;
+    type Properties = ResultsProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (access, handle) = match ctx.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        let this = Self {
+            access,
+            state: None,
+            photos: Photos::default(),
+            _context: handle,
+        };
+        this.load_all(ctx);
+        this
     }
-    let loaded = match &*state {
-        None => return html! {<div class="pf-v6-u-p-md"><Spinner/></div>},
-        Some(Err(e)) => {
-            return html! {<div class="pf-v6-u-p-md"><Alert r#type={AlertType::Danger} title={e.to_string()}/></div>}
+
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        if old_props.id != ctx.props().id {
+            self.load_all(ctx);
         }
-        Some(Ok(loaded)) => loaded.clone(),
-    };
-    let Some(results) = &loaded.results else {
-        return html! {<div class="pf-v6-u-p-md">{format!(
-            "Für das Album „{}“ sind keine Ergebnisse hinterlegt (Label „{TIMESCORING_EVENT}“ in den Albumeinstellungen).",
-            loaded.name
-        )}</div>};
-    };
-    let selected = props
-        .class
-        .as_ref()
-        .and_then(|name| results.classes.iter().find(|c| &c.name == name))
-        .or_else(|| results.classes.first());
-    let chips = results.classes.iter().map(|class| {
+        true
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            AlbumResultsMessage::Loaded(id, result) if id == ctx.props().id => self.state = Some(result),
+            AlbumResultsMessage::Photos(id, photos) if id == ctx.props().id => self.photos = photos,
+            _ => return false,
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let props = ctx.props();
+        let loaded = match &self.state {
+            None => return html! {<div class="pf-v6-u-p-md"><Spinner/></div>},
+            Some(Err(e)) => {
+                return html! {<div class="pf-v6-u-p-md"><Alert r#type={AlertType::Danger} title={e.to_string()}/></div>}
+            }
+            Some(Ok(loaded)) => loaded.clone(),
+        };
+        let Some(results) = &loaded.results else {
+            return html! {<div class="pf-v6-u-p-md">{format!(
+                "Für das Album „{}“ sind keine Ergebnisse hinterlegt (Label „{TIMESCORING_EVENT}“ in den Albumeinstellungen).",
+                loaded.name
+            )}</div>};
+        };
+        let selected = props
+            .class
+            .as_ref()
+            .and_then(|name| results.classes.iter().find(|c| &c.name == name))
+            .or_else(|| results.classes.first());
+        let chips = results.classes.iter().map(|class| {
         let to = AppRoute::Album {
             id: props.id.clone(),
             view: AlbumRoute::Results { class: Some(class.name.clone()) },
@@ -284,19 +385,20 @@ pub fn AlbumResults(props: &ResultsProps) -> Html {
             </FlexItem>
         }
     });
-    html! {
-        <div class="pf-v6-u-p-md"><Stack gutter=true>
-            <h2>{loaded.name.clone()}</h2>
-            {for results.fetched_at.as_ref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| html! {
-                <div>{format!("Stand: {}", date_time(t.timestamp_millis()))}</div>
-            })}
-            <Flex space_items={[SpaceItems::Small]}>{for chips}</Flex>
-            {for selected.map(|class| html! {
-                <ClassTable album={props.id.clone()} class={class.clone()}
-                    show={(results.has_dressage(), results.has_marathon(), results.has_cones())}
-                    known={loaded.known.clone()} photos={(*photos).clone()}/>
-            })}
-        </Stack></div>
+        html! {
+            <div class="pf-v6-u-p-md"><Stack gutter=true>
+                <h2>{loaded.name.clone()}</h2>
+                {for results.fetched_at.as_ref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| html! {
+                    <div>{format!("Stand: {}", date_time(t.timestamp_millis()))}</div>
+                })}
+                <Flex space_items={[SpaceItems::Small]}>{for chips}</Flex>
+                {for selected.map(|class| html! {
+                    <ClassTable album={props.id.clone()} class={class.clone()}
+                        show={(results.has_dressage(), results.has_marathon(), results.has_cones())}
+                        known={loaded.known.clone()} photos={self.photos.clone()}/>
+                })}
+            </Stack></div>
+        }
     }
 }
 
@@ -306,27 +408,74 @@ pub struct ResultsLinkProps {
 }
 
 /// "Ergebnisse" in the album, when the album has an event at timescoring.
-#[function_component]
-pub fn ResultsLink(props: &ResultsLinkProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let has = use_state(|| false);
-    {
-        let (has, id) = (has.clone(), props.id.clone());
-        use_effect_with((access.is_some(), props.id.clone()), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move {
-                    if let Ok(Some(album)) = access.album_data(&id).await {
-                        has.set(album.timescoring_event.is_some());
-                    }
-                });
+pub struct ResultsLink {
+    access: Option<Rc<DataAccess>>,
+    has: bool,
+    _context: Option<ContextHandle<Rc<DataAccess>>>,
+}
+
+pub enum ResultsLinkMessage {
+    /// the album with this id has an event
+    Has(String, bool),
+}
+
+impl ResultsLink {
+    fn check(&self, ctx: &Context<Self>) {
+        let Some(access) = self.access.clone() else { return };
+        let id = ctx.props().id.clone();
+        ctx.link().send_future_batch(async move {
+            match access.album_data(&id).await {
+                Ok(Some(album)) => vec![ResultsLinkMessage::Has(id, album.timescoring_event.is_some())],
+                _ => Vec::new(),
             }
         });
     }
-    if !*has {
-        return html! {};
+}
+
+impl Component for ResultsLink {
+    type Message = ResultsLinkMessage;
+    type Properties = ResultsLinkProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (access, handle) = match ctx.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        let this = Self {
+            access,
+            has: false,
+            _context: handle,
+        };
+        this.check(ctx);
+        this
     }
-    let to = AppRoute::Album { id: props.id.clone(), view: AlbumRoute::Results { class: None } };
-    html! {<Link<AppRoute> {to}>{"Ergebnisse"}</Link<AppRoute>>}
+
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        if old_props.id != ctx.props().id {
+            self.check(ctx);
+        }
+        true
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let ResultsLinkMessage::Has(id, has) = msg;
+        if id != ctx.props().id || self.has == has {
+            return false;
+        }
+        self.has = has;
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        if !self.has {
+            return html! {};
+        }
+        let to = AppRoute::Album {
+            id: ctx.props().id.clone(),
+            view: AlbumRoute::Results { class: None },
+        };
+        html! {<Link<AppRoute> {to}>{"Ergebnisse"}</Link<AppRoute>>}
+    }
 }
 
 #[cfg(test)]
@@ -336,8 +485,12 @@ mod tests {
     #[test]
     fn finds_the_first_photo_at_the_time_but_not_a_far_one() {
         let min = 60_000;
-        let photos: Vec<(i64, String)> =
-            vec![(10 * min, "a".into()), (11 * min, "b".into()), (12 * min, "c".into()), (500 * min, "z".into())];
+        let photos: Vec<(i64, String)> = vec![
+            (10 * min, "a".into()),
+            (11 * min, "b".into()),
+            (12 * min, "c".into()),
+            (500 * min, "z".into()),
+        ];
         // shortly before the first photo of the run: half a minute of room
         assert_eq!(photo_at(&photos, 11 * min + 20_000), Some("b"));
         assert_eq!(photo_at(&photos, 11 * min + 40_000), Some("c"));
