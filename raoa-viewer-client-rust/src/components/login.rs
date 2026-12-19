@@ -96,7 +96,7 @@ pub fn LoginOverlay(props: &LoginOverlayProps) -> Html {
                     <ModalBody>
                         <Stack gutter=true>
                             <p>{"Du bist nicht angemeldet oder die Sitzung ist abgelaufen. Melde dich an, um die aktuellen Inhalte zu laden."}</p>
-                            {for providers}
+                            <div class="login-methods">{for providers}</div>
                         </Stack>
                     </ModalBody>
                     <ModalFooter>

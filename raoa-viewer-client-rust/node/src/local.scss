@@ -258,6 +258,27 @@ body {
   z-index: 1000;
 }
 
+/* the ways to sign in: one column, all as wide as the Google button can be */
+.login-overlay .login-methods {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--pf-t--global--spacer--md);
+  width: 100%;
+  max-width: 20rem;
+  margin-inline: auto;
+}
+
+.login-overlay .login-google {
+  display: flex;
+  justify-content: center;
+  min-height: 2.5rem;
+}
+
+.login-overlay .pf-v6-c-modal-box__footer {
+  justify-content: center;
+}
+
 /* window "Download": the explanation under each way */
 .download-hint {
   margin-block-start: var(--pf-t--global--spacer--sm);
