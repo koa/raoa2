@@ -42,7 +42,7 @@
   `/videothumbnail`) answer every origin with CORS headers (`ResourceServerConfig.corsConfigurationSource`, no credentials);
   all other paths stay closed to foreign origins.
 - Download of the originals as a zip (`AlbumListController.downloadOriginals`, `POST /rest/album-download/{album}`, form fields `exp`, `sig` and
-  one `entry` per photo; none = the whole album): the zip is streamed, not compressed (zip64 for more than 4 GB). A browser form cannot send an
+  `entries` = the photo ids separated by commas (one field: Tomcat limits the number of parameters); none = the whole album): the zip is streamed, not compressed (zip64 for more than 4 GB). A browser form cannot send an
   authorization header and a long list does not fit in a url, so the right to read the album is a **ticket** that `MediaUrlSigner` signed for the
   album (kind `download`, entry `*`, valid 10 minutes; the stream may run longer) and that the client asks for with its login (GraphQL
   `Album.downloadTicket { uri exp sig }`). The path is excluded from csrf in `ResourceServerConfig` (the ticket is the proof). A photo

@@ -398,7 +398,7 @@ class MediaEndpointSecurityTest {
         if (ticket != null)
             request.param("exp", String.valueOf(ticket.expiry())).param("sig", ticket.signature());
         if (entries.length > 0)
-            request.param("entry", entries);
+            request.param("entries", String.join(",", entries));
         return request;
     }
 

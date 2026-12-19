@@ -268,7 +268,7 @@ type Album {
 }
 
 type DownloadTicket {
-    "Where to post the form (fields exp, sig and one entry per photo, none for the whole album)"
+    "Where to post the form (fields exp, sig and entries = photo ids separated by commas, none for the whole album)"
     uri: String!
     exp: Long!
     sig: String!

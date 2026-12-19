@@ -266,18 +266,18 @@ public class AlbumListController {
     }
 
     /**
-     * The originals of an album (<code>entry</code> given: only these entries) as a zip, streamed without compression
-     * (photos and videos are compressed already; the zip64 format takes more than 4 GB). A browser form posts it, so
-     * the list may be long and the download goes straight to a file; the form cannot send an authorization header: the
-     * right to read the album is a ticket (<code>exp</code>, <code>sig</code>) that {@link MediaUrlSigner} signed when
-     * the client asked for it with its login (GraphQL <code>Album.downloadTicket</code>). The ticket is for this album
-     * and short-lived; the stream may take longer.
+     * The originals of an album (<code>entries</code>, the ids separated by commas, given: only these entries) as a
+     * zip, streamed without compression (photos and videos are compressed already; the zip64 format takes more than 4
+     * GB). A browser form posts it, so the list may be long and the download goes straight to a file; the form cannot
+     * send an authorization header: the right to read the album is a ticket (<code>exp</code>, <code>sig</code>) that
+     * {@link MediaUrlSigner} signed when the client asked for it with its login (GraphQL
+     * <code>Album.downloadTicket</code>). The ticket is for this album and short-lived; the stream may take longer.
      */
     @PostMapping(value = "album-download/{albumId}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     public void downloadOriginals(@PathVariable("albumId") UUID albumId,
             @RequestParam(name = "exp", required = false) Long expiry,
             @RequestParam(name = "sig", required = false) String signature,
-            @RequestParam(name = "entry", required = false) List<String> entries, HttpServletResponse response)
+            @RequestParam(name = "entries", required = false) String entries, HttpServletResponse response)
             throws IOException {
         if (expiry == null || signature == null
                 || !mediaUrlSigner.verify(albumId, DOWNLOAD_TICKET_ENTRY, DOWNLOAD_TICKET_KIND, 0, expiry, signature)) {
@@ -285,11 +285,11 @@ public class AlbumListController {
             return;
         }
         final Set<String> wanted;
-        if (entries == null) {
+        if (entries == null || entries.isBlank()) {
             wanted = null;
         } else {
             wanted = new HashSet<>();
-            for (final String entry : entries) {
+            for (final String entry : entries.split(",")) {
                 if (!ObjectId.isId(entry)) {
                     response.sendError(HttpStatus.BAD_REQUEST.value());
                     return;
