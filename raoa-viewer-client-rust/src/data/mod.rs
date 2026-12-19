@@ -2,7 +2,7 @@ use gloo::{
     file::ObjectUrl,
     storage::{LocalStorage, Storage},
 };
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 use lru::LruCache;
 use ordered_float::OrderedFloat;
 use patternfly_yew::prelude::{Alert, AlertGroup, AlertType};
@@ -171,7 +171,7 @@ impl DataAccess {
     }
     /// Takes over the token of a successful sign-in.
     pub async fn update_token(&self, token: impl Into<Box<str>>) {
-        info!("Update token");
+        debug!("Update token");
         let token = token.into();
         if let Err(e) = LocalStorage::set(JWT_KEY, token.clone()) {
             error!("Cannot update locale storage: {e}");
@@ -264,7 +264,7 @@ impl DataAccess {
             .list_albums()
             .await
             .map_err(DataAccessError::FetchAlbum)?;
-        info!("Found {} albums", stored_albums.len());
+        debug!("Found {} albums", stored_albums.len());
         tx.send(DataFetchMessage::Data(stored_albums.clone()))
             .await?;
         if let Some(token) = self.valid_token_str().await {

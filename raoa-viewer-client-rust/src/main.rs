@@ -20,6 +20,7 @@ const LOG_LEVEL: log::Level = log::Level::Info;
 const LOG_LEVEL: log::Level = log::Level::Trace;
 
 pub fn main() {
-    wasm_logger::init(wasm_logger::Config::new(LOG_LEVEL));
+    // only the messages of this crate: the router logs "Notify listeners" at info level on every navigation
+    wasm_logger::init(wasm_logger::Config::new(LOG_LEVEL).module_prefix(module_path!()));
     yew::Renderer::<App>::new().render();
 }
