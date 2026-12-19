@@ -1,6 +1,6 @@
 //! The page that writes the backup script: a shell script with a temporary password that copies every album with git.
 
-mod script;
+pub mod script;
 
 use crate::{
     components::admin::{loading, notice, AdminPage},

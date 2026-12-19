@@ -2,6 +2,7 @@ pub mod album_header;
 pub mod access;
 pub mod admin;
 pub mod check_list;
+pub mod download;
 pub mod membership_list;
 pub mod entry_header;
 pub mod filter_panel;

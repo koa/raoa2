@@ -65,6 +65,67 @@ pub async fn pick_directory() -> Result<Option<JsValue>, FsError> {
     }
 }
 
+/// Lets the user choose a directory to write into (the browser asks for the right to change it at once).
+/// `None` if the user cancelled.
+pub async fn pick_directory_for_write() -> Result<Option<JsValue>, FsError> {
+    let window = web_sys::window().ok_or(FsError::NoWindow)?;
+    match call_async(&window, "showDirectoryPicker", &[mode("readwrite")]).await {
+        Ok(handle) => Ok(Some(handle)),
+        Err(error) if get_string(&error, "name") == "AbortError" => Ok(None),
+        Err(error) => Err(describe(&error)),
+    }
+}
+
+fn create_option(create: bool) -> JsValue {
+    let options = Object::new();
+    let _ = Reflect::set(&options, &JsValue::from_str("create"), &JsValue::from_bool(create));
+    options.into()
+}
+
+/// The sub directory `name` of `directory`; with `create` it is made when it is missing, otherwise `None` is the answer.
+pub async fn directory_handle(directory: &JsValue, name: &str, create: bool) -> Result<Option<JsValue>, FsError> {
+    handle(directory, "getDirectoryHandle", name, create).await
+}
+
+/// The file `name` in `directory`; with `create` it is made when it is missing, otherwise `None` is the answer.
+pub async fn file_handle(directory: &JsValue, name: &str, create: bool) -> Result<Option<JsValue>, FsError> {
+    handle(directory, "getFileHandle", name, create).await
+}
+
+async fn handle(directory: &JsValue, method: &str, name: &str, create: bool) -> Result<Option<JsValue>, FsError> {
+    match call_async(directory, method, &[JsValue::from_str(name), create_option(create)]).await {
+        Ok(handle) => Ok(Some(handle)),
+        Err(error) if !create && get_string(&error, "name") == "NotFoundError" => Ok(None),
+        Err(error) => Err(describe(&error)),
+    }
+}
+
+/// The size of the stored file in bytes.
+pub async fn file_size(handle: &JsValue) -> Result<u64, FsError> {
+    get_file(handle).await.map(|file| file.size() as u64)
+}
+
+/// A stream that writes into the file. The browser keeps the old content until the stream is closed, so a download that
+/// breaks leaves no half file.
+pub async fn create_writable(handle: &JsValue) -> Result<JsValue, FsError> {
+    call_async(handle, "createWritable", &[]).await.map_err(|e| describe(&e))
+}
+
+/// Writes the body of a response (`ReadableStream`) into the stream and closes it. Nothing is held in memory.
+pub async fn pipe_to(body: &JsValue, writable: &JsValue) -> Result<(), FsError> {
+    call_async(body, "pipeTo", std::slice::from_ref(writable)).await.map(|_| ()).map_err(|e| describe(&e))
+}
+
+/// Gives up reading a body that is not needed.
+pub async fn cancel_stream(body: &JsValue) {
+    let _ = call_async(body, "cancel", &[]).await;
+}
+
+/// The body of a response as stream.
+pub fn body_of(response: &web_sys::Response) -> Option<JsValue> {
+    Reflect::get(response, &JsValue::from_str("body")).ok().filter(|b| !b.is_null() && !b.is_undefined())
+}
+
 /// Every file with an ending we upload, in the directory and below.
 pub async fn collect_files(root: &JsValue) -> Result<Box<[FoundFile]>, FsError> {
     let mut found = Vec::new();

@@ -49,6 +49,8 @@ pub struct SingleAlbum {
     select_mode: bool,
     /// entering the selection mode added an entry to the history (the back button then ends it)
     select_pushed: bool,
+    /// the window to download originals: the files and whether it is the whole album
+    download: Option<(Rc<[crate::download::Item]>, bool)>,
     /// the filter panel is open (laid over the grid, below the bar)
     filter_open: bool,
     /// day and time of the photo at the upper third while scrolling (gone a moment after the last scroll)
@@ -108,6 +110,9 @@ pub enum SingleAlbumMessage {
     DataError(DataAccessError),
     /// the window was resized or the list moved: check which items are visible
     Recheck,
+    /// open the window to download the selection (`false`) or the whole album (`true`)
+    OpenDownload(bool),
+    CloseDownload,
     /// the photos bigger (`-1`) or smaller (`1`)
     Zoom(i32),
     /// no scrolling since the generation was counted: remember the position in the address
@@ -438,6 +443,7 @@ impl Component for SingleAlbum {
             facets: Default::default(),
             select_mode: props.select.is_some(),
             select_pushed: false,
+            download: None,
             filter_open: false,
             scroll_label: None,
             label_generation: 0,
@@ -543,6 +549,20 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::Recheck => self.recheck(),
+            SingleAlbumMessage::OpenDownload(whole) => {
+                let items: Rc<[crate::download::Item]> = if whole {
+                    self.all_entries.iter().map(Into::into).collect()
+                } else {
+                    self.all_entries.iter().filter(|e| self.selected.contains(&*e.entry_id)).map(Into::into).collect()
+                };
+                self.download = Some((items, whole));
+                self.menu_open = false;
+                true
+            }
+            SingleAlbumMessage::CloseDownload => {
+                self.download = None;
+                true
+            }
             SingleAlbumMessage::SelectMode(on) => {
                 self.selected = Default::default();
                 if !on && self.select_pushed {
@@ -890,6 +910,7 @@ impl Component for SingleAlbum {
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
                         {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>})}
                         {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>})}
+                        <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::OpenDownload(false))} label="Herunterladen"/></FlexItem>
                         {for cast_buttons}
                         <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
                     </Flex>
@@ -946,6 +967,8 @@ impl Component for SingleAlbum {
                             onclick={link.callback(|_| SingleAlbumMessage::Zoom(-1))} label="Größer"/>
                         <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.zoom + 1 == ZOOM_RATIOS.len()}
                             onclick={link.callback(|_| SingleAlbumMessage::Zoom(1))} label="Kleiner"/>
+                        <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.all_entries.is_empty()}
+                            onclick={link.callback(|_| SingleAlbumMessage::OpenDownload(true))} label="Album herunterladen"/>
                         <crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/>
                         <crate::pages::fnch::FnchLink id={self.id.to_string()}/>
                         <crate::pages::results::ResultsLink id={self.id.to_string()}/>
@@ -962,8 +985,13 @@ impl Component for SingleAlbum {
             .and_then(|w| w.document())
             .and_then(|d| d.get_element_by_id("header-actions"))
             .map(|host| yew::create_portal(actions, host));
+        let download = self.download.as_ref().map(|(items, whole_album)| html! {
+            <crate::components::download::DownloadDialog album_id={Rc::<str>::from(&*self.id)} items={items.clone()}
+                whole_album={*whole_album} on_close={link.callback(|_| SingleAlbumMessage::CloseDownload)}/>
+        });
         html! {<>
             {portal}
+            {download}
             <div>
                 <div class="scroll-label-wrap" aria-hidden="true">
                     {self.scroll_label.as_ref().map(|text| html! {<span class="scroll-label">{text.clone()}</span>})}

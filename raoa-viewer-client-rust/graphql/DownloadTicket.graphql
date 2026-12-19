@@ -1,0 +1,9 @@
+query DownloadTicket($albumId: ID!) {
+    albumById(id: $albumId) {
+        downloadTicket {
+            uri
+            exp
+            sig
+        }
+    }
+}

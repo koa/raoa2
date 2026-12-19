@@ -258,6 +258,12 @@ body {
   z-index: 1000;
 }
 
+/* window "Download": the explanation under each way */
+.download-hint {
+  margin-block-start: var(--pf-t--global--spacer--sm);
+  color: var(--pf-t--global--text--color--subtle);
+}
+
 .ui-switch {
   font-size: 0.85rem;
   white-space: nowrap;

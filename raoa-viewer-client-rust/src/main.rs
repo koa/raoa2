@@ -2,6 +2,7 @@ use crate::pages::app::App;
 
 mod cast;
 mod components;
+mod download;
 mod data;
 mod error;
 mod filter;
