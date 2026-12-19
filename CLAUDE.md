@@ -162,6 +162,7 @@
   (`yew-nested-router` needs `FromStr`, which `Box<str>` lacks), GraphQL `Variables`, yew props and `html!` children
   (`AttrValue`/`String`, convert with `.to_string()` where it is drawn), functions that only format a text for display
   (`utils::locale`, `utils::storage::size`). `Box<str>::as_str()` is unstable: write `&*text` or `.as_ref()`.
+- Hooks (`use_state`, `use_effect_with`, …) come before any early `return` of a function component: yew panics with "Hooks are called conditionally" when a later render has a different number of hooks (`BottomTabs` returned before its `use_state` and panicked when the route changed from the album list to an album).
 - `cargo clippy --target wasm32-unknown-unknown --all-targets -- --no-deps` is clean: keep it so, fix a warning instead of adding an `allow`. Exceptions that stay have a reason in a comment (generated swiper bindings get their `allow` in `build.rs`, the wrapper of the whole swiper api in `utils/swiper.rs`, `AuthRoute` because `#[derive(Target)]` writes complex types). `cargo clippy --fix` does not work here (it fails on the generated code): fix by hand.
 - patternfly-yew's `SearchInput` is a controlled field: pass `value` (the text as typed, lower-case it only when
   filtering), otherwise every key press resets the field and `onchange` gets just the last character. Test inputs
@@ -312,7 +313,7 @@
   Die Job-Pods des Media-Processors (Basis-Image distroless, anderes Java-Home als `/opt/java/openjdk`) lesen die gemountete
   `lib/security` nicht: sie bekommen den Truststore über `JAVA_TOOL_OPTIONS` (`-Djavax.net.ssl.trustStore=/security/cacerts`).
 - Login im Profil `local` (`LocalJwtConfig`, per `@Import` eingebunden, da `@ComponentScan` das Root-Paket nicht
-  scannt): RSA-Schlüsselpaar nach `${RAOA_DIR}/jwt-{public,private}.pem` erzeugen und ein RS256-JWT signieren mit
+  scannt; sind `raoa.viewer.auth-providers` gesetzt, prüft er deren Tokens wie in Produktion und lässt lokal signierte weiter zu, so lässt sich ein echter PocketID-Login gegen den lokalen Viewer probieren; Java dafür mit IPv6-Stack, siehe Hinweis zu `::ffff:`-Adressen: ES dann über `[::1]`): RSA-Schlüsselpaar nach `${RAOA_DIR}/jwt-{public,private}.pem` erzeugen und ein RS256-JWT signieren mit
   `iss=https://accounts.google.com`, `sub=<raoa.superuser>`, `exp`, `name`, `email`, `email_verified=true` (fehlt
   `email_verified`, schlägt `requestAccess` mit NPE fehl). Der Superuser entsteht nur über die Mutation
   `requestAccess`; der Koordinator legt ihn im Minutentakt (`InitAdminUserIfMissing`) an und setzt danach das
