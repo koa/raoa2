@@ -4,7 +4,7 @@ use log::warn;
 use patternfly_yew::prelude::{BackdropViewer, Page, PageSidebar, Spinner, ToastViewer};
 use web_sys::{Event, HtmlElement};
 use yew::{
-    function_component, html, html_nested, platform::spawn_local, use_state_eq, Callback, Context,
+    html, html_nested, platform::spawn_local, Context,
     ContextProvider, Html, TargetCast,
 };
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
@@ -108,38 +108,59 @@ impl yew::Component for App {
     }
 }
 
-#[function_component(MainPage)]
-fn main_page() -> Html {
-    let top = use_state_eq(|| 0);
-    let height = use_state_eq(|| 0);
-    let scroll_top = use_state_eq(|| 0);
-    let on_main_scroll = {
-        let top = top.clone();
-        let height = height.clone();
-        let scroll_top = scroll_top.clone();
-        Callback::from(move |event: Event| {
-            if let Some(target) = event.target_dyn_into::<HtmlElement>() {
-                top.set(target.offset_top());
-                height.set(target.offset_height());
-                scroll_top.set(target.scroll_top());
-            }
-        })
-    };
-    let tools = html! {
-        <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header()}/>
-    };
-    html! {
-        <NavInfoProvider>
-        <BackdropViewer>
-            <ToastViewer>
-                <Page {on_main_scroll} {tools} sidebar={html_nested!(<PageSidebar><SideNav/></PageSidebar>)}>
-                    <RouterSwitch<AppRoute>
-                        render = {move |route:AppRoute| route.switch_main(*top, *height, *scroll_top)}
-                    />
-                </Page>
-                <BottomTabs/>
-            </ToastViewer>
-        </BackdropViewer>
-        </NavInfoProvider>
+/// The page frame: navigation, header and the routed page. Keeps the scroll position of the main area for the
+/// pages that need it (the album grid).
+#[derive(Default)]
+struct MainPage {
+    top: i32,
+    height: i32,
+    scroll_top: i32,
+}
+
+enum MainPageMessage {
+    Scrolled { top: i32, height: i32, scroll_top: i32 },
+}
+
+impl yew::Component for MainPage {
+    type Message = MainPageMessage;
+    type Properties = ();
+
+    fn create(_ctx: &Context<Self>) -> Self {
+        Self::default()
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let MainPageMessage::Scrolled { top, height, scroll_top } = msg;
+        let changed = (self.top, self.height, self.scroll_top) != (top, height, scroll_top);
+        (self.top, self.height, self.scroll_top) = (top, height, scroll_top);
+        changed
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let on_main_scroll = ctx.link().batch_callback(|event: Event| {
+            event.target_dyn_into::<HtmlElement>().map(|target| MainPageMessage::Scrolled {
+                top: target.offset_top(),
+                height: target.offset_height(),
+                scroll_top: target.scroll_top(),
+            })
+        });
+        let tools = html! {
+            <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header()}/>
+        };
+        let (top, height, scroll_top) = (self.top, self.height, self.scroll_top);
+        html! {
+            <NavInfoProvider>
+            <BackdropViewer>
+                <ToastViewer>
+                    <Page {on_main_scroll} {tools} sidebar={html_nested!(<PageSidebar><SideNav/></PageSidebar>)}>
+                        <RouterSwitch<AppRoute>
+                            render = {move |route:AppRoute| route.switch_main(top, height, scroll_top)}
+                        />
+                    </Page>
+                    <BottomTabs/>
+                </ToastViewer>
+            </BackdropViewer>
+            </NavInfoProvider>
+        }
     }
 }

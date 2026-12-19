@@ -13,14 +13,14 @@ use gloo::file::{Blob, ObjectUrl};
 use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonVariant};
 use crate::data::DataAccessError;
 use std::rc::Rc;
-use yew::{function_component, Event, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html, Properties};
+use yew::{html, Callback, Component, Context, ContextHandle, Event, Html, Properties};
 
 #[derive(Properties, PartialEq)]
 pub struct VideoProps {
     pub entry: AlbumEntry,
 }
 
-enum State {
+pub enum State {
     /// the still image with the play button
     Still,
     Loading,
@@ -33,7 +33,7 @@ enum State {
 
 /// Why the video does not play. The text is made when it is shown.
 #[derive(Debug, thiserror::Error)]
-enum VideoError {
+pub enum VideoError {
     #[error("Das Video ist noch nicht umgewandelt.")]
     NotConverted,
     #[error("{0}")]
@@ -42,87 +42,116 @@ enum VideoError {
     Download(DataAccessError),
 }
 
+pub enum VideoMessage {
+    /// "Abspielen" was pressed
+    Play,
+    /// the video tag could not load the link
+    Fallback,
+    State(State),
+}
+
 /// The still image of the video; "Abspielen" loads the link and switches to the video tag.
-#[function_component(Video)]
-pub fn video(props: &VideoProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let state = use_state(|| State::Still);
-    {
-        // another entry: back to the still image
-        let state = state.clone();
-        use_effect_with(props.entry.entry_id.clone(), move |_| {
-            state.set(State::Still);
-        });
+pub struct Video {
+    access: Option<Rc<DataAccess>>,
+    _access: Option<ContextHandle<Rc<DataAccess>>>,
+    state: State,
+}
+
+impl Component for Video {
+    type Message = VideoMessage;
+    type Properties = VideoProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (access, handle) = match ctx.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        Self { access, _access: handle, state: State::Still }
     }
-    let play = {
-        let state = state.clone();
-        let entry = props.entry.clone();
-        Callback::from(move |_| {
-            let Some(access) = access.clone() else {
-                return;
-            };
-            state.set(State::Loading);
-            let (state, entry) = (state.clone(), entry.clone());
-            spawn_local(async move {
-                // the largest size the server converts; the browser scales it
-                let max_length = 1600;
-                let result = access
-                    .graphql::<VideoStreamUri>(video_stream_uri::Variables {
-                        album_id: entry.album_id().to_string(),
-                        entry_id: entry.entry_id.to_string(),
-                        max_length,
-                    })
-                    .await;
-                match result.map(|d| d.album_by_id.and_then(|a| a.album_entry).and_then(|e| e.video_stream_uri)) {
-                    Ok(Some(uri)) => state.set(State::Playing(relative(&uri))),
-                    Ok(None) => state.set(State::Failed(VideoError::NotConverted)),
-                    Err(e) => state.set(State::Failed(VideoError::Link(e))),
-                }
-            });
-        })
-    };
-    // the video tag could not load the link: fetch the file with the authorization header instead
-    let fallback = {
-        let state = state.clone();
-        let entry = props.entry.clone();
-        let access = use_context::<Rc<DataAccess>>();
-        Callback::from(move |_: Event| {
-            let Some(access) = access.clone() else {
-                return;
-            };
-            if !matches!(&*state, State::Playing(_)) {
-                return;
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            VideoMessage::Play => {
+                let Some(access) = self.access.clone() else {
+                    return false;
+                };
+                self.state = State::Loading;
+                let entry = ctx.props().entry.clone();
+                ctx.link().send_future(async move {
+                    // the largest size the server converts; the browser scales it
+                    let max_length = 1600;
+                    let result = access
+                        .graphql::<VideoStreamUri>(video_stream_uri::Variables {
+                            album_id: entry.album_id().to_string(),
+                            entry_id: entry.entry_id.to_string(),
+                            max_length,
+                        })
+                        .await;
+                    VideoMessage::State(
+                        match result.map(|d| d.album_by_id.and_then(|a| a.album_entry).and_then(|e| e.video_stream_uri)) {
+                            Ok(Some(uri)) => State::Playing(relative(&uri)),
+                            Ok(None) => State::Failed(VideoError::NotConverted),
+                            Err(e) => State::Failed(VideoError::Link(e)),
+                        },
+                    )
+                });
+                true
             }
-            state.set(State::Loading);
-            let (state, entry) = (state.clone(), entry.clone());
-            spawn_local(async move {
-                match access.download_blob(&entry, 1600).await {
-                    Ok(blob) => state.set(State::Downloaded(Rc::new(ObjectUrl::from(Blob::from(blob))))),
-                    Err(e) => state.set(State::Failed(VideoError::Download(e))),
+            VideoMessage::Fallback => {
+                let Some(access) = self.access.clone() else {
+                    return false;
+                };
+                if !matches!(self.state, State::Playing(_)) {
+                    return false;
                 }
-            });
-        })
-    };
-    match &*state {
-        State::Playing(src) => html! {
-            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={src.to_string()} onerror={fallback}></video>
-        },
-        State::Downloaded(url) => html! {
-            <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={String::from(&***url)}></video>
-        },
-        other => html! {
-            <div class="entry-video-still">
-                <Image entry={props.entry.clone()}/>
-                <div class="entry-video-play">
-                    <Button variant={ButtonVariant::Primary} onclick={play}
-                        disabled={matches!(other, State::Loading)}
-                        label={if matches!(other, State::Loading) { "Lade …" } else { "Abspielen" }}/>
-                    if let State::Failed(text) = other {
-                        <Alert inline=true r#type={AlertType::Danger} title={text.to_string()}/>
-                    }
+                self.state = State::Loading;
+                let entry = ctx.props().entry.clone();
+                ctx.link().send_future(async move {
+                    VideoMessage::State(match access.download_blob(&entry, 1600).await {
+                        Ok(blob) => State::Downloaded(Rc::new(ObjectUrl::from(Blob::from(blob)))),
+                        Err(e) => State::Failed(VideoError::Download(e)),
+                    })
+                });
+                true
+            }
+            VideoMessage::State(state) => {
+                self.state = state;
+                true
+            }
+        }
+    }
+
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        // another entry: back to the still image
+        if ctx.props().entry.entry_id != old_props.entry.entry_id {
+            self.state = State::Still;
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        match &self.state {
+            State::Playing(src) => html! {
+                <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={src.to_string()}
+                    onerror={ctx.link().callback(|_: Event| VideoMessage::Fallback)}></video>
+            },
+            State::Downloaded(url) => html! {
+                <video class="entry-video swiper-no-swiping" controls=true autoplay=true src={String::from(&***url)}></video>
+            },
+            other => html! {
+                <div class="entry-video-still">
+                    <Image entry={ctx.props().entry.clone()}/>
+                    <div class="entry-video-play">
+                        <Button variant={ButtonVariant::Primary} onclick={ctx.link().callback(|_| VideoMessage::Play)}
+                            disabled={matches!(other, State::Loading)}
+                            label={if matches!(other, State::Loading) { "Lade …" } else { "Abspielen" }}/>
+                        if let State::Failed(text) = other {
+                            <Alert inline=true r#type={AlertType::Danger} title={text.to_string()}/>
+                        }
+                    </div>
                 </div>
-            </div>
-        },
+            },
+        }
     }
 }
 

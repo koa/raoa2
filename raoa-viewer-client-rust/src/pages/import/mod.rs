@@ -30,8 +30,8 @@ use tokio::sync::oneshot;
 use upload::UploadError;
 use web_sys::File;
 use yew::{
-    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_force_update,
-    use_mut_ref, use_state, Callback, Html, Properties, UseForceUpdateHandle,
+    html, html::Scope, html_nested, platform::spawn_local, Callback, Component, Context, ContextHandle, Html,
+    Properties,
 };
 
 /// Uploads that run at the same time.
@@ -149,13 +149,16 @@ struct Model {
 struct Ctx {
     access: Rc<DataAccess>,
     model: Rc<RefCell<Model>>,
-    redraw: UseForceUpdateHandle,
+    link: Scope<Import>,
 }
 
 impl Ctx {
     fn update(&self, change: impl FnOnce(&mut Model)) {
         change(&mut self.model.borrow_mut());
-        self.redraw.force_update();
+        self.redraw();
+    }
+    fn redraw(&self) {
+        self.link.send_message(ImportMessage::Redraw);
     }
     fn say(&self, notice: impl Into<Notice>) {
         let notice = notice.into();
@@ -514,26 +517,58 @@ fn stats(files: &[UploadedFile]) -> BTreeMap<Box<str>, AlbumStats> {
     result
 }
 
-#[function_component]
-pub fn Import() -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let model = use_mut_ref(Model::default);
-    let redraw = use_force_update();
-    let ctx = access.map(|access| Ctx { access, model: model.clone(), redraw });
-    {
-        let ctx = ctx.clone();
-        use_effect_with(ctx.is_some(), move |_| {
-            let mut timer = None;
-            if let Some(ctx) = ctx {
-                spawn_local(load_all(ctx.clone()));
-                timer = Some(gloo::timers::callback::Interval::new(5000, move || spawn_local(poll(ctx.clone()))));
-            }
-            move || drop(timer)
-        });
+pub enum ImportMessage {
+    /// the model was changed by a task: draw again
+    Redraw,
+}
+
+pub struct Import {
+    ctx: Option<Ctx>,
+    _access: Option<ContextHandle<Rc<DataAccess>>>,
+    model: Rc<RefCell<Model>>,
+    /// asks the server about the running commits
+    timer: Option<gloo::timers::callback::Interval>,
+}
+
+impl Component for Import {
+    type Message = ImportMessage;
+    type Properties = ();
+
+    fn create(c: &Context<Self>) -> Self {
+        let model = Rc::new(RefCell::new(Model::default()));
+        let (access, handle) = match c.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        let ctx = access.map(|access| Ctx { access, model: model.clone(), link: c.link().clone() });
+        let mut timer = None;
+        if let Some(ctx) = ctx.clone() {
+            spawn_local(load_all(ctx.clone()));
+            timer = Some(gloo::timers::callback::Interval::new(5000, move || spawn_local(poll(ctx.clone()))));
+        }
+        Self { ctx, _access: handle, model, timer }
     }
-    let Some(ctx) = ctx else {
-        return loading("Warte auf die Anmeldung …");
-    };
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let ImportMessage::Redraw = msg;
+        true
+    }
+
+    fn destroy(&mut self, _ctx: &Context<Self>) {
+        self.timer = None;
+    }
+
+    fn view(&self, _c: &Context<Self>) -> Html {
+        self.draw()
+    }
+}
+
+impl Import {
+    fn draw(&self) -> Html {
+        let model = &self.model;
+        let Some(ctx) = self.ctx.clone() else {
+            return loading("Warte auf die Anmeldung …");
+        };
     let m = model.borrow();
     if !m.loaded {
         return loading("Lade …");
@@ -595,7 +630,7 @@ pub fn Import() -> Html {
                 if on {
                     ctx.model.borrow_mut().commit_after.insert(id.clone());
                 }
-                ctx.redraw.force_update();
+                ctx.redraw();
             });
             html_nested! {<FlexItem><Switch checked={m.commit_after.contains(&album)} {onchange} label="Nach dem Upload committen"/></FlexItem>}
         });
@@ -660,6 +695,7 @@ pub fn Import() -> Html {
         </AdminPage>
     }
 }
+}
 
 #[derive(Properties, PartialEq)]
 struct CreateAlbumProps {
@@ -667,84 +703,116 @@ struct CreateAlbumProps {
     on_created: Callback<()>,
 }
 
+enum CreateAlbumMessage {
+    Parent(String),
+    Name(String),
+    Time(String),
+    Create,
+    Done(Notice),
+}
+
 /// A new album below a directory, optionally with the time from which new photos go to it (auto-add).
-#[function_component]
-fn CreateAlbum(props: &CreateAlbumProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let parent = use_state(String::new);
-    let name = use_state(String::new);
-    let time = use_state(|| chrono::Local::now().format(INPUT_FORMAT).to_string());
-    let message = use_state(|| None::<Notice>);
-    let create = {
-        let (parent, name, time, message, on_created) =
-            (parent.clone(), name.clone(), time.clone(), message.clone(), props.on_created.clone());
-        Callback::from(move |_| {
-            let Some(access) = access.clone() else { return };
-            let path: Vec<String> = parent
-                .split('/')
-                .chain(name.split('/'))
-                .map(|p| p.trim().to_string())
-                .filter(|p| !p.is_empty())
-                .collect();
-            if path.is_empty() {
-                return;
+struct CreateAlbum {
+    access: Option<Rc<DataAccess>>,
+    _access: Option<ContextHandle<Rc<DataAccess>>>,
+    parent: String,
+    name: String,
+    time: String,
+    message: Option<Notice>,
+}
+
+impl Component for CreateAlbum {
+    type Message = CreateAlbumMessage;
+    type Properties = CreateAlbumProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (access, handle) = match ctx.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        Self {
+            access,
+            _access: handle,
+            parent: String::new(),
+            name: String::new(),
+            time: chrono::Local::now().format(INPUT_FORMAT).to_string(),
+            message: None,
+        }
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            CreateAlbumMessage::Parent(value) => self.parent = value,
+            CreateAlbumMessage::Name(value) => self.name = value,
+            CreateAlbumMessage::Time(value) => self.time = value,
+            CreateAlbumMessage::Done(notice) => self.message = Some(notice),
+            CreateAlbumMessage::Create => {
+                let Some(access) = self.access.clone() else { return false };
+                let path: Vec<String> = self
+                    .parent
+                    .split('/')
+                    .chain(self.name.split('/'))
+                    .map(|p| p.trim().to_string())
+                    .filter(|p| !p.is_empty())
+                    .collect();
+                if path.is_empty() {
+                    return false;
+                }
+                let autoadd = from_input(&self.time).map(|t| vec![t.into()]);
+                let on_created = ctx.props().on_created.clone();
+                ctx.link().send_future(async move {
+                    let result = match access
+                        .graphql::<ImportCreateAlbum>(import_create_album::Variables { path, autoadd })
+                        .await
+                    {
+                        // the server answers with null (and no error) if the user may not create albums
+                        Ok(data) => match data.create_album {
+                            Some(album) => {
+                                on_created.emit(());
+                                Notice::AlbumCreated(album.id.into())
+                            }
+                            None => Notice::AlbumNotCreated,
+                        },
+                        Err(e) => Notice::Data(e),
+                    };
+                    CreateAlbumMessage::Done(result)
+                });
+                return false;
             }
-            let autoadd = from_input(&time).map(|t| vec![t.into()]);
-            let (message, on_created) = (message.clone(), on_created.clone());
-            spawn_local(async move {
-                let result = match access
-                    .graphql::<ImportCreateAlbum>(import_create_album::Variables { path, autoadd })
-                    .await
-                {
-                    // the server answers with null (and no error) if the user may not create albums
-                    Ok(data) => match data.create_album {
-                        Some(album) => {
-                            on_created.emit(());
-                            Notice::AlbumCreated(album.id.into())
-                        }
-                        None => Notice::AlbumNotCreated,
-                    },
-                    Err(e) => Notice::Data(e),
-                };
-                message.set(Some(result));
-            });
-        })
-    };
-    let on_parent = {
-        let parent = parent.clone();
-        Callback::from(move |value: Option<String>| parent.set(value.unwrap_or_default()))
-    };
-    let on_name = {
-        let name = name.clone();
-        Callback::from(move |value: String| name.set(value))
-    };
-    let on_time = {
-        let time = time.clone();
-        Callback::from(move |value: String| time.set(value))
-    };
-    html! {
-        <Card>
-            <CardTitle>{"Album erstellen"}</CardTitle>
-            <CardBody>
-                <Form>
-                    <FormGroup label="Verzeichnis">
-                        <FormSelect<String> value={Some((*parent).clone())} onchange={on_parent}>
-                            {for props.parents.iter().map(|p| html_nested! {
-                                <FormSelectOption<String> value={p.to_string()}
-                                    description={if p.is_empty() { "(oberste Ebene)".to_string() } else { p.to_string() }}/>
-                            })}
-                        </FormSelect<String>>
-                    </FormGroup>
-                    <FormGroup label="Name">
-                        <TextInput placeholder="Name des Albums" value={(*name).clone()} onchange={on_name}/>
-                    </FormGroup>
-                    <FormGroup label="Auto-Add ab">
-                        <TextInput r#type={TextInputType::DateTimeLocal} value={(*time).clone()} onchange={on_time}/>
-                    </FormGroup>
-                    {(*message).as_ref().map(notice)}
-                    <div><Button variant={ButtonVariant::Primary} onclick={create} label="Album erstellen"/></div>
-                </Form>
-            </CardBody>
-        </Card>
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let link = ctx.link();
+        let on_parent = link.callback(|value: Option<String>| CreateAlbumMessage::Parent(value.unwrap_or_default()));
+        let on_name = link.callback(CreateAlbumMessage::Name);
+        let on_time = link.callback(CreateAlbumMessage::Time);
+        let create = link.callback(|_| CreateAlbumMessage::Create);
+        html! {
+            <Card>
+                <CardTitle>{"Album erstellen"}</CardTitle>
+                <CardBody>
+                    <Form>
+                        <FormGroup label="Verzeichnis">
+                            <FormSelect<String> value={Some(self.parent.clone())} onchange={on_parent}>
+                                {for ctx.props().parents.iter().map(|p| html_nested! {
+                                    <FormSelectOption<String> value={p.to_string()}
+                                        description={if p.is_empty() { "(oberste Ebene)".to_string() } else { p.to_string() }}/>
+                                })}
+                            </FormSelect<String>>
+                        </FormGroup>
+                        <FormGroup label="Name">
+                            <TextInput placeholder="Name des Albums" value={self.name.clone()} onchange={on_name}/>
+                        </FormGroup>
+                        <FormGroup label="Auto-Add ab">
+                            <TextInput r#type={TextInputType::DateTimeLocal} value={self.time.clone()} onchange={on_time}/>
+                        </FormGroup>
+                        {self.message.as_ref().map(notice)}
+                        <div><Button variant={ButtonVariant::Primary} onclick={create} label="Album erstellen"/></div>
+                    </Form>
+                </CardBody>
+            </Card>
+        }
     }
 }

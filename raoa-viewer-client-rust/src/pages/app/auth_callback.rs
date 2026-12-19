@@ -11,10 +11,7 @@ use crate::{
 };
 use std::rc::Rc;
 use thiserror::Error;
-use yew::{
-    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state,
-    Html, Properties,
-};
+use yew::{html, platform::spawn_local, Callback, Component, Context, ContextHandle, Html, Properties};
 use yew_nested_router::components::Link;
 
 #[derive(PartialEq, Properties)]
@@ -28,44 +25,76 @@ pub struct AuthCallbackProps {
     pub error: Option<String>,
 }
 
-#[function_component]
-pub fn AuthCallback(props: &AuthCallbackProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>().expect("DataAccess context is missing");
-    let failure = use_state(|| None::<SignInError>);
-    {
-        let failure = failure.clone();
-        use_effect_with(
-            (
-                props.provider.clone(),
-                props.code.clone(),
-                props.state.clone(),
-                props.error.clone(),
-            ),
-            move |(provider, code, state, error)| {
-                let (provider, code, state, error) =
-                    (provider.clone(), code.clone(), state.clone(), error.clone());
-                spawn_local(async move {
-                    if let Err(message) = sign_in(&access, &provider, code, state, error).await {
-                        failure.set(Some(message));
-                    }
-                });
-            },
-        );
+pub enum AuthCallbackMessage {
+    Failed(SignInError),
+}
+
+pub struct AuthCallback {
+    access: Rc<DataAccess>,
+    _access: ContextHandle<Rc<DataAccess>>,
+    failure: Option<SignInError>,
+}
+
+impl AuthCallback {
+    /// Exchanges the code of the address; a failure comes back as a message.
+    fn finish(&self, ctx: &Context<Self>) {
+        let props = ctx.props();
+        let (provider, code, state, error) =
+            (props.provider.clone(), props.code.clone(), props.state.clone(), props.error.clone());
+        let access = self.access.clone();
+        let link = ctx.link().clone();
+        spawn_local(async move {
+            if let Err(message) = sign_in(&access, &provider, code, state, error).await {
+                link.send_message(AuthCallbackMessage::Failed(message));
+            }
+        });
     }
-    match &*failure {
-        Some(message) => html! {
-            <div class="pf-v6-u-p-md">
-                <p>{format!("Die Anmeldung über „{}“ ist fehlgeschlagen: {message}", props.provider)}</p>
-                <Link<AppRoute> to={AppRoute::albums()}>{"Zu den Alben"}</Link<AppRoute>>
-            </div>
-        },
-        None => html! {<div class="pf-v6-u-p-md"><p>{"Anmeldung wird abgeschlossen …"}</p></div>},
+}
+
+impl Component for AuthCallback {
+    type Message = AuthCallbackMessage;
+    type Properties = AuthCallbackProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (access, handle) = ctx
+            .link()
+            .context::<Rc<DataAccess>>(Callback::noop())
+            .expect("DataAccess context is missing");
+        let this = Self { access, _access: handle, failure: None };
+        this.finish(ctx);
+        this
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let AuthCallbackMessage::Failed(error) = msg;
+        self.failure = Some(error);
+        true
+    }
+
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        // a new address: the code is exchanged again
+        if ctx.props() != old_props {
+            self.finish(ctx);
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        match &self.failure {
+            Some(message) => html! {
+                <div class="pf-v6-u-p-md">
+                    <p>{format!("Die Anmeldung über „{}“ ist fehlgeschlagen: {message}", ctx.props().provider)}</p>
+                    <Link<AppRoute> to={AppRoute::albums()}>{"Zu den Alben"}</Link<AppRoute>>
+                </div>
+            },
+            None => html! {<div class="pf-v6-u-p-md"><p>{"Anmeldung wird abgeschlossen …"}</p></div>},
+        }
     }
 }
 
 /// Why the sign-in on the callback page failed. The text is made when it is shown.
 #[derive(Debug, Error)]
-enum SignInError {
+pub enum SignInError {
     #[error("Der Anbieter hat die Anmeldung abgelehnt ({0}).")]
     Refused(String),
     #[error("Die Adresse enthält keine Antwort eines Anbieters.")]

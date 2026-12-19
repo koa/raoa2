@@ -13,10 +13,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 use tokio::sync::Mutex;
 use wasm_bindgen::{closure::Closure, JsCast};
 use web_sys::{BroadcastChannel, MessageEvent};
-use yew::{
-    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
-    MouseEvent,
-};
+use yew::{html, platform::spawn_local, Callback, Component, Context, ContextHandle, Html, MouseEvent};
 
 /// Name of the channel between the windows of one browser.
 const CHANNEL: &str = "raoa-presentation";
@@ -141,114 +138,195 @@ fn toggle_fullscreen() {
     }
 }
 
-#[function_component]
-pub fn Presentation() -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let current = use_state(|| Option::<EntryKey>::None);
+pub enum PresentationMessage {
+    /// a photo that another window shows
+    Show(EntryKey),
+    /// the pause is over and the list has a photo
+    Next(EntryKey),
+    /// the list had no photo: the number of tries so far
+    Empty(u32),
+    /// the picture of the shown photo (`None`: it could not be loaded)
+    Loaded(Option<Arc<Mutex<MediaUrl>>>),
+}
+
+/// Listens on the channel of the windows: answers a "ping" and passes a photo that another window shows on.
+/// Dropping it closes the channel.
+struct ChannelListener {
+    channel: Option<BroadcastChannel>,
+    _listener: Closure<dyn Fn(MessageEvent)>,
+}
+
+impl ChannelListener {
+    fn start(on_show: Callback<EntryKey>) -> Self {
+        let channel = BroadcastChannel::new(CHANNEL).ok();
+        let answer = channel.clone();
+        let listener = Closure::<dyn Fn(MessageEvent)>::new(move |event: MessageEvent| {
+            let Some(message) = event.data().as_string() else { return };
+            if is_ping(&message) {
+                if let Some(answer) = &answer {
+                    let _ = answer.post_message(&ALIVE.into());
+                }
+            } else if let Some(entry) = parse(&message) {
+                on_show.emit(entry);
+            }
+        });
+        if let Some(channel) = &channel {
+            channel.set_onmessage(Some(listener.as_ref().unchecked_ref()));
+        }
+        Self { channel, _listener: listener }
+    }
+}
+
+impl Drop for ChannelListener {
+    fn drop(&mut self) {
+        if let Some(channel) = self.channel.take() {
+            channel.set_onmessage(None);
+            channel.close();
+        }
+    }
+}
+
+pub struct Presentation {
+    access: Option<Rc<DataAccess>>,
+    _access: Option<ContextHandle<Rc<DataAccess>>>,
+    current: Option<EntryKey>,
     // counts the tries without any photo, so that the timer starts again
-    let empty_tries = use_state(|| 0u32);
-    let image = use_state(|| Option::<Arc<Mutex<MediaUrl>>>::None);
-    let failed = use_state(|| false);
+    empty_tries: u32,
+    image: Option<Arc<Mutex<MediaUrl>>>,
+    failed: bool,
+    _channel: ChannelListener,
+    /// the pause before the next photo; replacing or dropping it cancels it
+    timeout: Option<Timeout>,
+    /// ends the loading of the picture that is no longer the shown one
+    cancelled: Rc<Cell<bool>>,
+}
 
-    // a photo that another window shows
-    use_effect_with((), {
-        let current = current.clone();
-        move |_| {
-            let channel = BroadcastChannel::new(CHANNEL).ok();
-            let answer = channel.clone();
-            let listener = Closure::<dyn Fn(MessageEvent)>::new(move |event: MessageEvent| {
-                let Some(message) = event.data().as_string() else { return };
-                if is_ping(&message) {
-                    if let Some(answer) = &answer {
-                        let _ = answer.post_message(&ALIVE.into());
-                    }
-                } else if let Some(entry) = parse(&message) {
-                    current.set(Some(entry));
-                }
-            });
-            if let Some(channel) = &channel {
-                channel.set_onmessage(Some(listener.as_ref().unchecked_ref()));
-            }
-            move || {
-                if let Some(channel) = channel {
-                    channel.set_onmessage(None);
-                    channel.close();
-                }
-                drop(listener);
-            }
-        }
-    });
-
-    // the next photo after the pause (at once at the start)
-    use_effect_with((access.is_some(), (*current).clone(), *empty_tries), {
-        let current = current.clone();
-        let empty_tries = empty_tries.clone();
-        let access = access.clone();
-        move |(_, shown, tries)| {
-            let wait = if shown.is_none() && *tries == 0 { 0 } else { SECONDS * 1000 };
-            let shown = shown.clone();
-            let tries = *tries;
-            let timeout = access.map(|access| {
-                Timeout::new(wait, move || {
-                    spawn_local(async move {
-                        let list = access.diashow().await.unwrap_or_default();
-                        match pick(&list, shown.as_ref()) {
-                            Some(next) => current.set(Some(next)),
-                            None => empty_tries.set(tries + 1),
-                        }
-                    });
-                })
-            });
-            move || drop(timeout)
-        }
-    });
-
-    // the picture of the shown photo
-    use_effect_with((access.is_some(), (*current).clone()), {
-        let image = image.clone();
-        let failed = failed.clone();
-        let access = access.clone();
-        move |(_, shown)| {
-            let cancelled = Rc::new(Cell::new(false));
-            if let (Some(access), Some((album_id, entry_id))) = (access, shown.clone()) {
-                let cancelled = cancelled.clone();
+impl Presentation {
+    /// The next photo after the pause (at once at the start).
+    fn schedule(&mut self, ctx: &Context<Self>) {
+        let wait = if self.current.is_none() && self.empty_tries == 0 { 0 } else { SECONDS * 1000 };
+        let shown = self.current.clone();
+        let tries = self.empty_tries;
+        let link = ctx.link().clone();
+        self.timeout = self.access.clone().map(|access| {
+            Timeout::new(wait, move || {
                 spawn_local(async move {
-                    let loaded = async {
-                        let entry = access.clone().album_entry_data(&album_id, &entry_id).await.ok().flatten()?;
-                        access.fetch_thumbnail(&entry, Some(screen_length())).await.ok()
-                    }
-                    .await;
-                    if !cancelled.get() {
-                        failed.set(loaded.is_none());
-                        if loaded.is_some() {
-                            image.set(loaded);
-                        }
+                    let list = access.diashow().await.unwrap_or_default();
+                    match pick(&list, shown.as_ref()) {
+                        Some(next) => link.send_message(PresentationMessage::Next(next)),
+                        None => link.send_message(PresentationMessage::Empty(tries + 1)),
                     }
                 });
-            }
-            move || cancelled.set(true)
-        }
-    });
+            })
+        });
+    }
 
-    let ondblclick = Callback::from(|_: MouseEvent| toggle_fullscreen());
-    let content = match (&*image, &*current) {
-        (Some(image), Some(_)) => {
-            let src = image.blocking_lock().to_string();
-            html!(<img {src} alt=""/>)
+    /// The picture of the shown photo; the load of the one before is dropped.
+    fn load_image(&mut self, ctx: &Context<Self>) {
+        self.cancelled.set(true);
+        self.cancelled = Rc::new(Cell::new(false));
+        if let (Some(access), Some((album_id, entry_id))) = (self.access.clone(), self.current.clone()) {
+            let cancelled = self.cancelled.clone();
+            let link = ctx.link().clone();
+            spawn_local(async move {
+                let loaded = async {
+                    let entry = access.clone().album_entry_data(&album_id, &entry_id).await.ok().flatten()?;
+                    access.fetch_thumbnail(&entry, Some(screen_length())).await.ok()
+                }
+                .await;
+                if !cancelled.get() {
+                    link.send_message(PresentationMessage::Loaded(loaded));
+                }
+            });
         }
-        (_, None) => html! {
-            <div class="presentation-hint">
-                <p>{"Kein Bild ausgewählt"}</p>
-                <p class="presentation-small">{"Fotos zur Präsentation hinzufügen: im Album „Auswählen“ und „Zur Präsentation“, oder in der Einzelansicht „Präsentation“. Doppelklick: Vollbild."}</p>
+    }
+
+    /// Another photo is shown: new pause, new picture.
+    fn show(&mut self, ctx: &Context<Self>, entry: EntryKey) -> bool {
+        if self.current.as_ref() == Some(&entry) {
+            return false;
+        }
+        self.current = Some(entry);
+        self.schedule(ctx);
+        self.load_image(ctx);
+        true
+    }
+}
+
+impl Component for Presentation {
+    type Message = PresentationMessage;
+    type Properties = ();
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let (access, handle) = match ctx.link().context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        let mut this = Self {
+            access,
+            _access: handle,
+            current: None,
+            empty_tries: 0,
+            image: None,
+            failed: false,
+            _channel: ChannelListener::start(ctx.link().callback(PresentationMessage::Show)),
+            timeout: None,
+            cancelled: Rc::new(Cell::new(false)),
+        };
+        this.schedule(ctx);
+        this
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            PresentationMessage::Show(entry) | PresentationMessage::Next(entry) => self.show(ctx, entry),
+            PresentationMessage::Empty(tries) => {
+                if self.empty_tries == tries {
+                    return false;
+                }
+                self.empty_tries = tries;
+                self.schedule(ctx);
+                true
+            }
+            PresentationMessage::Loaded(loaded) => {
+                self.failed = loaded.is_none();
+                if loaded.is_some() {
+                    self.image = loaded;
+                }
+                true
+            }
+        }
+    }
+
+    fn destroy(&mut self, _ctx: &Context<Self>) {
+        self.cancelled.set(true);
+        self.timeout = None;
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let ondblclick = ctx.link().batch_callback(|_: MouseEvent| {
+            toggle_fullscreen();
+            None::<PresentationMessage>
+        });
+        let content = match (&self.image, &self.current) {
+            (Some(image), Some(_)) => {
+                let src = image.blocking_lock().to_string();
+                html!(<img {src} alt=""/>)
+            }
+            (_, None) => html! {
+                <div class="presentation-hint">
+                    <p>{"Kein Bild ausgewählt"}</p>
+                    <p class="presentation-small">{"Fotos zur Präsentation hinzufügen: im Album „Auswählen“ und „Zur Präsentation“, oder in der Einzelansicht „Präsentation“. Doppelklick: Vollbild."}</p>
+                </div>
+            },
+            _ => html! {},
+        };
+        let error = self.failed.then(|| html!(<div class="presentation-small">{"Das Bild konnte nicht geladen werden"}</div>));
+        html! {
+            <div class="presentation" {ondblclick}>
+                {content}
+                {error}
             </div>
-        },
-        _ => html! {},
-    };
-    let error = (*failed).then(|| html!(<div class="presentation-small">{"Das Bild konnte nicht geladen werden"}</div>));
-    html! {
-        <div class="presentation" {ondblclick}>
-            {content}
-            {error}
-        </div>
+        }
     }
 }
