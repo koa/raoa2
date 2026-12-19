@@ -1,6 +1,6 @@
 use crate::{
     components::{
-        admin::{loading, notice, AdminNotice, AdminPage, PersonRow},
+        admin::{loading, notice, AdminContext, AdminNotice, AdminPage, PersonRow},
         check_list::CheckList,
         membership_list::{memberships, membership_updates, MembershipList},
     },
@@ -23,71 +23,86 @@ use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Checkbox, CheckboxState, Flex, FlexItem, List,
     ListItem, ListType, SearchInput, SpaceItems, Tab, Tabs,
 };
-use yew::{
-    function_component, html, html_nested, platform::spawn_local, use_context, use_effect_with, use_state, Callback,
-    Html, Properties,
-};
-use yew_nested_router::{components::Link, prelude::use_router};
+use yew::{html, html_nested, Component, Context, Html, Properties};
+use yew_nested_router::components::Link;
 
 /// The users with a search field; a click opens one.
-#[function_component]
-pub fn UserList() -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let state = use_state(|| None::<Result<Vec<admin_list_users::AdminListUsersListUsers>, DataAccessError>>);
-    let search = use_state(String::new);
-    {
-        let (access, state) = (access.clone(), state.clone());
-        use_effect_with(access.is_some(), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move {
-                    let result = access
-                        .graphql::<AdminListUsers>(admin_list_users::Variables {})
-                        .await
-                        .map(|d| {
-                            let mut users = d.list_users;
-                            users.sort_by_key(|u| {
-                                u.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default().to_lowercase()
-                            });
-                            users
+pub struct UserList {
+    _context: AdminContext,
+    state: Option<Result<Vec<admin_list_users::AdminListUsersListUsers>, DataAccessError>>,
+    search: String,
+}
+
+pub enum UserListMessage {
+    Loaded(Result<Vec<admin_list_users::AdminListUsersListUsers>, DataAccessError>),
+    Search(String),
+}
+
+impl Component for UserList {
+    type Message = UserListMessage;
+    type Properties = ();
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let context = AdminContext::new(ctx.link());
+        if let Some(access) = context.access() {
+            ctx.link().send_future(async move {
+                let result = access
+                    .graphql::<AdminListUsers>(admin_list_users::Variables {})
+                    .await
+                    .map(|d| {
+                        let mut users = d.list_users;
+                        users.sort_by_key(|u| {
+                            u.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default().to_lowercase()
                         });
-                    state.set(Some(result));
-                });
-            }
-        });
-    }
-    let onchange = {
-        let search = search.clone();
-        Callback::from(move |value: String| search.set(value))
-    };
-    let users = match &*state {
-        None => return loading("Lade Nutzer …"),
-        Some(Err(error)) => return error.render_error_message(),
-        Some(Ok(users)) => users,
-    };
-    let rows = users.iter().filter_map(|user| {
-        let name = user.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| user.id.clone());
-        let email = user.info.as_ref().and_then(|i| i.email.clone()).unwrap_or_default();
-        let picture = user.info.as_ref().and_then(|i| i.picture.clone());
-        if !search.is_empty() && !name.to_lowercase().contains(search.to_lowercase().as_str()) && !email.to_lowercase().contains(search.to_lowercase().as_str()) {
-            return None;
+                        users
+                    });
+                UserListMessage::Loaded(result)
+            });
         }
-        let to = AppRoute::Admin { page: AdminRoute::User { id: user.id.clone() } };
-        Some(html_nested! {
-            <ListItem key={user.id.clone()}>
-                <Link<AppRoute> {to}><PersonRow {name} {email} {picture}/></Link<AppRoute>>
-            </ListItem>
-        })
-    });
-    html! {
-        <AdminPage>
-            <SearchInput aria_label="Nutzer suchen" placeholder="Nutzer suchen" value={(*search).clone()} {onchange}/>
-            <List r#type={ListType::Bordered}>{for rows}</List>
-        </AdminPage>
+        Self { _context: context, state: None, search: String::new() }
+    }
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            UserListMessage::Loaded(result) => self.state = Some(result),
+            UserListMessage::Search(search) => self.search = search,
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let search = &self.search;
+        let onchange = ctx.link().callback(UserListMessage::Search);
+        let users = match &self.state {
+            None => return loading("Lade Nutzer …"),
+            Some(Err(error)) => return error.render_error_message(),
+            Some(Ok(users)) => users,
+        };
+        let rows = users.iter().filter_map(|user| {
+            let name = user.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| user.id.clone());
+            let email = user.info.as_ref().and_then(|i| i.email.clone()).unwrap_or_default();
+            let picture = user.info.as_ref().and_then(|i| i.picture.clone());
+            if !search.is_empty() && !name.to_lowercase().contains(search.to_lowercase().as_str()) && !email.to_lowercase().contains(search.to_lowercase().as_str()) {
+                return None;
+            }
+            let to = AppRoute::Admin { page: AdminRoute::User { id: user.id.clone() } };
+            Some(html_nested! {
+                <ListItem key={user.id.clone()}>
+                    <Link<AppRoute> {to}><PersonRow {name} {email} {picture}/></Link<AppRoute>>
+                </ListItem>
+            })
+        });
+        html! {
+            <AdminPage>
+                <SearchInput aria_label="Nutzer suchen" placeholder="Nutzer suchen" value={search.clone()} {onchange}/>
+                <List r#type={ListType::Bordered}>{for rows}</List>
+            </AdminPage>
+        }
     }
 }
 
 #[derive(Clone, PartialEq)]
-struct UserData {
+pub struct UserData {
     id: String,
     name: String,
     email: String,
@@ -141,10 +156,50 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
+pub enum Section {
     Details,
     Groups,
     Albums,
+}
+
+/// Writes the differences between the draft and the stored state.
+async fn save(access: &DataAccess, before: &UserData, edit: &UserData) -> Result<(), DataAccessError> {
+    let user_id = edit.id.clone();
+    let user_updates: Vec<_> = edit
+        .albums
+        .symmetric_difference(&before.albums)
+        .map(|album| admin_update_credentials::SingleUserVisibilityUpdate {
+            user_id: user_id.clone(),
+            album_id: album.to_string(),
+            is_member: edit.albums.contains(album),
+        })
+        .collect();
+    let memberships = membership_updates(&before.groups, &edit.groups, |group| (user_id.clone(), group.to_string()));
+    if !user_updates.is_empty() || !memberships.is_empty() {
+        access
+            .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
+                update: admin_update_credentials::CredentialUpgrade {
+                    user_updates,
+                    group_updates: Vec::new(),
+                    group_membership_updates: memberships,
+                },
+            })
+            .await?;
+    }
+    if edit.can_manage_users != before.can_manage_users || edit.is_editor != before.is_editor {
+        access
+            .graphql::<AdminUpdateUser>(admin_update_user::Variables {
+                user_id: user_id.clone(),
+                update: admin_update_user::UserUpdate {
+                    visibility_updates: Vec::new(),
+                    can_manage_users: Some(edit.can_manage_users),
+                    is_editor: Some(edit.is_editor),
+                    remove_temporary_passwords: None,
+                },
+            })
+            .await?;
+    }
+    Ok(())
 }
 
 #[derive(Properties, PartialEq)]
@@ -153,191 +208,207 @@ pub struct UserEditProps {
 }
 
 /// One user: administrator and editor flags, groups and albums; saved with one button.
-#[function_component]
-pub fn UserEdit(props: &UserEditProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let router = use_router::<AppRoute>();
-    let reload = use_state(|| 0u32);
-    let original = use_state(|| None::<Result<UserData, DataAccessError>>);
-    // the edited state
-    let draft = use_state(|| None::<UserData>);
-    let tab = use_state(|| Section::Details);
-    let message = use_state(|| None::<AdminNotice>);
-    {
-        let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
-        use_effect_with((*reload, props.id.clone(), access.is_some()), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move {
-                    let result = load_user(&access, &id).await;
-                    draft.set(result.as_ref().ok().cloned());
-                    original.set(Some(result));
-                });
-            }
-        });
+pub struct UserEdit {
+    context: AdminContext,
+    /// number of the last load; an answer of an older load is dropped
+    generation: u32,
+    original: Option<Result<UserData, DataAccessError>>,
+    /// the edited state
+    draft: Option<UserData>,
+    tab: Section,
+    message: Option<AdminNotice>,
+}
+
+pub enum UserEditMessage {
+    Loaded(u32, Result<UserData, DataAccessError>),
+    /// a change of the draft
+    Edit(Box<dyn FnOnce(&mut UserData)>),
+    Tab(Section),
+    Save,
+    Saved(Result<(), DataAccessError>),
+    Discard,
+    Delete,
+    Deleted(Result<(), DataAccessError>),
+}
+
+impl UserEdit {
+    fn load(&mut self, ctx: &Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        if let Some(access) = self.context.access() {
+            let id = ctx.props().id.clone();
+            ctx.link().send_future(async move { UserEditMessage::Loaded(generation, load_user(&access, &id).await) });
+        }
     }
-    let (Some(access), Some(Ok(before)), Some(edit)) = (access, (*original).clone(), (*draft).clone()) else {
-        return match &*original {
-            Some(Err(error)) => error.render_error_message(),
-            _ => loading("Lade Nutzer …"),
+}
+
+impl Component for UserEdit {
+    type Message = UserEditMessage;
+    type Properties = UserEditProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let mut this = Self {
+            context: AdminContext::new(ctx.link()),
+            generation: 0,
+            original: None,
+            draft: None,
+            tab: Section::Details,
+            message: None,
         };
-    };
+        this.load(ctx);
+        this
+    }
 
-    let toggle = |select: fn(&mut UserData) -> &mut HashSet<Box<str>>| {
-        let draft = draft.clone();
-        Callback::from(move |id: Box<str>| {
-            if let Some(mut data) = (*draft).clone() {
-                let set = select(&mut data);
-                if !set.remove(&id) {
-                    set.insert(id);
-                }
-                draft.set(Some(data));
-            }
-        })
-    };
-    let set_flag = |apply: fn(&mut UserData, bool)| {
-        let draft = draft.clone();
-        Callback::from(move |state: CheckboxState| {
-            let checked: bool = state.into();
-            if let Some(mut data) = (*draft).clone() {
-                apply(&mut data, checked);
-                draft.set(Some(data));
-            }
-        })
-    };
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        if old_props.id != ctx.props().id {
+            self.load(ctx);
+        }
+        true
+    }
 
-    let changed = !membership_updates(&before.groups, &edit.groups, |group| (edit.id.clone(), group.to_string())).is_empty()
-        || edit.albums != before.albums
-        || edit.can_manage_users != before.can_manage_users
-        || edit.is_editor != before.is_editor;
-    let save = {
-        let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());
-        Callback::from(move |_| {
-            let (access, message, reload, before, edit) = (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone());
-            spawn_local(async move {
-                let result: Result<(), DataAccessError> = async {
-                    let user_id = edit.id.clone();
-                    let user_updates: Vec<_> = edit
-                        .albums
-                        .symmetric_difference(&before.albums)
-                        .map(|album| admin_update_credentials::SingleUserVisibilityUpdate {
-                            user_id: user_id.clone(),
-                            album_id: album.to_string(),
-                            is_member: edit.albums.contains(album),
-                        })
-                        .collect();
-                    let memberships = membership_updates(&before.groups, &edit.groups, |group| (user_id.clone(), group.to_string()));
-                    if !user_updates.is_empty() || !memberships.is_empty() {
-                        access
-                            .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
-                                update: admin_update_credentials::CredentialUpgrade {
-                                    user_updates,
-                                    group_updates: Vec::new(),
-                                    group_membership_updates: memberships,
-                                },
-                            })
-                            .await?;
-                    }
-                    if edit.can_manage_users != before.can_manage_users || edit.is_editor != before.is_editor {
-                        access
-                            .graphql::<AdminUpdateUser>(admin_update_user::Variables {
-                                user_id: user_id.clone(),
-                                update: admin_update_user::UserUpdate {
-                                    visibility_updates: Vec::new(),
-                                    can_manage_users: Some(edit.can_manage_users),
-                                    is_editor: Some(edit.is_editor),
-                                    remove_temporary_passwords: None,
-                                },
-                            })
-                            .await?;
-                    }
-                    Ok(())
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            UserEditMessage::Loaded(generation, result) => {
+                if generation != self.generation {
+                    return false;
                 }
-                .await;
-                match result {
-                    Ok(()) => {
-                        message.set(Some(AdminNotice::Saved));
-                        reload.set(*reload + 1);
-                    }
-                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
-                }
-            });
-        })
-    };
-    let discard = {
-        let (draft, before) = (draft.clone(), before.clone());
-        Callback::from(move |_| draft.set(Some(before.clone())))
-    };
-    let delete = (!edit.is_current).then(|| {
-        let (access, message, router, id) = (access.clone(), message.clone(), router.clone(), edit.id.clone());
-        let onclick = Callback::from(move |_| {
-            let confirmed = web_sys::window()
-                .and_then(|w| w.confirm_with_message("Diesen Nutzer wirklich löschen?").ok())
-                .unwrap_or(false);
-            if !confirmed {
-                return;
+                self.draft = result.as_ref().ok().cloned();
+                self.original = Some(result);
             }
-            let (access, message, router, id) = (access.clone(), message.clone(), router.clone(), id.clone());
-            spawn_local(async move {
-                match access.graphql::<AdminRemoveUser>(admin_remove_user::Variables { id }).await {
-                    Ok(_) => {
-                        if let Some(router) = router {
-                            router.push(AppRoute::Admin { page: AdminRoute::Users });
-                        }
-                    }
-                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
+            UserEditMessage::Edit(apply) => {
+                let Some(data) = &mut self.draft else {
+                    return false;
+                };
+                apply(data);
+            }
+            UserEditMessage::Tab(tab) => self.tab = tab,
+            UserEditMessage::Save => {
+                let (Some(access), Some(Ok(before)), Some(edit)) =
+                    (self.context.access(), &self.original, &self.draft)
+                else {
+                    return false;
+                };
+                let (before, edit) = (before.clone(), edit.clone());
+                ctx.link()
+                    .send_future(async move { UserEditMessage::Saved(save(&access, &before, &edit).await) });
+                return false;
+            }
+            UserEditMessage::Saved(result) => match result {
+                Ok(()) => {
+                    self.message = Some(AdminNotice::Saved);
+                    self.load(ctx);
                 }
-            });
+                Err(e) => self.message = Some(AdminNotice::Failed(e)),
+            },
+            UserEditMessage::Discard => {
+                if let Some(Ok(before)) = &self.original {
+                    self.draft = Some(before.clone());
+                }
+            }
+            UserEditMessage::Delete => {
+                let (Some(access), Some(edit)) = (self.context.access(), &self.draft) else {
+                    return false;
+                };
+                let confirmed = web_sys::window()
+                    .and_then(|w| w.confirm_with_message("Diesen Nutzer wirklich löschen?").ok())
+                    .unwrap_or(false);
+                if !confirmed {
+                    return false;
+                }
+                let id = edit.id.clone();
+                ctx.link().send_future(async move {
+                    UserEditMessage::Deleted(
+                        access.graphql::<AdminRemoveUser>(admin_remove_user::Variables { id }).await.map(|_| ()),
+                    )
+                });
+                return false;
+            }
+            UserEditMessage::Deleted(Ok(())) => {
+                self.context.navigate(AppRoute::Admin { page: AdminRoute::Users });
+                return false;
+            }
+            UserEditMessage::Deleted(Err(e)) => self.message = Some(AdminNotice::Failed(e)),
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let (Some(Ok(before)), Some(edit)) = (&self.original, &self.draft) else {
+            return match &self.original {
+                Some(Err(error)) => error.render_error_message(),
+                _ => loading("Lade Nutzer …"),
+            };
+        };
+        let link = ctx.link();
+        let toggle = |select: fn(&mut UserData) -> &mut HashSet<Box<str>>| {
+            link.callback(move |id: Box<str>| {
+                UserEditMessage::Edit(Box::new(move |data| {
+                    let set = select(data);
+                    if !set.remove(&id) {
+                        set.insert(id);
+                    }
+                }))
+            })
+        };
+        let set_flag = |apply: fn(&mut UserData, bool)| {
+            link.callback(move |state: CheckboxState| {
+                let checked: bool = state.into();
+                UserEditMessage::Edit(Box::new(move |data| apply(data, checked)))
+            })
+        };
+
+        let changed = !membership_updates(&before.groups, &edit.groups, |group| (edit.id.clone(), group.to_string())).is_empty()
+            || edit.albums != before.albums
+            || edit.can_manage_users != before.can_manage_users
+            || edit.is_editor != before.is_editor;
+        let save = link.callback(|_| UserEditMessage::Save);
+        let discard = link.callback(|_| UserEditMessage::Discard);
+        let delete = (!edit.is_current).then(|| {
+            let onclick = link.callback(|_| UserEditMessage::Delete);
+            html_nested! {<FlexItem><Button variant={ButtonVariant::Danger} size={ButtonSize::Small} {onclick} label="Nutzer löschen"/></FlexItem>}
         });
-        html_nested! {<FlexItem><Button variant={ButtonVariant::Danger} size={ButtonSize::Small} {onclick} label="Nutzer löschen"/></FlexItem>}
-    });
 
-    let body = match *tab {
-        Section::Details => html! {
-            <Card>
-                <CardTitle>{edit.name.clone()}</CardTitle>
-                <CardBody>
-                    <div>{edit.email.clone()}</div>
-                    <Checkbox checked={edit.can_manage_users} onchange={set_flag(|d, v| d.can_manage_users = v)} label="Administrator"/>
-                    <Checkbox checked={edit.is_editor} onchange={set_flag(|d, v| d.is_editor = v)} label="Editor"/>
-                </CardBody>
-            </Card>
-        },
-        Section::Groups => {
-            let on_change = {
-                let draft = draft.clone();
-                Callback::from(move |(group, periods): (String, Option<Vec<Period>>)| {
-                    if let Some(mut data) = (*draft).clone() {
+        let body = match self.tab {
+            Section::Details => html! {
+                <Card>
+                    <CardTitle>{edit.name.clone()}</CardTitle>
+                    <CardBody>
+                        <div>{edit.email.clone()}</div>
+                        <Checkbox checked={edit.can_manage_users} onchange={set_flag(|d, v| d.can_manage_users = v)} label="Administrator"/>
+                        <Checkbox checked={edit.is_editor} onchange={set_flag(|d, v| d.is_editor = v)} label="Editor"/>
+                    </CardBody>
+                </Card>
+            },
+            Section::Groups => {
+                let on_change = link.callback(move |(group, periods): (String, Option<Vec<Period>>)| {
+                    UserEditMessage::Edit(Box::new(move |data| {
                         match periods {
                             Some(periods) => data.groups.insert(group, periods),
                             None => data.groups.remove(&group),
                         };
-                        draft.set(Some(data));
-                    }
-                })
-            };
-            html! {<MembershipList items={edit.all_groups.clone()} memberships={Rc::new(edit.groups.clone())} {on_change}/>}
+                    }))
+                });
+                html! {<MembershipList items={edit.all_groups.clone()} memberships={Rc::new(edit.groups.clone())} {on_change}/>}
+            }
+            Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+        };
+        let onselect = link.callback(UserEditMessage::Tab);
+        html! {
+            <AdminPage>
+                <Tabs<Section> detached=true selected={self.tab} {onselect}>
+                    <Tab<Section> index={Section::Details} title="Details"/>
+                    <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
+                    <Tab<Section> index={Section::Albums} title={format!("Alben ({})", edit.albums.len())}/>
+                </Tabs<Section>>
+                <crate::utils::unsaved::UnsavedGuard {changed}/>
+                {body}
+                {self.message.as_ref().map(notice)}
+                <Flex space_items={[SpaceItems::Small]}>
+                    <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
+                    {for delete}
+                </Flex>
+            </AdminPage>
         }
-        Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
-    };
-    let onselect = {
-        let tab = tab.clone();
-        Callback::from(move |value: Section| tab.set(value))
-    };
-    html! {
-        <AdminPage>
-            <Tabs<Section> detached=true selected={*tab} {onselect}>
-                <Tab<Section> index={Section::Details} title="Details"/>
-                <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
-                <Tab<Section> index={Section::Albums} title={format!("Alben ({})", edit.albums.len())}/>
-            </Tabs<Section>>
-            <crate::utils::unsaved::UnsavedGuard {changed}/>
-            {body}
-            {(*message).as_ref().map(notice)}
-            <Flex space_items={[SpaceItems::Small]}>
-                <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
-                <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
-                {for delete}
-            </Flex>
-        </AdminPage>
     }
 }

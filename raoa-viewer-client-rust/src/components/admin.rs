@@ -1,11 +1,17 @@
 //! Small building blocks of the administration pages, made of `patternfly-yew` components.
 
-use crate::data::{
-    server_api::graphql::model::link_request_to_user::AuthenticationChangeError, DataAccessError,
+use crate::{
+    data::{server_api::graphql::model::link_request_to_user::AuthenticationChangeError, DataAccess, DataAccessError},
+    pages::app::routing::AppRoute,
 };
 use patternfly_yew::prelude::{Alert, AlertType, Avatar, AvatarSize, Flex, FlexItem, SpaceItems, Spinner, SpinnerSize, Stack};
-use std::fmt::{self, Display};
-use yew::{function_component, html, Html, Properties};
+use std::{
+    cell::RefCell,
+    fmt::{self, Display},
+    rc::Rc,
+};
+use yew::{function_component, html, html::Scope, Callback, Component, ContextHandle, Html, Properties};
+use yew_nested_router::prelude::RouterContext;
 
 /// A message after an action ("Gespeichert", an error). Announced by screen readers. The text is made here, from
 /// whatever the page keeps (an enum like `AdminNotice`).
@@ -94,4 +100,47 @@ pub fn AdminPage(props: &AdminPageProps) -> Html {
 /// A page that waits for its data.
 pub fn loading(text: &str) -> Html {
     html! {<AdminPage><Spinner size={SpinnerSize::Md}/>{format!(" {text}")}</AdminPage>}
+}
+
+/// What an administration page (a struct component) takes from the contexts: the data access and the router. The
+/// handles stay in the fields so that the router is kept up to date; a change of the router does not draw the page
+/// again (it is only used to navigate).
+pub struct AdminContext {
+    access: Option<Rc<DataAccess>>,
+    router: Rc<RefCell<Option<RouterContext<AppRoute>>>>,
+    _access: Option<ContextHandle<Rc<DataAccess>>>,
+    _router: Option<ContextHandle<RouterContext<AppRoute>>>,
+}
+
+impl AdminContext {
+    pub fn new<C: Component>(link: &Scope<C>) -> Self {
+        let (access, access_handle) = match link.context::<Rc<DataAccess>>(Callback::noop()) {
+            Some((access, handle)) => (Some(access), Some(handle)),
+            None => (None, None),
+        };
+        let router = Rc::new(RefCell::new(None));
+        let keep = router.clone();
+        let router_handle = match link
+            .context::<RouterContext<AppRoute>>(Callback::from(move |next| *keep.borrow_mut() = Some(next)))
+        {
+            Some((current, handle)) => {
+                *router.borrow_mut() = Some(current);
+                Some(handle)
+            }
+            None => None,
+        };
+        Self { access, router, _access: access_handle, _router: router_handle }
+    }
+
+    /// The data access; `None` outside of the provider.
+    pub fn access(&self) -> Option<Rc<DataAccess>> {
+        self.access.clone()
+    }
+
+    /// Opens another page (nothing happens without a router).
+    pub fn navigate(&self, target: AppRoute) {
+        if let Some(router) = &*self.router.borrow() {
+            router.push(target);
+        }
+    }
 }

@@ -1,6 +1,6 @@
 use crate::{
     components::{
-        admin::{loading, notice, AdminNotice, AdminPage},
+        admin::{loading, notice, AdminContext, AdminNotice, AdminPage},
         check_list::CheckList,
     },
     data::{
@@ -19,10 +19,7 @@ use patternfly_yew::prelude::{
 };
 use std::{collections::HashSet, rc::Rc};
 use yew_nested_router::components::Link;
-use yew::{
-    function_component, html, platform::spawn_local, use_context, use_effect_with, use_state, Callback, Html,
-    Properties,
-};
+use yew::{html, platform::spawn_local, Component, Context, Html, Properties};
 
 /// Name of the label with the id of the competition of Swiss Equestrian.
 const FNCH_COMPETITION_ID: &str = "fnch-competition-id";
@@ -32,7 +29,7 @@ pub const TIMESCORING_EVENT: &str = "timescoring-event";
 pub(crate) const INPUT_FORMAT: &str = "%Y-%m-%dT%H:%M";
 
 #[derive(Clone, PartialEq)]
-struct AlbumData {
+pub struct AlbumData {
     name: String,
     users: HashSet<Box<str>>,
     groups: HashSet<Box<str>>,
@@ -108,10 +105,83 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
+pub enum Section {
     Details,
     Users,
     Groups,
+}
+
+/// Writes the differences between the draft and the stored state.
+async fn save(access: &DataAccess, id: &str, before: &AlbumData, edit: &AlbumData) -> Result<(), DataAccessError> {
+    let id = id.to_string();
+    let user_updates: Vec<_> = edit
+        .users
+        .symmetric_difference(&before.users)
+        .map(|user| admin_update_credentials::SingleUserVisibilityUpdate {
+            user_id: user.to_string(),
+            album_id: id.clone(),
+            is_member: edit.users.contains(user),
+        })
+        .collect();
+    let group_updates: Vec<_> = edit
+        .groups
+        .symmetric_difference(&before.groups)
+        .map(|group| admin_update_credentials::SingleGroupVisibilityUpdate {
+            group_id: group.to_string(),
+            album_id: id.clone(),
+            is_member: edit.groups.contains(group),
+        })
+        .collect();
+    if !user_updates.is_empty() || !group_updates.is_empty() {
+        access
+            .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
+                update: admin_update_credentials::CredentialUpgrade {
+                    user_updates,
+                    group_updates,
+                    group_membership_updates: Vec::new(),
+                },
+            })
+            .await?;
+    }
+    if edit.name != before.name || edit.fnch != before.fnch || edit.timescoring != before.timescoring || edit.autoadd != before.autoadd {
+        let mut new_labels = Vec::new();
+        let mut remove_labels = Vec::new();
+        for (name, now, was) in [
+            (FNCH_COMPETITION_ID, edit.fnch.trim(), before.fnch.trim()),
+            (TIMESCORING_EVENT, edit.timescoring.trim(), before.timescoring.trim()),
+        ] {
+            if now == was {
+                continue;
+            }
+            if now.is_empty() {
+                remove_labels.push(name.to_string());
+            } else {
+                new_labels.push(album_manage_update::LabelInput {
+                    label_name: name.to_string(),
+                    label_value: now.to_string(),
+                });
+            }
+        }
+        let autoadd = if edit.autoadd == before.autoadd {
+            None
+        } else {
+            Some(from_input(&edit.autoadd).into_iter().map(Into::into).collect())
+        };
+        access
+            .graphql::<AlbumManageUpdate>(album_manage_update::Variables {
+                id: id.clone(),
+                update: album_manage_update::AlbumUpdate {
+                    new_album_title: (edit.name != before.name && !edit.name.trim().is_empty())
+                        .then(|| edit.name.trim().to_string()),
+                    new_title_entry: None,
+                    new_labels,
+                    remove_labels,
+                    autoadd,
+                },
+            })
+            .await?;
+    }
+    Ok(())
 }
 
 #[derive(Properties, PartialEq)]
@@ -120,137 +190,91 @@ pub struct AlbumManageProps {
 }
 
 /// The settings of one album: auto-add time, competition id and who may see it.
-#[function_component]
-pub fn AlbumManage(props: &AlbumManageProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let reload = use_state(|| 0u32);
-    let original = use_state(|| None::<Result<AlbumData, DataAccessError>>);
-    let draft = use_state(|| None::<AlbumData>);
-    let tab = use_state(|| Section::Details);
-    let message = use_state(|| None::<AdminNotice>);
-    {
-        let (access, original, draft, id) = (access.clone(), original.clone(), draft.clone(), props.id.clone());
-        use_effect_with((*reload, props.id.clone(), access.is_some()), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move {
-                    let result = load(&access, &id).await;
-                    draft.set(result.as_ref().ok().cloned());
-                    original.set(Some(result));
-                });
-            }
-        });
+pub struct AlbumManage {
+    context: AdminContext,
+    /// number of the last load; an answer of an older load is dropped
+    generation: u32,
+    original: Option<Result<AlbumData, DataAccessError>>,
+    draft: Option<AlbumData>,
+    tab: Section,
+    message: Option<AdminNotice>,
+}
+
+pub enum AlbumManageMessage {
+    Loaded(u32, Result<AlbumData, DataAccessError>),
+    /// a change of the draft
+    Edit(Box<dyn FnOnce(&mut AlbumData)>),
+    Tab(Section),
+    Save,
+    Saved(Result<(), DataAccessError>),
+    Discard,
+}
+
+impl AlbumManage {
+    fn load(&mut self, ctx: &Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        if let Some(access) = self.context.access() {
+            let id = ctx.props().id.clone();
+            ctx.link()
+                .send_future(async move { AlbumManageMessage::Loaded(generation, load(&access, &id).await) });
+        }
     }
-    let (Some(access), Some(Ok(before)), Some(edit)) = (access, (*original).clone(), (*draft).clone()) else {
-        return match &*original {
-            Some(Err(error)) => error.render_error_message(),
-            _ => loading("Lade Album …"),
+}
+
+impl Component for AlbumManage {
+    type Message = AlbumManageMessage;
+    type Properties = AlbumManageProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let mut this = Self {
+            context: AdminContext::new(ctx.link()),
+            generation: 0,
+            original: None,
+            draft: None,
+            tab: Section::Details,
+            message: None,
         };
-    };
-    let toggle = |select: fn(&mut AlbumData) -> &mut HashSet<Box<str>>| {
-        let draft = draft.clone();
-        Callback::from(move |id: Box<str>| {
-            if let Some(mut data) = (*draft).clone() {
-                let set = select(&mut data);
-                if !set.remove(&id) {
-                    set.insert(id);
+        this.load(ctx);
+        this
+    }
+
+    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
+        if old_props.id != ctx.props().id {
+            self.load(ctx);
+        }
+        true
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            AlbumManageMessage::Loaded(generation, result) => {
+                if generation != self.generation {
+                    return false;
                 }
-                draft.set(Some(data));
+                self.draft = result.as_ref().ok().cloned();
+                self.original = Some(result);
             }
-        })
-    };
-    let text = |apply: fn(&mut AlbumData, String)| {
-        let draft = draft.clone();
-        Callback::from(move |value: String| {
-            if let Some(mut data) = (*draft).clone() {
-                apply(&mut data, value);
-                draft.set(Some(data));
+            AlbumManageMessage::Edit(apply) => {
+                let Some(data) = &mut self.draft else {
+                    return false;
+                };
+                apply(data);
             }
-        })
-    };
-    let changed = edit != before;
-    let save = {
-        let (access, message, reload, before, edit, id) =
-            (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone(), props.id.clone());
-        Callback::from(move |_| {
-            let (access, message, reload, before, edit, id) =
-                (access.clone(), message.clone(), reload.clone(), before.clone(), edit.clone(), id.clone());
-            spawn_local(async move {
-                let result: Result<(), DataAccessError> = async {
-                    let user_updates: Vec<_> = edit
-                        .users
-                        .symmetric_difference(&before.users)
-                        .map(|user| admin_update_credentials::SingleUserVisibilityUpdate {
-                            user_id: user.to_string(),
-                            album_id: id.clone(),
-                            is_member: edit.users.contains(user),
-                        })
-                        .collect();
-                    let group_updates: Vec<_> = edit
-                        .groups
-                        .symmetric_difference(&before.groups)
-                        .map(|group| admin_update_credentials::SingleGroupVisibilityUpdate {
-                            group_id: group.to_string(),
-                            album_id: id.clone(),
-                            is_member: edit.groups.contains(group),
-                        })
-                        .collect();
-                    if !user_updates.is_empty() || !group_updates.is_empty() {
-                        access
-                            .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
-                                update: admin_update_credentials::CredentialUpgrade {
-                                    user_updates,
-                                    group_updates,
-                                    group_membership_updates: Vec::new(),
-                                },
-                            })
-                            .await?;
-                    }
-                    if edit.name != before.name || edit.fnch != before.fnch || edit.timescoring != before.timescoring || edit.autoadd != before.autoadd {
-                        let mut new_labels = Vec::new();
-                        let mut remove_labels = Vec::new();
-                        for (name, now, was) in [
-                            (FNCH_COMPETITION_ID, edit.fnch.trim(), before.fnch.trim()),
-                            (TIMESCORING_EVENT, edit.timescoring.trim(), before.timescoring.trim()),
-                        ] {
-                            if now == was {
-                                continue;
-                            }
-                            if now.is_empty() {
-                                remove_labels.push(name.to_string());
-                            } else {
-                                new_labels.push(album_manage_update::LabelInput {
-                                    label_name: name.to_string(),
-                                    label_value: now.to_string(),
-                                });
-                            }
-                        }
-                        let autoadd = if edit.autoadd == before.autoadd {
-                            None
-                        } else {
-                            Some(from_input(&edit.autoadd).into_iter().map(Into::into).collect())
-                        };
-                        access
-                            .graphql::<AlbumManageUpdate>(album_manage_update::Variables {
-                                id: id.clone(),
-                                update: album_manage_update::AlbumUpdate {
-                                    new_album_title: (edit.name != before.name && !edit.name.trim().is_empty())
-                                        .then(|| edit.name.trim().to_string()),
-                                    new_title_entry: None,
-                                    new_labels,
-                                    remove_labels,
-                                    autoadd,
-                                },
-                            })
-                            .await?;
-                    }
-                    Ok(())
-                }
-                .await;
-                match result {
-                    Ok(()) => {
+            AlbumManageMessage::Tab(tab) => self.tab = tab,
+            AlbumManageMessage::Save => {
+                let (Some(access), Some(Ok(before)), Some(edit)) =
+                    (self.context.access(), &self.original, &self.draft)
+                else {
+                    return false;
+                };
+                let (before, edit, id) = (before.clone(), edit.clone(), ctx.props().id.clone());
+                ctx.link().send_future(async move {
+                    let result = save(&access, &id, &before, &edit).await;
+                    if result.is_ok() {
                         // the stored details (title in the header, album list) follow
                         // the server writes the new title into its index a few seconds after the change
-                        let (access, id, wanted) = (access.clone(), id.clone(), edit.name.trim().to_string());
+                        let wanted = edit.name.trim().to_string();
                         spawn_local(async move {
                             for _ in 0..10 {
                                 match access.refresh_album_details(&id).await {
@@ -261,75 +285,106 @@ pub fn AlbumManage(props: &AlbumManageProps) -> Html {
                                 yew::platform::time::sleep(std::time::Duration::from_secs(3)).await;
                             }
                         });
-                        message.set(Some(AdminNotice::Saved));
-                        reload.set(*reload + 1);
                     }
-                    Err(e) => message.set(Some(AdminNotice::Failed(e))),
+                    AlbumManageMessage::Saved(result)
+                });
+                return false;
+            }
+            AlbumManageMessage::Saved(result) => match result {
+                Ok(()) => {
+                    self.message = Some(AdminNotice::Saved);
+                    self.load(ctx);
                 }
-            });
-        })
-    };
-    let discard = {
-        let (draft, before) = (draft.clone(), before.clone());
-        Callback::from(move |_| draft.set(Some(before.clone())))
-    };
-    let body = match *tab {
-        Section::Details => html! {
-            <Card>
-                <CardTitle>{edit.name.clone()}</CardTitle>
-                <CardBody>
-                    <Flex space_items={[SpaceItems::Medium]}>
-                        <FlexItem>
-                            <label>{"Name des Albums "}
-                                <TextInput value={edit.name.clone()} onchange={text(|d, v| d.name = v)}/>
-                            </label>
-                        </FlexItem>
-                        <FlexItem>
-                            <label>{"Auto-Add (neue Dateien ab dieser Zeit) "}
-                                <TextInput r#type={TextInputType::DateTimeLocal} value={edit.autoadd.clone()}
-                                    onchange={text(|d, v| d.autoadd = v)}/>
-                            </label>
-                        </FlexItem>
-                        <FlexItem>
-                            <label>{"FNCH Veranstaltungs-ID "}
-                                <TextInput value={edit.fnch.clone()} onchange={text(|d, v| d.fnch = v)}/>
-                            </label>
-                        </FlexItem>
-                        <FlexItem>
-                            <label>{"Timescoring (zum Beispiel FRA/HARAS.20250917.20250921) "}
-                                <TextInput value={edit.timescoring.clone()} onchange={text(|d, v| d.timescoring = v)}/>
-                            </label>
-                        </FlexItem>
-                    </Flex>
-                </CardBody>
-            </Card>
-        },
-        Section::Users => html! {
-            <CheckList items={edit.all_users.clone()} selected={Rc::new(edit.users.clone())} on_toggle={toggle(|d| &mut d.users)}/>
-        },
-        Section::Groups => html! {
-            <CheckList items={edit.all_groups.clone()} selected={Rc::new(edit.groups.clone())} on_toggle={toggle(|d| &mut d.groups)}/>
-        },
-    };
-    let onselect = {
-        let tab = tab.clone();
-        Callback::from(move |value: Section| tab.set(value))
-    };
-    html! {
-        <AdminPage>
-            <Tabs<Section> detached=true selected={*tab} {onselect}>
-                <Tab<Section> index={Section::Details} title="Details"/>
-                <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
-                <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
-            </Tabs<Section>>
-            <crate::utils::unsaved::UnsavedGuard {changed}/>
-            {body}
-            {(*message).as_ref().map(notice)}
-            <Flex space_items={[SpaceItems::Small]}>
-                <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
-                <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
-            </Flex>
-        </AdminPage>
+                Err(e) => self.message = Some(AdminNotice::Failed(e)),
+            },
+            AlbumManageMessage::Discard => {
+                if let Some(Ok(before)) = &self.original {
+                    self.draft = Some(before.clone());
+                }
+            }
+        }
+        true
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let (Some(Ok(before)), Some(edit)) = (&self.original, &self.draft) else {
+            return match &self.original {
+                Some(Err(error)) => error.render_error_message(),
+                _ => loading("Lade Album …"),
+            };
+        };
+        let link = ctx.link();
+        let toggle = |select: fn(&mut AlbumData) -> &mut HashSet<Box<str>>| {
+            link.callback(move |id: Box<str>| {
+                AlbumManageMessage::Edit(Box::new(move |data| {
+                    let set = select(data);
+                    if !set.remove(&id) {
+                        set.insert(id);
+                    }
+                }))
+            })
+        };
+        let text = |apply: fn(&mut AlbumData, String)| {
+            link.callback(move |value: String| AlbumManageMessage::Edit(Box::new(move |data| apply(data, value))))
+        };
+        let changed = edit != before;
+        let save = link.callback(|_| AlbumManageMessage::Save);
+        let discard = link.callback(|_| AlbumManageMessage::Discard);
+        let body = match self.tab {
+            Section::Details => html! {
+                <Card>
+                    <CardTitle>{edit.name.clone()}</CardTitle>
+                    <CardBody>
+                        <Flex space_items={[SpaceItems::Medium]}>
+                            <FlexItem>
+                                <label>{"Name des Albums "}
+                                    <TextInput value={edit.name.clone()} onchange={text(|d, v| d.name = v)}/>
+                                </label>
+                            </FlexItem>
+                            <FlexItem>
+                                <label>{"Auto-Add (neue Dateien ab dieser Zeit) "}
+                                    <TextInput r#type={TextInputType::DateTimeLocal} value={edit.autoadd.clone()}
+                                        onchange={text(|d, v| d.autoadd = v)}/>
+                                </label>
+                            </FlexItem>
+                            <FlexItem>
+                                <label>{"FNCH Veranstaltungs-ID "}
+                                    <TextInput value={edit.fnch.clone()} onchange={text(|d, v| d.fnch = v)}/>
+                                </label>
+                            </FlexItem>
+                            <FlexItem>
+                                <label>{"Timescoring (zum Beispiel FRA/HARAS.20250917.20250921) "}
+                                    <TextInput value={edit.timescoring.clone()} onchange={text(|d, v| d.timescoring = v)}/>
+                                </label>
+                            </FlexItem>
+                        </Flex>
+                    </CardBody>
+                </Card>
+            },
+            Section::Users => html! {
+                <CheckList items={edit.all_users.clone()} selected={Rc::new(edit.users.clone())} on_toggle={toggle(|d| &mut d.users)}/>
+            },
+            Section::Groups => html! {
+                <CheckList items={edit.all_groups.clone()} selected={Rc::new(edit.groups.clone())} on_toggle={toggle(|d| &mut d.groups)}/>
+            },
+        };
+        let onselect = link.callback(AlbumManageMessage::Tab);
+        html! {
+            <AdminPage>
+                <Tabs<Section> detached=true selected={self.tab} {onselect}>
+                    <Tab<Section> index={Section::Details} title="Details"/>
+                    <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
+                    <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
+                </Tabs<Section>>
+                <crate::utils::unsaved::UnsavedGuard {changed}/>
+                {body}
+                {self.message.as_ref().map(notice)}
+                <Flex space_items={[SpaceItems::Small]}>
+                    <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
+                    <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
+                </Flex>
+            </AdminPage>
+        }
     }
 }
 
@@ -339,25 +394,43 @@ pub struct ManageLinkProps {
 }
 
 /// The way from an album to its settings; only shown to administrators.
-#[function_component]
-pub fn ManageLink(props: &ManageLinkProps) -> Html {
-    let access = use_context::<Rc<DataAccess>>();
-    let admin = use_state(|| false);
-    {
-        let (access, admin) = (access.clone(), admin.clone());
-        use_effect_with(access.is_some(), move |_| {
-            if let Some(access) = access {
-                spawn_local(async move {
-                    if let Ok(data) = access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await {
-                        admin.set(data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false)));
-                    }
-                });
-            }
-        });
+pub struct ManageLink {
+    admin: bool,
+    _context: AdminContext,
+}
+
+pub enum ManageLinkMessage {
+    Admin(bool),
+}
+
+impl Component for ManageLink {
+    type Message = ManageLinkMessage;
+    type Properties = ManageLinkProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        let context = AdminContext::new(ctx.link());
+        if let Some(access) = context.access() {
+            ctx.link().send_future(async move {
+                match access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await {
+                    Ok(data) => ManageLinkMessage::Admin(data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false))),
+                    Err(_) => ManageLinkMessage::Admin(false),
+                }
+            });
+        }
+        Self { admin: false, _context: context }
     }
-    if !*admin {
-        return html! {};
+
+    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
+        let ManageLinkMessage::Admin(admin) = msg;
+        self.admin = admin;
+        true
     }
-    let to = AppRoute::Album { id: props.id.clone(), view: AlbumRoute::Manage };
-    html! {<Link<AppRoute> {to}>{"Verwalten"}</Link<AppRoute>>}
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        if !self.admin {
+            return html! {};
+        }
+        let to = AppRoute::Album { id: ctx.props().id.clone(), view: AlbumRoute::Manage };
+        html! {<Link<AppRoute> {to}>{"Verwalten"}</Link<AppRoute>>}
+    }
 }
