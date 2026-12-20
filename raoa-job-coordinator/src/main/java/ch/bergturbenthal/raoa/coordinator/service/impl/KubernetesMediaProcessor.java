@@ -105,7 +105,14 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
             try {
                 final List<Job> items = jobs.list(createListOptions()).getItems();
                 items.forEach(jobStatusConsumer);
-                items.forEach(this::deleteIfStuck);
+                items.forEach(job -> {
+                    // one job that cannot be judged must not keep the others (and the restart of the watch) from it
+                    try {
+                        deleteIfStuck(job);
+                    } catch (Exception ex) {
+                        log.warn("Cannot check job {}", job.getMetadata().getName(), ex);
+                    }
+                });
                 startWatch(jobStatusConsumer, executorService);
             } catch (Exception ex) {
                 log.warn("Error polling", ex);
@@ -126,8 +133,8 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
         if (!hasStuckPod(pods, Instant.now().minus(jobDeadline).minus(STUCK_GRACE)))
             return;
         log.warn("Job {} is still running more than {} after the start of its pod, give up on it", name, jobDeadline);
-        final MonoSink<Boolean> waitingSink = waitingForCompletion
-                .remove(Long.parseLong(job.getMetadata().getLabels().get("job-id")));
+        final String jobId = job.getMetadata().getLabels() == null ? null : job.getMetadata().getLabels().get("job-id");
+        final MonoSink<Boolean> waitingSink = jobId == null ? null : waitingForCompletion.remove(Long.parseLong(jobId));
         if (waitingSink != null)
             waitingSink.success(false);
         jobs.withName(name).delete();
