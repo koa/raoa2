@@ -25,9 +25,12 @@ data:
     # A repository that gets no bitmap (e.g. it has no commit) is not packed again until its packs change; the pack
     # list of the last full repack is kept in the git config key raoa.repackState (raoa.pruneTime: last prune).
     max_packs=5
+    failed=0
     IFS=$'\n'
     for repodir in $(findGit "/data"); do
-        cd "$repodir";
+        cd "$repodir" || { failed=1; continue; }
+        # one repository that fails must not keep the others from being packed: go on and fail at the end
+        (
         name=$(basename $(pwd))
         loose=$(git count-objects -v | awk '/^count:/ {print $2}')
         packs=$(ls objects/pack/*.pack 2>/dev/null | wc -l)
@@ -36,10 +39,10 @@ data:
         if [ "$packs" -gt "$max_packs" ] ||
            { [ "$packs" -gt 0 ] && [ "$bitmaps" -eq 0 ] && [ "$(git config --get raoa.repackState)" != "$packlist" ]; }; then
             echo "$name: full repack (packs=$packs bitmaps=$bitmaps loose=$loose)"
-            git -c pack.window=0 repack -a -d -b || exit
+            git -c pack.window=0 repack -a -d -b || exit 1
             git config raoa.repackState "$(ls objects/pack | md5sum | cut -d' ' -f1)"
         elif [ "$loose" -gt 0 ]; then
-            git -c pack.window=0 repack -d -q || exit
+            git -c pack.window=0 repack -d -q || exit 1
             [ "$(ls objects/pack/*.pack | wc -l)" -ne "$packs" ] && echo "$name: packed new objects (packs=$packs)"
         fi
         # Loose objects that stay after a repack are unreachable (aborted pushes, replaced commits): repack never touches
@@ -47,8 +50,10 @@ data:
         # objects but not yet set its ref: a few hours at most).
         now=$(date +%s)
         if [ "$loose" -gt 0 ] && [ $((now - $(git config --get raoa.pruneTime || echo 0))) -ge 86400 ]; then
-            git prune --expire="${PRUNE_EXPIRE:-1.day.ago}" || exit
+            git prune --expire="${PRUNE_EXPIRE:-1.day.ago}" || exit 1
             git config raoa.pruneTime "$now"
             echo "$name: pruned unreachable objects older than ${PRUNE_EXPIRE:-1.day.ago} (loose before: $loose)"
         fi
+        ) || { echo "$repodir: failed"; failed=1; }
     done
+    exit $failed
