@@ -1,5 +1,8 @@
 use crate::{
-    components::admin::{loading, notice, AdminContext, AdminNotice, AdminPage, PersonRow},
+    components::{
+        admin::{loading, notice, AdminContext, AdminNotice, AdminPage, PersonRow},
+        main_nav::NavRefresh,
+    },
     data::{
         server_api::graphql::model::{
             accept_request, admin_list_users, link_request_to_user, list_pending_requests, remove_request,
@@ -14,6 +17,7 @@ use patternfly_yew::prelude::{
     SpaceItems, Stack,
 };
 use std::collections::HashMap;
+use yew::context::ContextHandle;
 use yew::{html, html_nested, Component, Context, Html};
 
 #[derive(Clone, PartialEq)]
@@ -72,6 +76,9 @@ pub struct RequestRef {
 /// The requests for access: accept (creates a user), refuse, or link the login to an existing user.
 pub struct Requests {
     context: AdminContext,
+    /// tells the menu to count the open requests again
+    nav_refresh: Option<NavRefresh>,
+    _nav_handle: Option<ContextHandle<NavRefresh>>,
     /// number of the last load; an answer of an older load is dropped
     generation: u32,
     state: Option<Result<Loaded, DataAccessError>>,
@@ -93,6 +100,12 @@ pub enum RequestsMessage {
 }
 
 impl Requests {
+    fn refresh_menu(&self) {
+        if let Some(refresh) = &self.nav_refresh {
+            refresh.0.emit(());
+        }
+    }
+
     fn load(&mut self, ctx: &Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
@@ -108,8 +121,14 @@ impl Component for Requests {
     type Properties = ();
 
     fn create(ctx: &Context<Self>) -> Self {
+        let (nav_refresh, _nav_handle) = match ctx.link().context::<NavRefresh>(yew::Callback::noop()) {
+            Some((refresh, handle)) => (Some(refresh), Some(handle)),
+            None => (None, None),
+        };
         let mut this = Self {
             context: AdminContext::new(ctx.link()),
+            nav_refresh,
+            _nav_handle,
             generation: 0,
             state: None,
             message: None,
@@ -126,6 +145,7 @@ impl Component for Requests {
                     return false;
                 }
                 self.state = Some(result);
+                self.refresh_menu();
             }
             RequestsMessage::Accept(RequestRef { authority, id, name }) => {
                 let Some(access) = self.context.access() else {
@@ -145,6 +165,7 @@ impl Component for Requests {
                 return false;
             }
             RequestsMessage::Accepted(Ok(id)) => {
+                self.refresh_menu();
                 self.context.navigate(AppRoute::Admin {
                     page: AdminRoute::User { id },
                 });

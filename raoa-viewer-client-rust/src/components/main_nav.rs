@@ -31,6 +31,11 @@ pub struct NavInfo {
     pub open_requests: usize,
 }
 
+/// Context of the `NavInfoProvider`: asks it to read the user and the number of open requests again (after a page
+/// has handled a request, the number in the menu would otherwise stay as it was at the sign-in).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavRefresh(pub Callback<()>);
+
 async fn load_nav_info(access: Rc<DataAccess>) -> NavInfo {
     let Ok(data) = access
         .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
@@ -80,6 +85,7 @@ pub enum NavInfoMessage {
 /// context. Without a user the navigation shows the albums only.
 pub struct NavInfoProvider {
     info: NavInfo,
+    refresh: NavRefresh,
     access: Option<Rc<DataAccess>>,
     /// the answer of an older load is dropped
     generation: u32,
@@ -103,6 +109,7 @@ impl Component for NavInfoProvider {
         });
         Self {
             info: NavInfo::default(),
+            refresh: NavRefresh(ctx.link().callback(|()| NavInfoMessage::Reload)),
             access,
             generation: 0,
             _watch: watch,
@@ -137,7 +144,9 @@ impl Component for NavInfoProvider {
 
     fn view(&self, ctx: &Context<Self>) -> Html {
         html! {
-            <ContextProvider<NavInfo> context={self.info.clone()}>{ctx.props().children.clone()}</ContextProvider<NavInfo>>
+            <ContextProvider<NavRefresh> context={self.refresh.clone()}>
+                <ContextProvider<NavInfo> context={self.info.clone()}>{ctx.props().children.clone()}</ContextProvider<NavInfo>>
+            </ContextProvider<NavRefresh>>
         }
     }
 }
