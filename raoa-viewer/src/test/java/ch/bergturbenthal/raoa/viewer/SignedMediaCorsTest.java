@@ -30,7 +30,7 @@ class SignedMediaCorsTest {
     @Test
     void everythingElseStaysClosedToForeignOrigins() {
         for (final String path : List.of("/rest/album/c26d7c78-748b-4a9c-86ac-e80c954d5225/abc/original", "/graphql",
-                "/rest/album-zip/c26d7c78-748b-4a9c-86ac-e80c954d5225")) {
+                "/rest/album-download/c26d7c78-748b-4a9c-86ac-e80c954d5225")) {
             final CorsConfiguration config = configFor(path);
             assertNotNull(config);
             assertEquals(null, config.checkOrigin("https://www.gstatic.com"), path);

@@ -48,15 +48,15 @@
   `Album.downloadTicket { uri exp sig }`). The path is excluded from csrf in `ResourceServerConfig` (the ticket is the proof). A photo
   link, a ticket of another album, an expired or a tampered one is 403; the ticket opens nothing else. `MediaEndpointSecurityTest` covers it
   (checked by breaking the ticket check, the kind and the csrf exclusion on purpose: the test fails each time).
-- Access to the media endpoints (`/rest/album/{album}/{entry}/thumbnail|videothumbnail|original`, `/rest/album-zip/{album}`):
+- Access to the media endpoints (`/rest/album/{album}/{entry}/thumbnail|videothumbnail|original`):
   `ResourceServerConfig` has **no** `authorizeHttpRequests` rule, so the filter chain refuses nothing that has no token: it only
   establishes a login (bearer token from the header or the cookie `access_token`, expired or expiry-less tokens are dropped, a
   token the decoder refuses gives 401; basic auth with a temporary password) and every controller has to ask
   `AuthorizationManager.currentUser(SecurityContextHolder.getContext())` itself (empty = 401, no right to the album = 403).
   That reads the thread-local context, which is why it works only in this servlet app (`starter-web` next to `webflux`).
   `/thumbnail` and `/videothumbnail` take a signature (`exp`, `sig`) instead of a login; a signature that is present but
-  wrong, expired or for another album, entry, kind or size is 403 and is never replaced by a valid login; originals and the
-  zip take no signature. `MediaEndpointSecurityTest` runs all of this through the real filter chain with really signed tokens
+  wrong, expired or for another album, entry, kind or size is 403 and is never replaced by a valid login; originals take no
+  signature (the zip of the originals has its own ticket, see above). `MediaEndpointSecurityTest` runs all of this through the real filter chain with really signed tokens
   (MockMvc, only index and files mocked; no `spring-security-test` needed): a new endpoint that serves files belongs in it.
   Checked by breaking the code on purpose (no login check, no expiry check, falling back to the login): the test fails each time.
 - Video previews are streamed through signed links (`MediaUrlSigner`, GraphQL `AlbumEntry.videoStreamUri`), because a

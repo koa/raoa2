@@ -63,7 +63,7 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   Scroll-Position bleibt über den Zeitstempel erhalten, Titel und letzte Aktualisierung stehen in der Kopfzeile.
 - Menü ⋮: Auswählen, Links zu FNCH-Rangliste und -Veranstaltung (wenn `fnchAlbumId` gesetzt).
 - Sync-Knopf pro Album (Offline-Verfügbarkeit).
-- Alben-Zip-Download ist im UI auskommentiert (der REST-Endpunkt `album-zip` existiert).
+- Download der Originale (Verzeichnis, ZIP, `git clone`) siehe CLAUDE.md; der alte Endpunkt `album-zip` ist entfernt.
 
 ### 2.4 Einzelansicht
 - Swiper mit Vorgänger, aktuellem und nächstem Medium, Zoom, Pfeile und Tastatur (links/rechts), Zurück.
@@ -183,7 +183,7 @@ Quelle: alle `*.graphql` des Angular-Clients gegen `raoa-viewer/src/main/resourc
   - Mutation `commitImport` (Ersatz durch `enqueueCommit` mit Job und Polling; Java vorhanden).
   - Mutation `setCanManageUserFlag`, Mutation `setAlbumVisibility` (Java vorhanden; der Client nutzt stattdessen
     `updateUser` mit `UserUpdate`).
-- **Felder, die der Client nie abfragt:** `Album.zipDownloadUri`, `Album.keywordCounts`, `Album.canAccessedBy`,
+- **Felder, die der Client nie abfragt:** `Album.keywordCounts`, `Album.canAccessedBy`,
   `Album.titleEntry`, `Album.albumEntry`, `AlbumEntry.thumbnailUri`, `AlbumEntry.originalUri`, `AlbumEntry.width`,
   `AlbumEntry.height`, `AlbumEntry.cameraManufacturer`, `AlbumEntry.focalLength`, `User.newestAlbumCanAccess`,
   `User.authentications`, `RegistrationRequest.requestAlbum`, `ImportedFile.albumEntry`. Der Client baut URLs selbst

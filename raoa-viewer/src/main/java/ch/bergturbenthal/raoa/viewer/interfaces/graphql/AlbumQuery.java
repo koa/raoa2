@@ -58,11 +58,6 @@ public class AlbumQuery {
         return albumList.getAlbum(album.getId()).flatMap(timescoringService::load);
     }
 
-    @SchemaMapping(typeName = TYPE_NAME)
-    public String zipDownloadUri(Album album) {
-        return album.getContext().getContexRootPath() + "/rest/album-zip/" + album.getId().toString();
-    }
-
     /**
      * The proof that the form post of {@link AlbumListController#downloadOriginals} needs: the album was reached with
      * the login of the client, so the right to read it is checked already.

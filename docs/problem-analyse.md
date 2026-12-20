@@ -182,7 +182,7 @@ geprüft. Nichts davon wurde im Browser oder in der Produktivumgebung reproduzie
   6), Client mit Fortsetzen statt Wiederholen.
 
 ### 9. Download von Listen und Alben
-- **Bestand** [Code]: `GET /rest/album-zip/{id}` gibt es. Er packt nur die 1600-px-Vorschauen, nimmt keine Auswahl,
+- **Bestand** [Code, inzwischen ersetzt durch `POST /rest/album-download/{id}`, siehe CLAUDE.md]: `GET /rest/album-zip/{id}` gab es. Er packt nur die 1600-px-Vorschauen, nimmt keine Auswahl,
   läuft synchron mit blockierenden Aufrufen und hat keine Grössenangabe. Im UI ist der Knopf auskommentiert.
 - **Ergänzung**: Liste von Einträgen annehmen, Originale oder Vorschaustufe wählen, ZIP ohne Kompression
   (JPEG und MP4 lassen sich nicht weiter packen), streamend ausliefern, Grösse vorab anzeigen. Der Zugriffs-Token

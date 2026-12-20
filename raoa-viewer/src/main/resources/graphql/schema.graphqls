@@ -255,7 +255,6 @@ type Album {
     canAccessedBy: [User!]!
     canAccessedByGroup: [Group!]!
     canAccessedByUser: [User!]!
-    zipDownloadUri: String
     "Proof for the form post that downloads the originals as a zip (uri, exp, sig), valid for 10 minutes"
     downloadTicket: DownloadTicket!
     albumTime: DateTime

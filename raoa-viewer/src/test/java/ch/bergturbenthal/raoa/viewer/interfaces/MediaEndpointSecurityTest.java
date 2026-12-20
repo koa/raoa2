@@ -241,7 +241,6 @@ class MediaEndpointSecurityTest {
         assertEquals(401, status(photo("")));
         assertEquals(401, status(video("")));
         assertEquals(401, status(get("/rest/album/" + ALBUM + "/" + ENTRY + "/original")));
-        assertEquals(401, status(get("/rest/album-zip/" + ALBUM)));
     }
 
     @Test
@@ -365,11 +364,10 @@ class MediaEndpointSecurityTest {
     }
 
     @Test
-    void originalsAndTheZipDoNotTakeASignature() throws Exception {
+    void originalsDoNotTakeASignature() throws Exception {
         final MediaUrlSigner.Signature s = SIGNER.sign(ALBUM, ENTRY, AlbumListController.IMAGE_LINK_KIND, 1600);
         final String query = "?maxLength=1600&exp=" + s.expiry() + "&sig=" + s.signature();
         assertEquals(401, status(get("/rest/album/" + ALBUM + "/" + ENTRY + "/original" + query)));
-        assertEquals(401, status(get("/rest/album-zip/" + ALBUM + query)));
     }
 
     // ------------------------------------------------------------------------- download of the originals

@@ -12,9 +12,7 @@ import ch.bergturbenthal.raoa.viewer.service.impl.GitBlobRessource;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.Cleanup;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.io.IOUtils;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
@@ -43,7 +41,6 @@ import reactor.util.function.Tuple2;
 import reactor.util.function.Tuples;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.time.Duration;
@@ -325,48 +322,6 @@ public class AlbumListController {
                 zip.closeEntry();
                 bytes.increment(loader.getSize());
             }
-        }
-    }
-
-    @GetMapping("album-zip/{albumId}")
-    public void generateZip(@PathVariable("albumId") UUID album, HttpServletResponse response) throws IOException {
-        final SecurityContext securityContext = SecurityContextHolder.getContext();
-        if (authorizationManager.currentUser(securityContext).blockOptional().isEmpty()) {
-            response.sendError(HttpStatus.UNAUTHORIZED.value());
-            return;
-        }
-        if (!Boolean.TRUE.equals(authorizationManager.canUserAccessToAlbum(securityContext, album).block())) {
-            response.sendError(HttpStatus.FORBIDDEN.value());
-            return;
-        }
-        final Mono<GitAccess> gitAccess = albumList.getAlbum(album).cache();
-        final Optional<String> optionalFilename = gitAccess.flatMap(GitAccess::getName).map(n -> n + ".zip")
-                .blockOptional();
-        if (optionalFilename.isEmpty()) {
-            response.sendError(HttpStatus.NOT_FOUND.value());
-            return;
-        }
-
-        final HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType("application/zip"));
-        headers.setContentDisposition(
-                ContentDisposition.builder("attachment").filename(optionalFilename.get()).build());
-
-        headers.forEach((header, values) -> {
-            values.forEach(v -> response.setHeader(header, v));
-        });
-
-        @Cleanup
-        final ZipOutputStream zipOutputStream = new ZipOutputStream(response.getOutputStream());
-        // zipOutputStream.setMethod(ZipOutputStream.STORED);
-        for (Tuple2<GitAccess.GitFileEntry, File> fileData : gitAccess.flatMapMany(g -> g.listFiles(IMAGE_FILE_FILTER))
-                .map(entry -> Tuples.of(entry,
-                        thumbnailFilenameService.findThumbnailOf(album, entry.getFileId(), 1600)))
-                .filter(e -> e.getT2().exists()).toIterable()) {
-            zipOutputStream.putNextEntry(new ZipEntry(fileData.getT1().getNameString()));
-            @Cleanup
-            final FileInputStream fileInputStream = new FileInputStream(fileData.getT2());
-            IOUtils.copy(fileInputStream, zipOutputStream);
         }
     }
 
