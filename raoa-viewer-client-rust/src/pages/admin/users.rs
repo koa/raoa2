@@ -2,26 +2,26 @@ use crate::{
     components::{
         admin::{loading, notice, AdminContext, AdminNotice, AdminPage, PersonRow},
         check_list::CheckList,
-        membership_list::{memberships, membership_updates, MembershipList},
+        membership_list::{membership_updates, memberships, MembershipList},
     },
-    membership::Period,
     data::{
         server_api::graphql::model::{
             admin_list_albums, admin_list_users, admin_load_user, admin_remove_user, admin_update_credentials,
-            admin_update_user, AdminListAlbums, AdminListUsers, AdminLoadUser, AdminRemoveUser,
-            AdminUpdateCredentials, AdminUpdateUser,
+            admin_update_user, AdminListAlbums, AdminListUsers, AdminLoadUser, AdminRemoveUser, AdminUpdateCredentials,
+            AdminUpdateUser,
         },
         DataAccess, DataAccessError,
     },
+    membership::Period,
     pages::app::routing::{AdminRoute, AppRoute},
-};
-use std::{
-    collections::{BTreeMap, HashSet},
-    rc::Rc,
 };
 use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Checkbox, CheckboxState, Flex, FlexItem, List,
     ListItem, ListType, SearchInput, SpaceItems, Tab, Tabs,
+};
+use std::{
+    collections::{BTreeMap, HashSet},
+    rc::Rc,
 };
 use yew::{html, html_nested, Component, Context, Html, Properties};
 use yew_nested_router::components::Link;
@@ -52,14 +52,22 @@ impl Component for UserList {
                     .map(|d| {
                         let mut users = d.list_users;
                         users.sort_by_key(|u| {
-                            u.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default().to_lowercase()
+                            u.info
+                                .as_ref()
+                                .and_then(|i| i.name.clone())
+                                .unwrap_or_default()
+                                .to_lowercase()
                         });
                         users
                     });
                 UserListMessage::Loaded(result)
             });
         }
-        Self { _context: context, state: None, search: String::new() }
+        Self {
+            _context: context,
+            state: None,
+            search: String::new(),
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -79,13 +87,22 @@ impl Component for UserList {
             Some(Ok(users)) => users,
         };
         let rows = users.iter().filter_map(|user| {
-            let name = user.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| user.id.clone());
+            let name = user
+                .info
+                .as_ref()
+                .and_then(|i| i.name.clone())
+                .unwrap_or_else(|| user.id.clone());
             let email = user.info.as_ref().and_then(|i| i.email.clone()).unwrap_or_default();
             let picture = user.info.as_ref().and_then(|i| i.picture.clone());
-            if !search.is_empty() && !name.to_lowercase().contains(search.to_lowercase().as_str()) && !email.to_lowercase().contains(search.to_lowercase().as_str()) {
+            if !search.is_empty()
+                && !name.to_lowercase().contains(search.to_lowercase().as_str())
+                && !email.to_lowercase().contains(search.to_lowercase().as_str())
+            {
                 return None;
             }
-            let to = AppRoute::Admin { page: AdminRoute::User { id: user.id.clone() } };
+            let to = AppRoute::Admin {
+                page: AdminRoute::User { id: user.id.clone() },
+            };
             Some(html_nested! {
                 <ListItem key={user.id.clone()}>
                     <Link<AppRoute> {to}><PersonRow {name} {email} {picture}/></Link<AppRoute>>
@@ -118,7 +135,9 @@ pub struct UserData {
 
 async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccessError> {
     let data = access
-        .graphql::<AdminLoadUser>(admin_load_user::Variables { user_id: id.to_string() })
+        .graphql::<AdminLoadUser>(admin_load_user::Variables {
+            user_id: id.to_string(),
+        })
         .await?;
     let user = data
         .user_by_id
@@ -127,8 +146,11 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
         .graphql::<AdminListAlbums>(admin_list_albums::Variables {})
         .await?
         .list_albums;
-    let mut all_groups: Vec<(Box<str>, Box<str>)> =
-        data.list_groups.into_iter().map(|g| (g.id.into(), g.name.into())).collect();
+    let mut all_groups: Vec<(Box<str>, Box<str>)> = data
+        .list_groups
+        .into_iter()
+        .map(|g| (g.id.into(), g.name.into()))
+        .collect();
     all_groups.sort_by_key(|g| g.1.to_lowercase());
     let mut all_albums: Vec<(Box<str>, Box<str>)> = albums
         .into_iter()
@@ -146,9 +168,18 @@ async fn load_user(access: &DataAccess, id: &str) -> Result<UserData, DataAccess
         name: user.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_default(),
         email: user.info.as_ref().and_then(|i| i.email.clone()).unwrap_or_default(),
         groups: memberships(user.groups.unwrap_or_default().into_iter().flatten().map(|g| {
-            (g.group.id, Period::from_instants(g.from.map(|t| *t.as_ref()), g.until.map(|t| *t.as_ref())))
+            (
+                g.group.id,
+                Period::from_instants(g.from.map(|t| *t.as_ref()), g.until.map(|t| *t.as_ref())),
+            )
         })),
-        albums: user.can_access_direct.unwrap_or_default().into_iter().flatten().map(|a| a.id.into()).collect(),
+        albums: user
+            .can_access_direct
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .map(|a| a.id.into())
+            .collect(),
         id: user.id,
         all_groups: all_groups.into(),
         all_albums: all_albums.into(),
@@ -174,7 +205,9 @@ async fn save(access: &DataAccess, before: &UserData, edit: &UserData) -> Result
             is_member: edit.albums.contains(album),
         })
         .collect();
-    let memberships = membership_updates(&before.groups, &edit.groups, |group| (user_id.clone(), group.to_string()));
+    let memberships = membership_updates(&before.groups, &edit.groups, |group| {
+        (user_id.clone(), group.to_string())
+    });
     if !user_updates.is_empty() || !memberships.is_empty() {
         access
             .graphql::<AdminUpdateCredentials>(admin_update_credentials::Variables {
@@ -237,7 +270,8 @@ impl UserEdit {
         let generation = self.generation;
         if let Some(access) = self.context.access() {
             let id = ctx.props().id.clone();
-            ctx.link().send_future(async move { UserEditMessage::Loaded(generation, load_user(&access, &id).await) });
+            ctx.link()
+                .send_future(async move { UserEditMessage::Loaded(generation, load_user(&access, &id).await) });
         }
     }
 }
@@ -283,8 +317,7 @@ impl Component for UserEdit {
             }
             UserEditMessage::Tab(tab) => self.tab = tab,
             UserEditMessage::Save => {
-                let (Some(access), Some(Ok(before)), Some(edit)) =
-                    (self.context.access(), &self.original, &self.draft)
+                let (Some(access), Some(Ok(before)), Some(edit)) = (self.context.access(), &self.original, &self.draft)
                 else {
                     return false;
                 };
@@ -318,13 +351,18 @@ impl Component for UserEdit {
                 let id = edit.id.clone();
                 ctx.link().send_future(async move {
                     UserEditMessage::Deleted(
-                        access.graphql::<AdminRemoveUser>(admin_remove_user::Variables { id }).await.map(|_| ()),
+                        access
+                            .graphql::<AdminRemoveUser>(admin_remove_user::Variables { id })
+                            .await
+                            .map(|_| ()),
                     )
                 });
                 return false;
             }
             UserEditMessage::Deleted(Ok(())) => {
-                self.context.navigate(AppRoute::Admin { page: AdminRoute::Users });
+                self.context.navigate(AppRoute::Admin {
+                    page: AdminRoute::Users,
+                });
                 return false;
             }
             UserEditMessage::Deleted(Err(e)) => self.message = Some(AdminNotice::Failed(e)),
@@ -357,7 +395,10 @@ impl Component for UserEdit {
             })
         };
 
-        let changed = !membership_updates(&before.groups, &edit.groups, |group| (edit.id.clone(), group.to_string())).is_empty()
+        let changed = !membership_updates(&before.groups, &edit.groups, |group| {
+            (edit.id.clone(), group.to_string())
+        })
+        .is_empty()
             || edit.albums != before.albums
             || edit.can_manage_users != before.can_manage_users
             || edit.is_editor != before.is_editor;
@@ -390,7 +431,9 @@ impl Component for UserEdit {
                 });
                 html! {<MembershipList items={edit.all_groups.clone()} memberships={Rc::new(edit.groups.clone())} {on_change}/>}
             }
-            Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+            Section::Albums => {
+                html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>}
+            }
         };
         let onselect = link.callback(UserEditMessage::Tab);
         html! {

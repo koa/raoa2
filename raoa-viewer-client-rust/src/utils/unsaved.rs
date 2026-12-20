@@ -31,12 +31,17 @@ fn install() {
     EventListener::new_with_options(
         &window,
         "click",
-        EventListenerOptions { passive: false, phase: gloo::events::EventListenerPhase::Capture },
+        EventListenerOptions {
+            passive: false,
+            phase: gloo::events::EventListenerPhase::Capture,
+        },
         |event| {
             if !is_dirty() || event.default_prevented() {
                 return;
             }
-            let Some(click) = event.dyn_ref::<MouseEvent>() else { return };
+            let Some(click) = event.dyn_ref::<MouseEvent>() else {
+                return;
+            };
             if click.button() != 0 || click.ctrl_key() || click.meta_key() || click.shift_key() || click.alt_key() {
                 return;
             }
@@ -68,7 +73,10 @@ fn install() {
     EventListener::new_with_options(
         &window,
         "beforeunload",
-        EventListenerOptions { passive: false, phase: gloo::events::EventListenerPhase::Bubble },
+        EventListenerOptions {
+            passive: false,
+            phase: gloo::events::EventListenerPhase::Bubble,
+        },
         |event: &Event| {
             if is_dirty() {
                 event.prevent_default();

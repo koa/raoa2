@@ -37,9 +37,7 @@ pub fn thumbnail_url(album_id: &str, entry_id: &str, max_length: Option<u16>) ->
     format!(
         "{}/rest/album/{album_id}/{entry_id}/thumbnail{}",
         host(),
-        max_length
-            .map(|l| format!("?maxLength={l}"))
-            .unwrap_or_default()
+        max_length.map(|l| format!("?maxLength={l}")).unwrap_or_default()
     )
 }
 /// The file as it was taken.
@@ -48,7 +46,10 @@ pub fn original_url(album_id: &str, entry_id: &str) -> String {
 }
 /// The converted video (a browser plays it).
 pub fn video_url(album_id: &str, entry_id: &str, max_length: u16) -> String {
-    format!("{}/rest/album/{album_id}/{entry_id}/videothumbnail?maxLength={max_length}", host())
+    format!(
+        "{}/rest/album/{album_id}/{entry_id}/videothumbnail?maxLength={max_length}",
+        host()
+    )
 }
 #[derive(Error, Debug)]
 pub enum Error {

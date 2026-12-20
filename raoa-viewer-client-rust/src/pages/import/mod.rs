@@ -16,16 +16,16 @@ use crate::{
     },
     pages::admin::album_manage::{from_input, INPUT_FORMAT},
 };
-use patternfly_yew::prelude::{Form, FormGroup, 
-    Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, FormSelect,
-    FormSelectOption, Progress, SpaceItems, Stack, Switch, TextInput, TextInputType,
+use fs::FsError;
+use patternfly_yew::prelude::{
+    Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Form, FormGroup,
+    FormSelect, FormSelectOption, Progress, SpaceItems, Stack, Switch, TextInput, TextInputType,
 };
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     rc::Rc,
 };
-use fs::FsError;
 use tokio::sync::oneshot;
 use upload::UploadError;
 use web_sys::File;
@@ -172,7 +172,11 @@ impl Ctx {
 }
 
 async fn load_all(ctx: Ctx) {
-    match ctx.access.graphql::<ImportListAlbums>(import_list_albums::Variables {}).await {
+    match ctx
+        .access
+        .graphql::<ImportListAlbums>(import_list_albums::Variables {})
+        .await
+    {
         Ok(data) => {
             let albums = data
                 .list_albums
@@ -187,7 +191,11 @@ async fn load_all(ctx: Ctx) {
         }
         Err(e) => ctx.say(e),
     }
-    if let Ok(data) = ctx.access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await {
+    if let Ok(data) = ctx
+        .access
+        .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
+        .await
+    {
         let admin = data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false));
         ctx.update(|m| m.is_admin = admin);
     }
@@ -247,7 +255,9 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
     }
     let mut pending = VecDeque::new();
     for item in found {
-        let Ok(file) = fs::get_file(&item.file).await else { continue };
+        let Ok(file) = fs::get_file(&item.file).await else {
+            continue;
+        };
         let id = identity(&file).await;
         if !known.contains(&id) {
             pending.push_back((item, file));
@@ -272,11 +282,19 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
     for _ in 0..PARALLEL_UPLOADS {
         let (tx, rx) = oneshot::channel::<()>();
         waits.push(rx);
-        let (ctx, queue, done_bytes, in_flight, failed, counter) =
-            (ctx.clone(), queue.clone(), done_bytes.clone(), in_flight.clone(), failed.clone(), counter.clone());
+        let (ctx, queue, done_bytes, in_flight, failed, counter) = (
+            ctx.clone(),
+            queue.clone(),
+            done_bytes.clone(),
+            in_flight.clone(),
+            failed.clone(),
+            counter.clone(),
+        );
         spawn_local(async move {
             loop {
-                let Some((item, file)) = queue.borrow_mut().pop_front() else { break };
+                let Some((item, file)) = queue.borrow_mut().pop_front() else {
+                    break;
+                };
                 let key = counter.get();
                 counter.set(key + 1);
                 let size = file.size();
@@ -286,12 +304,14 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
                 });
                 let token = ctx.access.bearer_token().await.map(String::from).unwrap_or_default();
                 let on_progress = {
-                    let (ctx, in_flight, done_bytes, name) = (ctx.clone(), in_flight.clone(), done_bytes.clone(), name.clone());
+                    let (ctx, in_flight, done_bytes, name) =
+                        (ctx.clone(), in_flight.clone(), done_bytes.clone(), name.clone());
                     move |loaded: f64| {
                         in_flight.borrow_mut().insert(key, loaded);
                         let sent = done_bytes.get() + in_flight.borrow().values().sum::<f64>();
                         ctx.update(|m| {
-                            m.per_file.insert(name.clone(), if size > 0.0 { loaded / size } else { 1.0 });
+                            m.per_file
+                                .insert(name.clone(), if size > 0.0 { loaded / size } else { 1.0 });
                             m.overall = (sent / total.max(1.0)).clamp(0.001, 1.0);
                         });
                     }
@@ -365,7 +385,11 @@ async fn commit(ctx: Ctx, album: Box<str>) {
             })
             .collect(),
     };
-    match ctx.access.graphql::<ImportCommit>(import_commit::Variables { data }).await {
+    match ctx
+        .access
+        .graphql::<ImportCommit>(import_commit::Variables { data })
+        .await
+    {
         Ok(response) => match response.enqueue_commit {
             Some(job) => {
                 let accepted: HashSet<Box<str>> = job.files.into_iter().map(|f| f.file_id.into()).collect();
@@ -407,7 +431,11 @@ async fn poll(ctx: Ctx) {
     ctx.model.borrow_mut().polling = true;
     let mut jobs: BTreeMap<Box<str>, Vec<JobInfo>> = BTreeMap::new();
     for (album, job) in running {
-        match ctx.access.graphql::<ImportPollCommit>(import_poll_commit::Variables { id: job.to_string() }).await {
+        match ctx
+            .access
+            .graphql::<ImportPollCommit>(import_poll_commit::Variables { id: job.to_string() })
+            .await
+        {
             Ok(data) => {
                 let Some(state) = data.poll_commit_state else { continue };
                 let phase = match state.current_phase {
@@ -421,7 +449,11 @@ async fn poll(ctx: Ctx) {
                 let done: HashSet<Box<str>> = state.files.into_iter().map(|f| f.file_id.into()).collect();
                 let mut changed = Vec::new();
                 ctx.update(|m| {
-                    for file in m.files.iter_mut().filter(|f| f.commit_enqueued.as_deref() == Some(&*job)) {
+                    for file in m
+                        .files
+                        .iter_mut()
+                        .filter(|f| f.commit_enqueued.as_deref() == Some(&*job))
+                    {
                         match phase {
                             Phase::Done if done.contains(&file.file_id) => {
                                 file.commit_enqueued = None;
@@ -458,8 +490,14 @@ async fn poll(ctx: Ctx) {
 
 /// Deletes the committed files of an album from the device.
 async fn delete_committed(ctx: Ctx, album: Box<str>) {
-    let files: Vec<UploadedFile> =
-        ctx.model.borrow().files.iter().filter(|f| f.suggested_album == album && f.committed).cloned().collect();
+    let files: Vec<UploadedFile> = ctx
+        .model
+        .borrow()
+        .files
+        .iter()
+        .filter(|f| f.suggested_album == album && f.committed)
+        .cloned()
+        .collect();
     ctx.update(|m| m.busy = Some("Lösche …"));
     let mut removed = Vec::new();
     for file in &files {
@@ -470,7 +508,10 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
         match fs::remove_entry(&file.source_directory, &file.filename).await {
             Ok(()) => removed.push(file.file_id.clone()),
             Err(error) => {
-                ctx.say(Notice::DeleteFailed { file: file.filename.clone(), error });
+                ctx.say(Notice::DeleteFailed {
+                    file: file.filename.clone(),
+                    error,
+                });
                 break;
             }
         }
@@ -540,13 +581,24 @@ impl Component for Import {
             Some((access, handle)) => (Some(access), Some(handle)),
             None => (None, None),
         };
-        let ctx = access.map(|access| Ctx { access, model: model.clone(), link: c.link().clone() });
+        let ctx = access.map(|access| Ctx {
+            access,
+            model: model.clone(),
+            link: c.link().clone(),
+        });
         let mut timer = None;
         if let Some(ctx) = ctx.clone() {
             spawn_local(load_all(ctx.clone()));
-            timer = Some(gloo::timers::callback::Interval::new(5000, move || spawn_local(poll(ctx.clone()))));
+            timer = Some(gloo::timers::callback::Interval::new(5000, move || {
+                spawn_local(poll(ctx.clone()))
+            }));
         }
-        Self { ctx, _access: handle, model, timer }
+        Self {
+            ctx,
+            _access: handle,
+            model,
+            timer,
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -569,23 +621,23 @@ impl Import {
         let Some(ctx) = self.ctx.clone() else {
             return loading("Warte auf die Anmeldung …");
         };
-    let m = model.borrow();
-    if !m.loaded {
-        return loading("Lade …");
-    }
-    let names: HashMap<&str, &str> = m.albums.iter().map(|a| (&*a.id, &*a.name)).collect();
-    let busy = m.busy.is_some() || m.uploading;
+        let m = model.borrow();
+        if !m.loaded {
+            return loading("Lade …");
+        }
+        let names: HashMap<&str, &str> = m.albums.iter().map(|a| (&*a.id, &*a.name)).collect();
+        let busy = m.busy.is_some() || m.uploading;
 
-    let select = {
-        let ctx = ctx.clone();
-        Callback::from(move |_| spawn_local(select_directory(ctx.clone())))
-    };
-    let reset_button = (!m.files.is_empty()).then(|| {
+        let select = {
+            let ctx = ctx.clone();
+            Callback::from(move |_| spawn_local(select_directory(ctx.clone())))
+        };
+        let reset_button = (!m.files.is_empty()).then(|| {
         let ctx = ctx.clone();
         let onclick = Callback::from(move |_| spawn_local(reset(ctx.clone())));
         html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={busy} {onclick} label="Uploads zurücksetzen"/></FlexItem>}
     });
-    let progress = (m.overall > 0.0).then(|| {
+        let progress = (m.overall > 0.0).then(|| {
         html! {
             <Stack gutter=true>
                 <Progress value={m.overall} description="Gesamt"/>
@@ -593,7 +645,7 @@ impl Import {
             </Stack>
         }
     });
-    let without_album = (!m.without_album.is_empty()).then(|| {
+        let without_album = (!m.without_album.is_empty()).then(|| {
         html! {
             <Alert inline=true r#type={AlertType::Warning} title={format!("{} Dateien ohne Album", m.without_album.len())}>
                 <p>{"Kein Album hat eine passende Auto-Add-Zeit. Album anlegen oder Auto-Add setzen und das Verzeichnis nochmals wählen."}</p>
@@ -601,7 +653,7 @@ impl Import {
             </Alert>
         }
     });
-    let albums = stats(&m.files).into_iter().map(|(album, stat)| {
+        let albums = stats(&m.files).into_iter().map(|(album, stat)| {
         let name = names.get(&*album).map(|n| n.to_string()).unwrap_or_else(|| album.to_string());
         let commit_button = (stat.uploaded > 0).then(|| {
             let (ctx, album) = (ctx.clone(), album.clone());
@@ -651,50 +703,50 @@ impl Import {
             </Card>
         }
     });
-    let import_card = if fs::supported() {
+        let import_card = if fs::supported() {
+            html! {
+                <Card>
+                    <CardTitle>{"Daten importieren"}</CardTitle>
+                    <CardBody>
+                        <Stack gutter=true>
+                            <Flex space_items={[SpaceItems::Small]}>
+                                <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={busy} onclick={select} label="Verzeichnis wählen"/></FlexItem>
+                                {for reset_button}
+                            </Flex>
+                            {m.busy.map(|b| html! {<div>{b}</div>})}
+                            {for progress}
+                            {for without_album}
+                            {for albums}
+                        </Stack>
+                    </CardBody>
+                </Card>
+            }
+        } else {
+            html! {<Alert inline=true r#type={AlertType::Warning} title="Der Import braucht einen Browser mit Zugriff auf Verzeichnisse (Chrome, Edge)."/>}
+        };
+        let on_created = {
+            let ctx = ctx.clone();
+            Callback::from(move |_| spawn_local(load_all(ctx.clone())))
+        };
+        let parents: Rc<[Box<str>]> = Rc::from({
+            let mut parents: BTreeSet<Box<str>> = BTreeSet::from([Box::<str>::default()]);
+            for album in &m.albums {
+                if !album.path.is_empty() {
+                    parents.insert(album.path[..album.path.len() - 1].join("/").into());
+                }
+            }
+            parents.into_iter().collect::<Vec<_>>()
+        });
         html! {
-            <Card>
-                <CardTitle>{"Daten importieren"}</CardTitle>
-                <CardBody>
-                    <Stack gutter=true>
-                        <Flex space_items={[SpaceItems::Small]}>
-                            <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={busy} onclick={select} label="Verzeichnis wählen"/></FlexItem>
-                            {for reset_button}
-                        </Flex>
-                        {m.busy.map(|b| html! {<div>{b}</div>})}
-                        {for progress}
-                        {for without_album}
-                        {for albums}
-                    </Stack>
-                </CardBody>
-            </Card>
+            <AdminPage>
+                {m.message.as_ref().map(notice)}
+                {import_card}
+                if m.is_admin {
+                    <CreateAlbum {parents} {on_created}/>
+                }
+            </AdminPage>
         }
-    } else {
-        html! {<Alert inline=true r#type={AlertType::Warning} title="Der Import braucht einen Browser mit Zugriff auf Verzeichnisse (Chrome, Edge)."/>}
-    };
-    let on_created = {
-        let ctx = ctx.clone();
-        Callback::from(move |_| spawn_local(load_all(ctx.clone())))
-    };
-    let parents: Rc<[Box<str>]> = Rc::from({
-        let mut parents: BTreeSet<Box<str>> = BTreeSet::from([Box::<str>::default()]);
-        for album in &m.albums {
-            if !album.path.is_empty() {
-                parents.insert(album.path[..album.path.len() - 1].join("/").into());
-            }
-        }
-        parents.into_iter().collect::<Vec<_>>()
-    });
-    html! {
-        <AdminPage>
-            {m.message.as_ref().map(notice)}
-            {import_card}
-            if m.is_admin {
-                <CreateAlbum {parents} {on_created}/>
-            }
-        </AdminPage>
     }
-}
 }
 
 #[derive(Properties, PartialEq)]
@@ -747,7 +799,9 @@ impl Component for CreateAlbum {
             CreateAlbumMessage::Time(value) => self.time = value,
             CreateAlbumMessage::Done(notice) => self.message = Some(notice),
             CreateAlbumMessage::Create => {
-                let Some(access) = self.access.clone() else { return false };
+                let Some(access) = self.access.clone() else {
+                    return false;
+                };
                 let path: Vec<String> = self
                     .parent
                     .split('/')

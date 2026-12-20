@@ -24,7 +24,10 @@ pub enum OidcError {
     #[error("The provider does not answer (or does not allow the browser to ask, CORS): {0}")]
     ProviderUnreachable(reqwest::Error),
     #[error("The provider answers {status} at {address}")]
-    DiscoveryRefused { status: reqwest::StatusCode, address: Box<str> },
+    DiscoveryRefused {
+        status: reqwest::StatusCode,
+        address: Box<str>,
+    },
     #[error("The configuration of the provider is not readable: {0}")]
     DiscoveryUnreadable(reqwest::Error),
     #[error("The browser does not store the sign-in state: {0}")]
@@ -38,7 +41,10 @@ pub enum OidcError {
     #[error("The provider does not answer: {0}")]
     TokenEndpointUnreachable(reqwest::Error),
     #[error("The provider refuses the code ({status}): {text}")]
-    CodeRefused { status: reqwest::StatusCode, text: Box<str> },
+    CodeRefused {
+        status: reqwest::StatusCode,
+        text: Box<str>,
+    },
     #[error("The answer of the provider is not readable: {0}")]
     TokenAnswerUnreadable(reqwest::Error),
     #[error("The provider sent no ID token (is the scope openid allowed for the client?).")]
@@ -129,7 +135,11 @@ pub fn redirect_uri(provider_id: &str) -> Result<Box<str>, OidcError> {
 
 fn callback_address(base: &str, provider_id: &str) -> Box<str> {
     let base = base.split(['?', '#']).next().unwrap_or(base);
-    let base = if base.ends_with('/') { base.to_string() } else { format!("{base}/") };
+    let base = if base.ends_with('/') {
+        base.to_string()
+    } else {
+        format!("{base}/")
+    };
     format!("{base}auth/callback/{provider_id}").into()
 }
 
@@ -137,7 +147,10 @@ async fn discover(issuer: &str) -> Result<Discovery, OidcError> {
     let address = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
     let response = reqwest::get(&address).await.map_err(OidcError::ProviderUnreachable)?;
     if !response.status().is_success() {
-        return Err(OidcError::DiscoveryRefused { status: response.status(), address: address.into() });
+        return Err(OidcError::DiscoveryRefused {
+            status: response.status(),
+            address: address.into(),
+        });
     }
     response.json().await.map_err(OidcError::DiscoveryUnreadable)
 }
@@ -165,7 +178,10 @@ pub async fn start(provider_id: &str, issuer: &str, client_id: &str) -> Result<(
         &state,
         &challenge(&verifier),
     )?;
-    window.location().assign(&address).map_err(|_| OidcError::RedirectRefused)
+    window
+        .location()
+        .assign(&address)
+        .map_err(|_| OidcError::RedirectRefused)
 }
 
 /// The second half: checks `state`, exchanges the code. Returns the ID token and the page to go back to.
@@ -194,7 +210,10 @@ pub async fn finish(
     if !response.status().is_success() {
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
-        return Err(OidcError::CodeRefused { status, text: text.into() });
+        return Err(OidcError::CodeRefused {
+            status,
+            text: text.into(),
+        });
     }
     let tokens: TokenResponse = response.json().await.map_err(OidcError::TokenAnswerUnreadable)?;
     let token = tokens.id_token.ok_or(OidcError::NoIdToken)?;
@@ -227,7 +246,10 @@ mod test {
         assert_eq!(url.path(), "/authorize");
         assert_eq!(query["response_type"], "code");
         assert_eq!(query["client_id"], "client 1");
-        assert_eq!(query["redirect_uri"], "https://viewer.example.org/next/auth/callback/pocket");
+        assert_eq!(
+            query["redirect_uri"],
+            "https://viewer.example.org/next/auth/callback/pocket"
+        );
         assert_eq!(query["scope"], "openid profile email");
         assert_eq!(query["state"], "s1");
         assert_eq!(query["code_challenge"], "c1");

@@ -2,18 +2,18 @@ use crate::{
     components::admin::{loading, notice, AdminContext, AdminNotice, AdminPage, PersonRow},
     data::{
         server_api::graphql::model::{
-            accept_request, admin_list_users, link_request_to_user, list_pending_requests, remove_request, AcceptRequest,
-            AdminListUsers, LinkRequestToUser, ListPendingRequests, RemoveRequest,
+            accept_request, admin_list_users, link_request_to_user, list_pending_requests, remove_request,
+            AcceptRequest, AdminListUsers, LinkRequestToUser, ListPendingRequests, RemoveRequest,
         },
         DataAccess, DataAccessError,
     },
     pages::app::routing::{AdminRoute, AppRoute},
 };
-use std::collections::HashMap;
 use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonVariant, Card, CardBody, Flex, FlexItem, FormGroup, FormSelect, FormSelectOption,
     SpaceItems, Stack,
 };
+use std::collections::HashMap;
 use yew::{html, html_nested, Component, Context, Html};
 
 #[derive(Clone, PartialEq)]
@@ -24,7 +24,11 @@ pub struct Loaded {
 }
 
 fn key(authority: &Option<String>, id: &Option<String>) -> String {
-    format!("{}|{}", authority.clone().unwrap_or_default(), id.clone().unwrap_or_default())
+    format!(
+        "{}|{}",
+        authority.clone().unwrap_or_default(),
+        id.clone().unwrap_or_default()
+    )
 }
 
 async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
@@ -39,7 +43,10 @@ async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
         .into_iter()
         .map(|u| {
             let info = u.info;
-            let name = info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| u.id.clone());
+            let name = info
+                .as_ref()
+                .and_then(|i| i.name.clone())
+                .unwrap_or_else(|| u.id.clone());
             let label = match info.and_then(|i| i.email) {
                 Some(email) => format!("{name} ({email})"),
                 None => name,
@@ -48,7 +55,10 @@ async fn load(access: &DataAccess) -> Result<Loaded, DataAccessError> {
         })
         .collect();
     users.sort_by_key(|user| user.1.to_lowercase());
-    Ok(Loaded { requests: requests.into(), users: users.into() })
+    Ok(Loaded {
+        requests: requests.into(),
+        users: users.into(),
+    })
 }
 
 /// The request a button acts on: the login of the person and the name that is shown in the messages.
@@ -87,7 +97,8 @@ impl Requests {
         self.generation += 1;
         let generation = self.generation;
         if let Some(access) = self.context.access() {
-            ctx.link().send_future(async move { RequestsMessage::Loaded(generation, load(&access).await) });
+            ctx.link()
+                .send_future(async move { RequestsMessage::Loaded(generation, load(&access).await) });
         }
     }
 }
@@ -122,7 +133,10 @@ impl Component for Requests {
                 };
                 ctx.link().send_future(async move {
                     RequestsMessage::Accepted(
-                        match access.graphql::<AcceptRequest>(accept_request::Variables { authority, id }).await {
+                        match access
+                            .graphql::<AcceptRequest>(accept_request::Variables { authority, id })
+                            .await
+                        {
                             Ok(data) => Ok(data.create_user.map(|u| u.id).unwrap_or_default()),
                             Err(error) => Err(AdminNotice::RequestFailed { name, error }),
                         },
@@ -131,7 +145,9 @@ impl Component for Requests {
                 return false;
             }
             RequestsMessage::Accepted(Ok(id)) => {
-                self.context.navigate(AppRoute::Admin { page: AdminRoute::User { id } });
+                self.context.navigate(AppRoute::Admin {
+                    page: AdminRoute::User { id },
+                });
                 return false;
             }
             RequestsMessage::Accepted(Err(notice)) => self.message = Some(notice),
@@ -140,7 +156,10 @@ impl Component for Requests {
                     return false;
                 };
                 ctx.link().send_future(async move {
-                    match access.graphql::<RemoveRequest>(remove_request::Variables { authority, id }).await {
+                    match access
+                        .graphql::<RemoveRequest>(remove_request::Variables { authority, id })
+                        .await
+                    {
                         Ok(_) => RequestsMessage::Done(AdminNotice::RequestRemoved(name), true),
                         Err(error) => RequestsMessage::Done(AdminNotice::RequestFailed { name, error }, false),
                     }

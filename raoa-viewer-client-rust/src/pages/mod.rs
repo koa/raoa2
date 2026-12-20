@@ -1,10 +1,10 @@
 pub mod admin;
 pub mod album_list;
-pub mod fnch;
-pub mod results;
 pub mod app;
+pub mod fnch;
 pub mod import;
 pub mod presentation;
+pub mod results;
 pub mod single_album;
 pub mod single_entry;
 pub mod sync;

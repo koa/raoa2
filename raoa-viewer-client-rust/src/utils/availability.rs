@@ -75,11 +75,16 @@ impl Sources {
                 if let Ok(data) = access.graphql::<UserPermissions>(user_permissions::Variables {}).await {
                     let user = data.current_user;
                     on_change.emit(Change::Edit(user.as_ref().is_some_and(|u| u.can_edit.unwrap_or(false))));
-                    on_change.emit(Change::Manage(user.is_some_and(|u| u.can_manage_users.unwrap_or(false))));
+                    on_change.emit(Change::Manage(
+                        user.is_some_and(|u| u.can_manage_users.unwrap_or(false)),
+                    ));
                 }
             });
         }
-        Self { _presentation: presentation, _cast: cast }
+        Self {
+            _presentation: presentation,
+            _cast: cast,
+        }
     }
 }
 

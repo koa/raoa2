@@ -82,7 +82,12 @@ impl StorageAccess {
         let values = tx.store(OFFLINE)?.get_all(None, None).await?;
         Ok(values
             .iter()
-            .filter_map(|v| js_sys::Reflect::get(v, &JsValue::from_str("album_id")).ok()?.as_string().map(Box::from))
+            .filter_map(|v| {
+                js_sys::Reflect::get(v, &JsValue::from_str("album_id"))
+                    .ok()?
+                    .as_string()
+                    .map(Box::from)
+            })
             .collect())
     }
     pub async fn set_offline(&self, album_id: &str, offline: bool) -> Result<(), StorageError> {
@@ -121,16 +126,12 @@ impl StorageAccess {
     }
     /// All files that were uploaded for an import and are not yet deleted from their source directory.
     pub async fn list_uploaded_files(&self) -> Result<Vec<UploadedFile>, StorageError> {
-        let tx = self
-            .db
-            .transaction(&[UPLOADED_FILES], TransactionMode::ReadOnly)?;
+        let tx = self.db.transaction(&[UPLOADED_FILES], TransactionMode::ReadOnly)?;
         let values = tx.store(UPLOADED_FILES)?.get_all(None, None).await?;
         Ok(values.iter().filter_map(UploadedFile::from_js).collect())
     }
     pub async fn store_uploaded_files(&self, files: &[UploadedFile]) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
         let store = tx.store(UPLOADED_FILES)?;
         for file in files {
             store.put(&file.to_js(), None).await?;
@@ -138,9 +139,7 @@ impl StorageAccess {
         Ok(())
     }
     pub async fn remove_uploaded_files(&self, ids: &[Box<str>]) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
         let store = tx.store(UPLOADED_FILES)?;
         for id in ids {
             store.delete(JsValue::from_str(id)).await?;
@@ -148,16 +147,12 @@ impl StorageAccess {
         Ok(())
     }
     pub async fn remove_all_uploaded_files(&self) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[UPLOADED_FILES], TransactionMode::ReadWrite)?;
         tx.store(UPLOADED_FILES)?.clear().await?;
         Ok(())
     }
     pub async fn list_albums(&self) -> Result<Box<[AlbumDetails]>, StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_LIST], TransactionMode::ReadOnly)?;
+        let tx = self.db.transaction(&[ALBUM_LIST], TransactionMode::ReadOnly)?;
         let album_list_index = tx.store(ALBUM_LIST)?;
         let albums = album_list_index
             .get_all(None, None)
@@ -168,9 +163,7 @@ impl StorageAccess {
         Ok(albums)
     }
     pub async fn store_album(&self, data: AlbumDetails) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_LIST], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[ALBUM_LIST], TransactionMode::ReadWrite)?;
         let store = tx.store(ALBUM_LIST)?;
         let v = serde_wasm_bindgen::to_value(&data)?;
         store.put(&v, None).await?;
@@ -205,9 +198,7 @@ impl StorageAccess {
     }
 
     pub async fn get_album_by_id(&self, id: &str) -> Result<Option<AlbumDetails>, StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_LIST], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[ALBUM_LIST], TransactionMode::ReadWrite)?;
         let store = tx.store(ALBUM_LIST)?;
 
         let entry_value = store.get(JsValue::from_str(id)).await?;
@@ -221,13 +212,8 @@ impl StorageAccess {
             Ok(None)
         }
     }
-    pub async fn get_album_entry(
-        &self,
-        entry_id: &str,
-    ) -> Result<Option<AlbumEntry>, StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+    pub async fn get_album_entry(&self, entry_id: &str) -> Result<Option<AlbumEntry>, StorageError> {
+        let tx = self.db.transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
         let store = tx.store(ALBUM_ENTRIES)?;
         let entry_value = store.get(JsValue::from_str(entry_id)).await?;
         if let Some(entry_value) = entry_value {
@@ -240,13 +226,8 @@ impl StorageAccess {
             Ok(None)
         }
     }
-    pub async fn list_album_entries(
-        &self,
-        album_id: &str,
-    ) -> Result<Box<[AlbumEntry]>, StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_ENTRIES], TransactionMode::ReadOnly)?;
+    pub async fn list_album_entries(&self, album_id: &str) -> Result<Box<[AlbumEntry]>, StorageError> {
+        let tx = self.db.transaction(&[ALBUM_ENTRIES], TransactionMode::ReadOnly)?;
         let store = tx.store(ALBUM_ENTRIES)?;
         let index = store.index(ALBUM_ENTRIES_IDX_ALBUM)?;
         let key_value = JsValue::from_str(album_id);
@@ -261,13 +242,8 @@ impl StorageAccess {
         Ok(ret.into_boxed_slice())
     }
     /// The tag changes of an album that are not sent to the server yet.
-    pub async fn list_pending_keywords(
-        &self,
-        album_id: &str,
-    ) -> Result<Box<[PendingKeyword]>, StorageError> {
-        let tx = self
-            .db
-            .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadOnly)?;
+    pub async fn list_pending_keywords(&self, album_id: &str) -> Result<Box<[PendingKeyword]>, StorageError> {
+        let tx = self.db.transaction(&[PENDING_KEYWORDS], TransactionMode::ReadOnly)?;
         let index = tx.store(PENDING_KEYWORDS)?.index(PENDING_KEYWORDS_IDX_ALBUM)?;
         let key_value = JsValue::from_str(album_id);
         let range = KeyRange::only(&key_value).map_err(rexie::Error::IdbError)?;
@@ -282,35 +258,23 @@ impl StorageAccess {
         &self,
         changes: impl IntoIterator<Item = PendingKeyword>,
     ) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[PENDING_KEYWORDS], TransactionMode::ReadWrite)?;
         let store = tx.store(PENDING_KEYWORDS)?;
         for change in changes {
             store.put(&serde_wasm_bindgen::to_value(&change)?, None).await?;
         }
         Ok(())
     }
-    pub async fn delete_pending_keywords(
-        &self,
-        keys: impl IntoIterator<Item = Box<str>>,
-    ) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[PENDING_KEYWORDS], TransactionMode::ReadWrite)?;
+    pub async fn delete_pending_keywords(&self, keys: impl IntoIterator<Item = Box<str>>) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[PENDING_KEYWORDS], TransactionMode::ReadWrite)?;
         let store = tx.store(PENDING_KEYWORDS)?;
         for key in keys {
             store.delete(JsValue::from_str(&key)).await?;
         }
         Ok(())
     }
-    pub async fn store_album_entries(
-        &self,
-        entries: impl IntoIterator<Item = AlbumEntry>,
-    ) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+    pub async fn store_album_entries(&self, entries: impl IntoIterator<Item = AlbumEntry>) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
         let store = tx.store(ALBUM_ENTRIES)?;
         for entry in entries {
             let value = serde_wasm_bindgen::to_value(&entry)?;
@@ -322,9 +286,7 @@ impl StorageAccess {
         &self,
         entries: impl IntoIterator<Item = &AlbumEntry>,
     ) -> Result<(), StorageError> {
-        let tx = self
-            .db
-            .transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+        let tx = self.db.transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
         let store = tx.store(ALBUM_ENTRIES)?;
         for entry in entries {
             store.delete(JsValue::from_str(&entry.entry_id)).await?;
@@ -436,9 +398,7 @@ pub struct AlbumEntry {
 
 impl AlbumEntry {
     pub fn is_video(&self) -> bool {
-        self.content_type
-            .as_deref()
-            .is_some_and(|t| t.starts_with("video/"))
+        self.content_type.as_deref().is_some_and(|t| t.starts_with("video/"))
     }
     pub fn album_id(&self) -> &str {
         &self.album_id
@@ -514,7 +474,10 @@ impl UploadedFile {
         set("committed", JsValue::from_bool(self.committed));
         set(
             "commit_enqueued",
-            self.commit_enqueued.as_deref().map(JsValue::from_str).unwrap_or(JsValue::NULL),
+            self.commit_enqueued
+                .as_deref()
+                .map(JsValue::from_str)
+                .unwrap_or(JsValue::NULL),
         );
         set("suggested_album", JsValue::from_str(&self.suggested_album));
         set("source_file", self.source_file.clone());
@@ -545,12 +508,21 @@ fn diashow_key(album: &str, entry: &str) -> Box<str> {
 }
 fn diashow_to_js(album: &str, entry: &str) -> JsValue {
     let object = js_sys::Object::new();
-    for (name, value) in [("key", &*diashow_key(album, entry)), ("album_id", album), ("entry_id", entry)] {
+    for (name, value) in [
+        ("key", &*diashow_key(album, entry)),
+        ("album_id", album),
+        ("entry_id", entry),
+    ] {
         let _ = js_sys::Reflect::set(&object, &JsValue::from_str(name), &JsValue::from_str(value));
     }
     object.into()
 }
 fn diashow_from_js(value: &JsValue) -> Option<EntryKey> {
-    let get = |name: &str| js_sys::Reflect::get(value, &JsValue::from_str(name)).ok()?.as_string().map(Box::from);
+    let get = |name: &str| {
+        js_sys::Reflect::get(value, &JsValue::from_str(name))
+            .ok()?
+            .as_string()
+            .map(Box::from)
+    };
     Some((get("album_id")?, get("entry_id")?))
 }

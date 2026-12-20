@@ -9,7 +9,9 @@ use crate::{
     data::{
         server_api::{
             self, fetch_blob,
-            graphql::model::{download_ticket, sync_create_password, sync_tokens, DownloadTicket, SyncCreatePassword, SyncTokens},
+            graphql::model::{
+                download_ticket, sync_create_password, sync_tokens, DownloadTicket, SyncCreatePassword, SyncTokens,
+            },
         },
         storage::AlbumEntry,
         DataAccess, DataAccessError,
@@ -67,7 +69,10 @@ pub struct Item {
 
 impl From<&AlbumEntry> for Item {
     fn from(entry: &AlbumEntry) -> Self {
-        Item { entry_id: entry.entry_id.clone(), name: entry.name.clone() }
+        Item {
+            entry_id: entry.entry_id.clone(),
+            name: entry.name.clone(),
+        }
     }
 }
 
@@ -99,12 +104,18 @@ pub struct Ticket {
 
 pub async fn ticket(access: &DataAccess, album_id: &str) -> Result<Ticket, DownloadError> {
     let ticket = access
-        .graphql::<DownloadTicket>(download_ticket::Variables { album_id: album_id.to_string() })
+        .graphql::<DownloadTicket>(download_ticket::Variables {
+            album_id: album_id.to_string(),
+        })
         .await?
         .album_by_id
         .ok_or(DownloadError::NoAlbum)?
         .download_ticket;
-    Ok(Ticket { uri: ticket.uri.into(), exp: ticket.exp, sig: ticket.sig.into() })
+    Ok(Ticket {
+        uri: ticket.uri.into(),
+        exp: ticket.exp,
+        sig: ticket.sig.into(),
+    })
 }
 
 /// The parts of the name that are directories and the name of the file. Names with `..` or without a file name are refused:
@@ -125,11 +136,18 @@ enum Saved {
 async fn save_one(token: &str, directory: &JsValue, album_id: &str, item: &Item) -> Result<Saved, DownloadError> {
     let (directories, file_name) = split_name(&item.name)?;
     let response = fetch_blob(token, &server_api::original_url(album_id, &item.entry_id)).await?;
-    let length = response.headers().get("content-length").ok().flatten().and_then(|v| v.parse::<u64>().ok());
+    let length = response
+        .headers()
+        .get("content-length")
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse::<u64>().ok());
     let body = fs::body_of(&response).ok_or(DownloadError::NoBody)?;
     let mut target = directory.clone();
     for name in directories {
-        target = fs::directory_handle(&target, name, true).await?.ok_or_else(|| DownloadError::BadName(item.name.clone()))?;
+        target = fs::directory_handle(&target, name, true)
+            .await?
+            .ok_or_else(|| DownloadError::BadName(item.name.clone()))?;
     }
     if let (Some(existing), Some(length)) = (fs::file_handle(&target, file_name, false).await?, length) {
         if fs::file_size(&existing).await? == length {
@@ -137,7 +155,9 @@ async fn save_one(token: &str, directory: &JsValue, album_id: &str, item: &Item)
             return Ok(Saved::Skipped);
         }
     }
-    let handle = fs::file_handle(&target, file_name, true).await?.ok_or_else(|| DownloadError::BadName(item.name.clone()))?;
+    let handle = fs::file_handle(&target, file_name, true)
+        .await?
+        .ok_or_else(|| DownloadError::BadName(item.name.clone()))?;
     let writable = fs::create_writable(&handle).await?;
     fs::pipe_to(&body, &writable).await?;
     Ok(Saved::Written(length.unwrap_or(0)))
@@ -161,7 +181,10 @@ pub async fn save_to_directory(
     items: &[Item],
     on_progress: impl Fn(&Progress),
 ) -> Result<Progress, DownloadError> {
-    let mut progress = Progress { total: items.len(), ..Progress::default() };
+    let mut progress = Progress {
+        total: items.len(),
+        ..Progress::default()
+    };
     on_progress(&progress);
     for item in items {
         let mut attempt = 0;
@@ -193,14 +216,21 @@ pub async fn save_to_directory(
 /// download (`Content-Disposition: attachment`), the page stays where it is.
 pub fn post_zip(ticket: &Ticket, entry_ids: &[Box<str>]) -> Result<(), DownloadError> {
     let browser = |e: JsValue| DownloadError::Browser(format!("{e:?}").into());
-    let document = web_sys::window().and_then(|w| w.document()).ok_or_else(|| DownloadError::Browser("kein Dokument".into()))?;
+    let document = web_sys::window()
+        .and_then(|w| w.document())
+        .ok_or_else(|| DownloadError::Browser("kein Dokument".into()))?;
     let form = document.create_element("form").map_err(browser)?;
     form.set_attribute("method", "post").map_err(browser)?;
     form.set_attribute("action", &ticket.uri).map_err(browser)?;
-    form.set_attribute("enctype", "application/x-www-form-urlencoded").map_err(browser)?;
+    form.set_attribute("enctype", "application/x-www-form-urlencoded")
+        .map_err(browser)?;
     form.set_attribute("style", "display:none").map_err(browser)?;
     let ids = entry_ids.join(",");
-    for (name, value) in [("exp", ticket.exp.to_string()), ("sig", ticket.sig.to_string()), ("entries", ids)] {
+    for (name, value) in [
+        ("exp", ticket.exp.to_string()),
+        ("sig", ticket.sig.to_string()),
+        ("entries", ids),
+    ] {
         if name == "entries" && value.is_empty() {
             continue;
         }
@@ -210,7 +240,9 @@ pub fn post_zip(ticket: &Ticket, entry_ids: &[Box<str>]) -> Result<(), DownloadE
         input.set_attribute("value", &value).map_err(browser)?;
         form.append_child(&input).map_err(browser)?;
     }
-    let body = document.body().ok_or_else(|| DownloadError::Browser("kein Dokument".into()))?;
+    let body = document
+        .body()
+        .ok_or_else(|| DownloadError::Browser("kein Dokument".into()))?;
     body.append_child(&form).map_err(browser)?;
     let submit = js_sys::Reflect::get(&form, &JsValue::from_str("submit")).map_err(browser)?;
     let result = js_sys::Function::from(submit).call0(&form).map_err(browser);
@@ -222,19 +254,37 @@ pub fn post_zip(ticket: &Ticket, entry_ids: &[Box<str>]) -> Result<(), DownloadE
 /// The command that copies the album with its history and its working files: `--branch master` because old repositories point
 /// their `HEAD` to a branch that does not exist and would check out nothing. The password is only valid for an hour and only
 /// made for this command.
-pub async fn clone_command(access: &DataAccess, album_id: &str, album_name: &str) -> Result<(String, i64), DownloadError> {
+pub async fn clone_command(
+    access: &DataAccess,
+    album_id: &str,
+    album_name: &str,
+) -> Result<(String, i64), DownloadError> {
     let password = access
         .graphql::<SyncCreatePassword>(sync_create_password::Variables {
             duration: Some(CLONE_PASSWORD_SECONDS),
-            title: format!("git clone {album_name} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S")),
+            title: format!(
+                "git clone {album_name} {}",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            ),
         })
         .await?
         .create_temporary_password
         .ok_or(DataAccessError::NoSyncPassword)?;
-    let user = access.graphql::<SyncTokens>(sync_tokens::Variables {}).await?.current_user.ok_or(DataAccessError::NotSignedIn)?.id;
-    let origin = web_sys::window().and_then(|w| w.location().origin().ok()).ok_or(DataAccessError::UnknownOrigin)?;
+    let user = access
+        .graphql::<SyncTokens>(sync_tokens::Variables {})
+        .await?
+        .current_user
+        .ok_or(DataAccessError::NotSignedIn)?
+        .id;
+    let origin = web_sys::window()
+        .and_then(|w| w.location().origin().ok())
+        .ok_or(DataAccessError::UnknownOrigin)?;
     let base = base_url(&origin, &user, &password.password).map_err(DataAccessError::Address)?;
-    let command = format!("git clone --branch master {} {}", quote(&format!("{base}/{album_id}")), quote(album_name));
+    let command = format!(
+        "git clone --branch master {} {}",
+        quote(&format!("{base}/{album_id}")),
+        quote(album_name)
+    );
     Ok((command, password.valid_until.as_ref().timestamp_millis()))
 }
 

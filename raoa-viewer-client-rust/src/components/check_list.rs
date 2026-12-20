@@ -39,7 +39,9 @@ impl Component for CheckList {
         let rows = props
             .items
             .iter()
-            .filter(|(_, label)| self.search.is_empty() || label.to_lowercase().contains(self.search.to_lowercase().as_str()))
+            .filter(|(_, label)| {
+                self.search.is_empty() || label.to_lowercase().contains(self.search.to_lowercase().as_str())
+            })
             .map(|(id, label)| {
                 let onchange = {
                     let (on_toggle, id) = (props.on_toggle.clone(), id.clone());

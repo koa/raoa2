@@ -2,12 +2,20 @@
 //! client (`FilterParams`); they are all combined with *and*: media type, time range, tags. The reduction (`tr`) keeps
 //! one entry per time step of what is left.
 
-use crate::{data::storage::AlbumEntry, pages::app::params::{Combine, FilterParams, KeywordList, MediaKind}};
+use crate::{
+    data::storage::AlbumEntry,
+    pages::app::params::{Combine, FilterParams, KeywordList, MediaKind},
+};
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use std::collections::BTreeMap;
 
 /// Steps of the reduction in milliseconds, as offered in the panel.
-pub const REDUCE_STEPS: [(u32, &str); 4] = [(0, "Alle"), (1_000, "Sekunde"), (60_000, "Minute"), (600_000, "10 Minuten")];
+pub const REDUCE_STEPS: [(u32, &str); 4] = [
+    (0, "Alle"),
+    (1_000, "Sekunde"),
+    (60_000, "Minute"),
+    (600_000, "10 Minuten"),
+];
 
 fn millis(entry: &AlbumEntry) -> Option<i64> {
     entry.created.as_ref().map(|c| c.as_ref().timestamp_millis())
@@ -218,9 +226,13 @@ mod test {
     }
     #[test]
     fn media_type() {
-        let photos = FilterParams::default().with_media(Some(MediaKind::Photo)).apply(&album());
+        let photos = FilterParams::default()
+            .with_media(Some(MediaKind::Photo))
+            .apply(&album());
         assert_eq!(ids(&photos), ["1", "3", "4"]);
-        let videos = FilterParams::default().with_media(Some(MediaKind::Video)).apply(&album());
+        let videos = FilterParams::default()
+            .with_media(Some(MediaKind::Video))
+            .apply(&album());
         assert_eq!(ids(&videos), ["2"]);
     }
     #[test]
@@ -254,7 +266,11 @@ mod test {
         // all within one millisecond range => same time: the first stays
         let mut shots = entries.clone();
         for (i, e) in shots.iter_mut().enumerate() {
-            e.created = Some(Utc.timestamp_millis_opt(1_700_000_000_000 + i as i64 * 400).unwrap().into());
+            e.created = Some(
+                Utc.timestamp_millis_opt(1_700_000_000_000 + i as i64 * 400)
+                    .unwrap()
+                    .into(),
+            );
         }
         let reduced = FilterParams::default().with_reduce(1_000).apply(&shots);
         // 0, 400, 800, 1200, 1600, ... keeps 0, 1200 (> 1000 after 0), 2400 (index 6)...

@@ -1,10 +1,11 @@
 use crate::{
     components::{filter_panel::FilterPanel, image::Image},
-    data::{storage::{AlbumEntry, PendingKeyword}, DataAccess, DataAccessError, DataFetchMessage},
+    data::{
+        storage::{AlbumEntry, PendingKeyword},
+        DataAccess, DataAccessError, DataFetchMessage,
+    },
     error::FrontendError,
-    utils::availability::{Availability, Change, Sources},
     filter::{facets, Facets},
-    pending,
     pages::{
         app::{
             params::{FilterParams, IdList},
@@ -12,24 +13,34 @@ use crate::{
         },
         single_album::layout::{Item, Layout, DEFAULT_ZOOM, HEIGHT_SCALE, ZOOM_RATIOS},
     },
+    pending,
+    utils::availability::{Availability, Change, Sources},
 };
-use gloo::{events::{EventListener, EventListenerOptions}, storage::{LocalStorage, Storage}};
+use gloo::{
+    events::{EventListener, EventListenerOptions},
+    storage::{LocalStorage, Storage},
+};
 use log::error;
 use patternfly_yew::prelude::{
-    Alert, AlertType, Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress, SpaceItems,
-    Stack,
+    Alert, AlertType, Alignment, Button, ButtonSize, ButtonType, ButtonVariant, Flex, FlexItem, FlexModifier, Progress,
+    SpaceItems, Stack,
 };
-use std::{cell::Cell, cmp::Ordering, collections::{HashMap, HashSet}, ops::Range, rc::Rc};
 use std::time::Duration;
+use std::{
+    cell::Cell,
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+    ops::Range,
+    rc::Rc,
+};
 use tokio_stream::StreamExt;
-use yew::{platform::time::sleep, Callback};
-use yew_nested_router::prelude::RouterContext;
 use wasm_bindgen::JsCast;
 use web_sys::{window, HtmlElement, TouchEvent, WheelEvent};
 use yew::{
-    function_component, html, html::Scope, platform::spawn_local, Component, Context, Html,
-    NodeRef, Properties,
+    function_component, html, html::Scope, platform::spawn_local, Component, Context, Html, NodeRef, Properties,
 };
+use yew::{platform::time::sleep, Callback};
+use yew_nested_router::prelude::RouterContext;
 
 type EntryList = Rc<Box<[AlbumEntry]>>;
 
@@ -182,7 +193,9 @@ fn gestures(link: yew::html::Scope<SingleAlbum>) -> Vec<EventListener> {
             "wheel",
             EventListenerOptions::enable_prevent_default(),
             move |event| {
-                let Some(event) = event.dyn_ref::<WheelEvent>() else { return };
+                let Some(event) = event.dyn_ref::<WheelEvent>() else {
+                    return;
+                };
                 if !event.ctrl_key() {
                     return;
                 }
@@ -203,7 +216,10 @@ fn gestures(link: yew::html::Scope<SingleAlbum>) -> Vec<EventListener> {
             return None;
         }
         let (a, b) = (touches.item(0)?, touches.item(1)?);
-        let (dx, dy) = ((a.client_x() - b.client_x()) as f64, (a.client_y() - b.client_y()) as f64);
+        let (dx, dy) = (
+            (a.client_x() - b.client_x()) as f64,
+            (a.client_y() - b.client_y()) as f64,
+        );
         Some((dx * dx + dy * dy).sqrt())
     };
     {
@@ -216,22 +232,22 @@ fn gestures(link: yew::html::Scope<SingleAlbum>) -> Vec<EventListener> {
     }
     // passive (no `preventDefault`): the css `touch-action` keeps the page from zooming, and a listener that may stop the
     // scrolling would make every scroll on a phone wait for it
-    listeners.push(EventListener::new(
-        &window,
-        "touchmove",
-        move |event| {
-            let Some(event) = event.dyn_ref::<TouchEvent>() else { return };
-            let (Some(now), true) = (distance(event), start.get() > 0.0) else { return };
-            let factor = now / start.get();
-            if factor > 1.3 {
-                link.send_message(SingleAlbumMessage::Zoom(-1));
-                start.set(now);
-            } else if factor < 0.77 {
-                link.send_message(SingleAlbumMessage::Zoom(1));
-                start.set(now);
-            }
-        },
-    ));
+    listeners.push(EventListener::new(&window, "touchmove", move |event| {
+        let Some(event) = event.dyn_ref::<TouchEvent>() else {
+            return;
+        };
+        let (Some(now), true) = (distance(event), start.get() > 0.0) else {
+            return;
+        };
+        let factor = now / start.get();
+        if factor > 1.3 {
+            link.send_message(SingleAlbumMessage::Zoom(-1));
+            start.set(now);
+        } else if factor < 0.77 {
+            link.send_message(SingleAlbumMessage::Zoom(1));
+            start.set(now);
+        }
+    }));
     listeners
 }
 
@@ -268,9 +284,12 @@ impl SingleAlbum {
             return;
         };
         let width = list.client_width() as f64;
-        let Some(item) = self.layout.items().iter().position(
-            |item| matches!(item, Item::Row { start, end, .. } if (*start..*end).contains(&index)),
-        ) else {
+        let Some(item) = self
+            .layout
+            .items()
+            .iter()
+            .position(|item| matches!(item, Item::Row { start, end, .. } if (*start..*end).contains(&index)))
+        else {
             return;
         };
         let list_top = list.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top()
@@ -283,7 +302,8 @@ impl SingleAlbum {
     }
     /// The entry in the upper third of the screen (the row that a day header stands for).
     fn entry_in_view(&self) -> Option<String> {
-        self.index_in_view().map(|index| self.entries[index].entry_id.to_string())
+        self.index_in_view()
+            .map(|index| self.entries[index].entry_id.to_string())
     }
     /// Index of the entry in the upper third of the screen (the first of its row).
     fn index_in_view(&self) -> Option<usize> {
@@ -296,11 +316,7 @@ impl SingleAlbum {
         let list_top = list.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top()
             + scroller.scroll_top() as f64;
         let probe = scroller.scroll_top() as f64 + scroller.client_height() as f64 / 3.0 - list_top;
-        let item = self
-            .layout
-            .items()
-            .len()
-            .min(self.layout.item_at(probe, width));
+        let item = self.layout.items().len().min(self.layout.item_at(probe, width));
         // a day header stands for the first row after it
         let Some(Item::Row { start, .. }) = self.layout.items()[item..]
             .iter()
@@ -325,10 +341,7 @@ impl SingleAlbum {
         if self.written_focus.as_deref() == Some(focus.as_str()) {
             return;
         }
-        let Some((router, _)) = ctx
-            .link()
-            .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
-        else {
+        let Some((router, _)) = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})) else {
             return;
         };
         if let Some(AppRoute::Album {
@@ -350,10 +363,7 @@ impl SingleAlbum {
     /// Writes the selection mode into the address (`replace`). The ids are listed only up to `MAX_SELECT_IN_URL`;
     /// a longer selection lives in the page only.
     fn write_select(&self, ctx: &Context<Self>, push: bool) {
-        let Some((router, _)) = ctx
-            .link()
-            .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
-        else {
+        let Some((router, _)) = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})) else {
             return;
         };
         if let Some(AppRoute::Album {
@@ -371,11 +381,7 @@ impl SingleAlbum {
             });
             let target = AppRoute::Album {
                 id,
-                view: AlbumRoute::Grid {
-                    filter,
-                    select,
-                    focus,
-                },
+                view: AlbumRoute::Grid { filter, select, focus },
             };
             if push {
                 router.push(target);
@@ -425,14 +431,17 @@ impl Component for SingleAlbum {
     fn create(ctx: &Context<Self>) -> Self {
         let props = ctx.props();
         let link = ctx.link().clone();
-        let resize = window().map(|w| {
-            EventListener::new(&w, "resize", move |_| {
-                link.send_message(SingleAlbumMessage::Recheck)
-            })
-        });
-        let access = ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(access, _)| access);
+        let resize =
+            window().map(|w| EventListener::new(&w, "resize", move |_| link.send_message(SingleAlbumMessage::Recheck)));
+        let access = ctx
+            .link()
+            .context::<Rc<DataAccess>>(Default::default())
+            .map(|(access, _)| access);
         let sources = Sources::start(ctx.link().callback(SingleAlbumMessage::Available), access);
-        let zoom = LocalStorage::get::<usize>(ZOOM_KEY).ok().filter(|z| *z < ZOOM_RATIOS.len()).unwrap_or(DEFAULT_ZOOM);
+        let zoom = LocalStorage::get::<usize>(ZOOM_KEY)
+            .ok()
+            .filter(|z| *z < ZOOM_RATIOS.len())
+            .unwrap_or(DEFAULT_ZOOM);
         Self {
             id: props.id.clone().into_boxed_str(),
             raw_entries: Rc::new(Box::new([])),
@@ -553,7 +562,11 @@ impl Component for SingleAlbum {
                 let items: Rc<[crate::download::Item]> = if whole {
                     self.all_entries.iter().map(Into::into).collect()
                 } else {
-                    self.all_entries.iter().filter(|e| self.selected.contains(&*e.entry_id)).map(Into::into).collect()
+                    self.all_entries
+                        .iter()
+                        .filter(|e| self.selected.contains(&*e.entry_id))
+                        .map(Into::into)
+                        .collect()
                 };
                 self.download = Some((items, whole));
                 self.menu_open = false;
@@ -608,10 +621,7 @@ impl Component for SingleAlbum {
                 if keyword.is_empty() || self.busy || self.selected.is_empty() {
                     return false;
                 }
-                let Some((access, _)) = ctx
-                    .link()
-                    .context::<Rc<DataAccess>>(Default::default())
-                else {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
                 };
                 let ids: Box<[Box<str>]> = self.selected.iter().cloned().collect();
@@ -643,10 +653,7 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::SavePending => {
-                let Some((access, _)) = ctx
-                    .link()
-                    .context::<Rc<DataAccess>>(Default::default())
-                else {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
                 };
                 if self.busy || self.pending.is_empty() {
@@ -678,11 +685,13 @@ impl Component for SingleAlbum {
                 let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
                 };
-                let keys = crate::cast::entries_of(self.selected.iter().map(|entry| (self.id.as_ref(), entry.as_ref())));
+                let keys =
+                    crate::cast::entries_of(self.selected.iter().map(|entry| (self.id.as_ref(), entry.as_ref())));
                 self.cast_message = None;
                 // the first part of `send` opens the device picker and has to run inside the click
                 let future = crate::cast::send(access, keys, mode);
-                ctx.link().send_future(async move { SingleAlbumMessage::CastDone(future.await) });
+                ctx.link()
+                    .send_future(async move { SingleAlbumMessage::CastDone(future.await) });
                 true
             }
             SingleAlbumMessage::Diashow(add) => {
@@ -691,7 +700,11 @@ impl Component for SingleAlbum {
                 };
                 let keys = crate::cast::entries_of(self.selected.iter().map(|entry| (&*self.id, &**entry)));
                 spawn_local(async move {
-                    let result = if add { access.add_diashow(&keys).await } else { access.remove_diashow(&keys).await };
+                    let result = if add {
+                        access.add_diashow(&keys).await
+                    } else {
+                        access.remove_diashow(&keys).await
+                    };
                     if let Err(e) = result {
                         error!("Cannot change the presentation: {e}");
                     }
@@ -699,10 +712,7 @@ impl Component for SingleAlbum {
                 false
             }
             SingleAlbumMessage::CancelPending => {
-                let Some((access, _)) = ctx
-                    .link()
-                    .context::<Rc<DataAccess>>(Default::default())
-                else {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
                     return false;
                 };
                 self.pending = Default::default();
@@ -985,9 +995,11 @@ impl Component for SingleAlbum {
             .and_then(|w| w.document())
             .and_then(|d| d.get_element_by_id("header-actions"))
             .map(|host| yew::create_portal(actions, host));
-        let download = self.download.as_ref().map(|(items, whole_album)| html! {
-            <crate::components::download::DownloadDialog album_id={Rc::<str>::from(&*self.id)} items={items.clone()}
-                whole_album={*whole_album} on_close={link.callback(|_| SingleAlbumMessage::CloseDownload)}/>
+        let download = self.download.as_ref().map(|(items, whole_album)| {
+            html! {
+                <crate::components::download::DownloadDialog album_id={Rc::<str>::from(&*self.id)} items={items.clone()}
+                    whole_album={*whole_album} on_close={link.callback(|_| SingleAlbumMessage::CloseDownload)}/>
+            }
         });
         html! {<>
             {portal}
@@ -1033,7 +1045,10 @@ impl Component for SingleAlbum {
         }
         // the header may be drawn after this page: ask again a moment later
         if self.host_tries < 50
-            && window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("header-actions")).is_none()
+            && window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.get_element_by_id("header-actions"))
+                .is_none()
         {
             self.host_tries += 1;
             let link = ctx.link().clone();
@@ -1083,9 +1098,7 @@ async fn fetch_album_content(scope: &Scope<SingleAlbum>, id: &str) -> Result<(),
                 });
                 scope.send_message(SingleAlbumMessage::EntryList(Rc::new(data)));
             }
-            DataFetchMessage::Progress(p) => {
-                scope.send_message(SingleAlbumMessage::UpdateProgress(p))
-            }
+            DataFetchMessage::Progress(p) => scope.send_message(SingleAlbumMessage::UpdateProgress(p)),
             DataFetchMessage::Error(error) => {
                 scope.send_message(SingleAlbumMessage::DataError(error));
             }
@@ -1139,4 +1152,3 @@ fn ImageRow(
         })
     }</div>)
 }
-

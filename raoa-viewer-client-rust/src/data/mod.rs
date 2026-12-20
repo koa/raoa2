@@ -31,9 +31,9 @@ use crate::{
             fetch_blob,
             graphql::{
                 model::{
-                    album_content, all_album_versions, get_album_details, mutate,
-                    get_album_details::GetAlbumDetailsAlbumByIdLabels, AlbumContent,
-                    AllAlbumVersions, GetAlbumDetails, Mutate,
+                    album_content, all_album_versions, get_album_details,
+                    get_album_details::GetAlbumDetailsAlbumByIdLabels, mutate, AlbumContent, AllAlbumVersions,
+                    GetAlbumDetails, Mutate,
                 },
                 query, GraphqlAccessError,
             },
@@ -128,11 +128,7 @@ impl DataAccess {
             }
         });
         Ok(Rc::new(Self {
-            storage: Mutex::new(
-                StorageAccess::new()
-                    .await
-                    .map_err(DataAccessError::Initialization)?,
-            ),
+            storage: Mutex::new(StorageAccess::new().await.map_err(DataAccessError::Initialization)?),
             login_data,
             login_data_updater,
             login_state: watch::channel(LoginState::Idle).0,
@@ -140,9 +136,7 @@ impl DataAccess {
             providers,
             cache_storage: caches,
             thumbnail_slots: tokio::sync::Semaphore::new(6),
-            thumbnails: Mutex::new(LruCache::new(
-                NonZero::new(100).expect("should be bigger than 0"),
-            )),
+            thumbnails: Mutex::new(LruCache::new(NonZero::new(100).expect("should be bigger than 0"))),
         }))
     }
 
@@ -220,17 +214,13 @@ impl DataAccess {
         }
     }
 
-    pub fn fetch_albums_interactive(
-        self: Rc<Self>,
-    ) -> impl Stream<Item = DataFetchMessage<Box<[AlbumDetails]>>> {
+    pub fn fetch_albums_interactive(self: Rc<Self>) -> impl Stream<Item = DataFetchMessage<Box<[AlbumDetails]>>> {
         let (tx, rx) = mpsc::channel(10);
 
         spawn_local(async move {
             match self.do_fetch_albums_interactive(tx.clone()).await {
                 Err(DoFetchError::ExternalError(e)) => {
-                    tx.send(DataFetchMessage::Error(e))
-                        .await
-                        .expect("Cannot send message");
+                    tx.send(DataFetchMessage::Error(e)).await.expect("Cannot send message");
                 }
                 Err(DoFetchError::StreamError(e)) => {
                     error!("Cannot send message: {e}");
@@ -265,22 +255,18 @@ impl DataAccess {
             .await
             .map_err(DataAccessError::FetchAlbum)?;
         debug!("Found {} albums", stored_albums.len());
-        tx.send(DataFetchMessage::Data(stored_albums.clone()))
-            .await?;
+        tx.send(DataFetchMessage::Data(stored_albums.clone())).await?;
         if let Some(token) = self.valid_token_str().await {
-            let mut existing_albums = stored_albums
-                .iter()
-                .map(|e| (e.id(), e))
-                .collect::<HashMap<_, _>>();
-            let responses =
-                self.query_signed_in::<AllAlbumVersions>(&token, all_album_versions::Variables {}).await?;
+            let mut existing_albums = stored_albums.iter().map(|e| (e.id(), e)).collect::<HashMap<_, _>>();
+            let responses = self
+                .query_signed_in::<AllAlbumVersions>(&token, all_album_versions::Variables {})
+                .await?;
             let album_count = responses.list_albums.len();
             let mut all_albums = Vec::with_capacity(album_count);
             for (idx, album) in responses.list_albums.iter().enumerate() {
-                if let Some(found_entry) =
-                    existing_albums.remove(album.id.as_str()).filter(|entry| {
-                        Some(entry.version()) == album.version.as_deref()
-                    })
+                if let Some(found_entry) = existing_albums
+                    .remove(album.id.as_str())
+                    .filter(|entry| Some(entry.version()) == album.version.as_deref())
                 {
                     all_albums.push(found_entry.clone());
                 } else {
@@ -293,8 +279,7 @@ impl DataAccess {
                     }
                 }
             }
-            tx.send(DataFetchMessage::Data(all_albums.into_boxed_slice()))
-                .await?;
+            tx.send(DataFetchMessage::Data(all_albums.into_boxed_slice())).await?;
             for id in existing_albums.keys() {
                 info!("Album disabppeared: {id}");
                 self.storage()
@@ -319,18 +304,15 @@ impl DataAccess {
         Ok(None)
     }
 
-    async fn fetch_album_by_id(
-        &self,
-        token: &str,
-        album_id: &str,
-    ) -> Result<Option<AlbumDetails>, DataAccessError> {
-        let details = self.query_signed_in::<GetAlbumDetails>(
-            token,
-            get_album_details::Variables {
-                album_id: album_id.to_string(),
-            },
-        )
-        .await?;
+    async fn fetch_album_by_id(&self, token: &str, album_id: &str) -> Result<Option<AlbumDetails>, DataAccessError> {
+        let details = self
+            .query_signed_in::<GetAlbumDetails>(
+                token,
+                get_album_details::Variables {
+                    album_id: album_id.to_string(),
+                },
+            )
+            .await?;
         let fetched = if let Some(album_data) = details.album_by_id {
             let mut fnch_album_id = None;
             let mut timescoring_event = None;
@@ -423,11 +405,7 @@ impl DataAccess {
             match msg {
                 DataFetchMessage::Progress(_) => {}
                 DataFetchMessage::Data(data) => {
-                    if let Some(found_entry) = data
-                        .iter()
-                        .find(|e| e.entry_id.as_ref() == entry_id)
-                        .cloned()
-                    {
+                    if let Some(found_entry) = data.iter().find(|e| e.entry_id.as_ref() == entry_id).cloned() {
                         return Ok(Some(found_entry));
                     }
                 }
@@ -482,17 +460,18 @@ impl DataAccess {
         Q: graphql_client::GraphQLQuery,
         Q::Variables: Clone,
     {
-        let token = self
-            .valid_token_str()
-            .await
-            .ok_or(DataAccessError::NotSignedIn)?;
+        let token = self.valid_token_str().await.ok_or(DataAccessError::NotSignedIn)?;
         self.query_signed_in::<Q>(&token, variables)
             .await
             .map_err(|e| DataAccessError::Query(e.to_string().into()))
     }
     /// Forgets the loaded albums, entries and pictures (not the changes that wait for "Speichern").
     pub async fn clear_cached_data(&self) -> Result<(), DataAccessError> {
-        self.storage().await.clear_cached_albums().await.map_err(DataAccessError::StoreAlbum)?;
+        self.storage()
+            .await
+            .clear_cached_albums()
+            .await
+            .map_err(DataAccessError::StoreAlbum)?;
         self.thumbnails.lock().await.clear();
         let keys = JsFuture::from(self.cache_storage.keys())
             .await
@@ -504,16 +483,33 @@ impl DataAccess {
     }
     /// The albums that the user keeps for offline use.
     pub async fn offline_albums(&self) -> Result<Box<[Box<str>]>, DataAccessError> {
-        self.storage().await.list_offline().await.map_err(DataAccessError::FetchAlbum)
+        self.storage()
+            .await
+            .list_offline()
+            .await
+            .map_err(DataAccessError::FetchAlbum)
     }
     pub async fn set_offline(&self, album_id: &str, offline: bool) -> Result<(), DataAccessError> {
-        self.storage().await.set_offline(album_id, offline).await.map_err(DataAccessError::StoreAlbum)
+        self.storage()
+            .await
+            .set_offline(album_id, offline)
+            .await
+            .map_err(DataAccessError::StoreAlbum)
     }
     /// Loads what the album views need without a connection: the entries and, of every photo, the small preview of
     /// the grid and the one of the screen size (the same sizes `Image` asks for, so they are found in the cache).
     /// `progress(done, total)` is called after each entry; what is cached already is skipped quickly.
-    pub async fn cache_album(self: Rc<Self>, album_id: &str, progress: impl Fn(usize, usize)) -> Result<(), DataAccessError> {
-        let mut entries = self.storage().await.list_album_entries(album_id).await.map_err(DataAccessError::FetchAlbum)?;
+    pub async fn cache_album(
+        self: Rc<Self>,
+        album_id: &str,
+        progress: impl Fn(usize, usize),
+    ) -> Result<(), DataAccessError> {
+        let mut entries = self
+            .storage()
+            .await
+            .list_album_entries(album_id)
+            .await
+            .map_err(DataAccessError::FetchAlbum)?;
         if entries.is_empty() {
             let mut stream = self.clone().fetch_album_content_interactive(album_id);
             while let Some(message) = stream.next().await {
@@ -577,8 +573,12 @@ impl DataAccess {
         } else {
             server_api::original_url(&entry.album_id, &entry.entry_id)
         };
-        let response = fetch_blob(&token, &url).await.map_err(|e| DataAccessError::Network(e.to_string().into()))?;
-        let blob = response.blob().map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))?;
+        let response = fetch_blob(&token, &url)
+            .await
+            .map_err(|e| DataAccessError::Network(e.to_string().into()))?;
+        let blob = response
+            .blob()
+            .map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))?;
         JsFuture::from(blob)
             .await
             .map_err(|e| DataAccessError::Browser(format!("{e:?}").into()))?
@@ -587,13 +587,25 @@ impl DataAccess {
     }
     /// The photos of the presentation (`(album id, entry id)`).
     pub async fn diashow(&self) -> Result<Box<[EntryKey]>, DataAccessError> {
-        self.storage().await.list_diashow().await.map_err(DataAccessError::FetchAlbum)
+        self.storage()
+            .await
+            .list_diashow()
+            .await
+            .map_err(DataAccessError::FetchAlbum)
     }
     pub async fn add_diashow(&self, entries: &[EntryKey]) -> Result<(), DataAccessError> {
-        self.storage().await.add_diashow(entries).await.map_err(DataAccessError::FetchAlbum)
+        self.storage()
+            .await
+            .add_diashow(entries)
+            .await
+            .map_err(DataAccessError::FetchAlbum)
     }
     pub async fn remove_diashow(&self, entries: &[EntryKey]) -> Result<(), DataAccessError> {
-        self.storage().await.remove_diashow(entries).await.map_err(DataAccessError::FetchAlbum)
+        self.storage()
+            .await
+            .remove_diashow(entries)
+            .await
+            .map_err(DataAccessError::FetchAlbum)
     }
     /// The tag changes of an album that wait for "Speichern".
     pub async fn pending_keywords(&self, album_id: &str) -> Result<Box<[PendingKeyword]>, DataAccessError> {
@@ -637,10 +649,7 @@ impl DataAccess {
         album_id: &str,
         entries: Box<[AlbumEntry]>,
     ) -> Result<Box<[AlbumEntry]>, DataAccessError> {
-        let token = self
-            .valid_token_str()
-            .await
-            .ok_or(DataAccessError::NotSignedIn)?;
+        let token = self.valid_token_str().await.ok_or(DataAccessError::NotSignedIn)?;
         let mut pending = self.pending_keywords(album_id).await?;
         if pending.is_empty() {
             return Ok(Box::default());
@@ -674,7 +683,8 @@ impl DataAccess {
                 }
             })
             .collect();
-        let response = self.query_signed_in::<Mutate>(&token, mutate::Variables { updates })
+        let response = self
+            .query_signed_in::<Mutate>(&token, mutate::Variables { updates })
             .await
             .map_err(DataAccessError::GraphqlMutate)?;
         if let Some(error) = response.mutate.errors.first() {
@@ -708,14 +718,9 @@ impl DataAccess {
         let id = id.to_string();
 
         spawn_local(async move {
-            match s_clone
-                .do_fetch_album_entries_interactive(tx.clone(), id)
-                .await
-            {
+            match s_clone.do_fetch_album_entries_interactive(tx.clone(), id).await {
                 Err(DoFetchError::ExternalError(e)) => {
-                    tx.send(DataFetchMessage::Error(e))
-                        .await
-                        .expect("Cannot send message");
+                    tx.send(DataFetchMessage::Error(e)).await.expect("Cannot send message");
                 }
                 Err(DoFetchError::StreamError(e)) => {
                     error!("Cannot send message: {e}");
@@ -732,20 +737,15 @@ impl DataAccess {
     ) -> Result<(), DoFetchError<Box<[AlbumEntry]>>> {
         let result = self.storage().await.list_album_entries(&id).await;
         let stored_entries = result.map_err(DataAccessError::FetchAlbum)?.clone();
-        tx.send(DataFetchMessage::Data(stored_entries.clone()))
-            .await?;
+        tx.send(DataFetchMessage::Data(stored_entries.clone())).await?;
         if let Some(token) = self.valid_token_str().await {
             let mut existing_entries = IntoIterator::into_iter(stored_entries)
                 .map(|e| (e.entry_id().to_string().into_boxed_str(), e))
                 .collect::<HashMap<_, _>>();
-            let responses = self.query_signed_in::<AlbumContent>(
-                &token,
-                album_content::Variables {
-                    album_id: id.clone(),
-                },
-            )
-            .await
-            .map_err(DataAccessError::GraphqlAlbumContent)?;
+            let responses = self
+                .query_signed_in::<AlbumContent>(&token, album_content::Variables { album_id: id.clone() })
+                .await
+                .map_err(DataAccessError::GraphqlAlbumContent)?;
             let entries = responses
                 .album_by_id
                 .as_ref()
@@ -769,11 +769,7 @@ impl DataAccess {
                     target_width: entry.target_width.map(|i| i as u32).unwrap_or_default(),
                     target_height: entry.target_height.map(|i| i as u32).unwrap_or_default(),
                     created: entry.created.clone(),
-                    keywords: entry
-                        .keywords
-                        .iter()
-                        .map(|kw| kw.clone().into_boxed_str())
-                        .collect(),
+                    keywords: entry.keywords.iter().map(|kw| kw.clone().into_boxed_str()).collect(),
                     camera_model: entry.camera_model.clone().map(|s| s.into_boxed_str()),
                     exposure_time: entry
                         .exposure_time
@@ -851,7 +847,9 @@ impl DataAccess {
                 warn!("Cannot store {entry_path} in the cache: {e:?}");
             }
         }
-        let media_url = extract_blob_from_result(response.into()).await.map_err(js_to_frontend_error)?;
+        let media_url = extract_blob_from_result(response.into())
+            .await
+            .map_err(js_to_frontend_error)?;
         let arc = Arc::new(Mutex::new(media_url));
         let mut urls = self.thumbnails.lock().await;
         urls.put(entry_path.into_boxed_str(), arc.clone());
@@ -859,10 +857,7 @@ impl DataAccess {
     }
 }
 async fn extract_blob_from_result(result: JsValue) -> Result<MediaUrl, JsValue> {
-    Ok(ObjectUrl::from(Blob::from(
-        JsFuture::from(Response::from(result).blob()?).await?,
-    ))
-    .into())
+    Ok(ObjectUrl::from(Blob::from(JsFuture::from(Response::from(result).blob()?).await?)).into())
 }
 fn js_to_frontend_error(error: JsValue) -> FrontendError {
     FrontendError::JS(error.into())
@@ -946,14 +941,12 @@ pub enum DataAccessError {
 impl DataAccessError {
     pub fn lookup_error_message(&self) -> (Cow<'_, str>, Cow<'_, str>) {
         match self {
-            DataAccessError::Initialization(error) => (
-                "Fehler bei der Initialisierung".into(),
-                error.to_string().into(),
-            ),
-            DataAccessError::FetchAlbum(error) => (
-                "Fehler beim Laden der lokalen Daten".into(),
-                error.to_string().into(),
-            ),
+            DataAccessError::Initialization(error) => {
+                ("Fehler bei der Initialisierung".into(), error.to_string().into())
+            }
+            DataAccessError::FetchAlbum(error) => {
+                ("Fehler beim Laden der lokalen Daten".into(), error.to_string().into())
+            }
             DataAccessError::GraphqlAllAlbumVersions(error) => (
                 "Fehler beim Laden der Daten vom Server".into(),
                 error.to_string().into(),
@@ -966,10 +959,9 @@ impl DataAccessError {
                 "Fehler beim Laden der Daten vom Server".into(),
                 error.to_string().into(),
             ),
-            DataAccessError::GraphqlMutate(error) => (
-                "Fehler beim Ändern der Stichworte".into(),
-                error.to_string().into(),
-            ),
+            DataAccessError::GraphqlMutate(error) => {
+                ("Fehler beim Ändern der Stichworte".into(), error.to_string().into())
+            }
             DataAccessError::NotEnoughSpace { missing, needed, free } => (
                 "Nicht genug Speicher".into(),
                 format!(
@@ -986,23 +978,23 @@ impl DataAccessError {
             DataAccessError::Query(message) => ("Fehler vom Server".into(), (&**message).into()),
             DataAccessError::Network(message) => ("Netzwerkfehler".into(), (&**message).into()),
             DataAccessError::Browser(message) => ("Fehler im Browser".into(), (&**message).into()),
-            DataAccessError::AlbumNotFound(id) => ("Nicht gefunden".into(), format!("Album {id} nicht gefunden").into()),
-            DataAccessError::GroupNotFound(id) => ("Nicht gefunden".into(), format!("Gruppe {id} nicht gefunden").into()),
-            DataAccessError::UserNotFound(id) => ("Nicht gefunden".into(), format!("Nutzer {id} nicht gefunden").into()),
+            DataAccessError::AlbumNotFound(id) => {
+                ("Nicht gefunden".into(), format!("Album {id} nicht gefunden").into())
+            }
+            DataAccessError::GroupNotFound(id) => {
+                ("Nicht gefunden".into(), format!("Gruppe {id} nicht gefunden").into())
+            }
+            DataAccessError::UserNotFound(id) => {
+                ("Nicht gefunden".into(), format!("Nutzer {id} nicht gefunden").into())
+            }
             DataAccessError::NoSyncPassword => (
                 "Fehler vom Server".into(),
                 "Der Server hat kein Passwort erstellt (fehlende Berechtigung?)".into(),
             ),
             DataAccessError::UnknownOrigin => ("Fehler".into(), "Die Adresse der Seite ist unbekannt".into()),
             DataAccessError::Address(problem) => ("Fehler".into(), problem.to_string().into()),
-            DataAccessError::NotSignedIn => (
-                "Nicht angemeldet".into(),
-                "Zum Ändern musst du angemeldet sein.".into(),
-            ),
-            DataAccessError::Refused(message) => (
-                "Der Server hat die Änderung abgelehnt".into(),
-                (&**message).into(),
-            ),
+            DataAccessError::NotSignedIn => ("Nicht angemeldet".into(), "Zum Ändern musst du angemeldet sein.".into()),
+            DataAccessError::Refused(message) => ("Der Server hat die Änderung abgelehnt".into(), (&**message).into()),
             DataAccessError::StoreAlbum(error) => (
                 "Fehler beim Speichern der lokalen Daten".into(),
                 error.to_string().into(),

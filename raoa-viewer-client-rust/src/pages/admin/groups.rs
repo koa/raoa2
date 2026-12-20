@@ -1,24 +1,28 @@
 use crate::{
-    membership::Period,
     components::{
         admin::{loading, notice, AdminContext, AdminNotice, AdminPage},
         check_list::CheckList,
-        membership_list::{memberships, membership_updates, MembershipList},
+        membership_list::{membership_updates, memberships, MembershipList},
     },
     data::{
         server_api::graphql::model::{
             admin_create_group, admin_list_albums, admin_list_groups, admin_list_users, admin_load_group,
-            admin_remove_group, admin_update_credentials, admin_update_group, AdminCreateGroup, AdminListAlbums, AdminListGroups,
-            AdminListUsers, AdminLoadGroup, AdminRemoveGroup, AdminUpdateCredentials, AdminUpdateGroup,
+            admin_remove_group, admin_update_credentials, admin_update_group, AdminCreateGroup, AdminListAlbums,
+            AdminListGroups, AdminListUsers, AdminLoadGroup, AdminRemoveGroup, AdminUpdateCredentials,
+            AdminUpdateGroup,
         },
         DataAccess, DataAccessError,
     },
+    membership::Period,
     pages::app::routing::{AdminRoute, AppRoute},
 };
-use std::{collections::{BTreeMap, HashSet}, rc::Rc};
 use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonType, ButtonVariant, Card, CardBody, Flex, FlexItem, Form, FormGroup, List, ListItem,
     ListType, SearchInput, SpaceItems, Tab, Tabs, TextInput,
+};
+use std::{
+    collections::{BTreeMap, HashSet},
+    rc::Rc,
 };
 use yew::{html, html_nested, Component, Context, Html, Properties, SubmitEvent};
 use yew_nested_router::components::Link;
@@ -40,7 +44,10 @@ pub struct GroupList {
 }
 
 pub enum GroupListMessage {
-    Loaded(u32, Result<Vec<admin_list_groups::AdminListGroupsListGroups>, DataAccessError>),
+    Loaded(
+        u32,
+        Result<Vec<admin_list_groups::AdminListGroupsListGroups>, DataAccessError>,
+    ),
     Search(String),
     NewName(String),
     Create,
@@ -96,13 +103,18 @@ impl Component for GroupList {
             GroupListMessage::NewName(name) => self.new_name = name,
             GroupListMessage::Create => {
                 let name = self.new_name.trim().to_string();
-                let Some(access) = self.context.access() else { return false };
+                let Some(access) = self.context.access() else {
+                    return false;
+                };
                 if name.is_empty() {
                     return false;
                 }
                 ctx.link().send_future(async move {
                     GroupListMessage::Created(
-                        access.graphql::<AdminCreateGroup>(admin_create_group::Variables { name }).await.map(|_| ()),
+                        access
+                            .graphql::<AdminCreateGroup>(admin_create_group::Variables { name })
+                            .await
+                            .map(|_| ()),
                     )
                 });
                 return false;
@@ -184,12 +196,22 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
         .await?
         .group_by_id
         .ok_or_else(|| DataAccessError::GroupNotFound(id.into()))?;
-    let users = access.graphql::<AdminListUsers>(admin_list_users::Variables {}).await?.list_users;
-    let albums = access.graphql::<AdminListAlbums>(admin_list_albums::Variables {}).await?.list_albums;
+    let users = access
+        .graphql::<AdminListUsers>(admin_list_users::Variables {})
+        .await?
+        .list_users;
+    let albums = access
+        .graphql::<AdminListAlbums>(admin_list_albums::Variables {})
+        .await?
+        .list_albums;
     let mut all_users: Vec<(Box<str>, Box<str>)> = users
         .into_iter()
         .map(|u| {
-            let name = u.info.as_ref().and_then(|i| i.name.clone()).unwrap_or_else(|| u.id.clone());
+            let name = u
+                .info
+                .as_ref()
+                .and_then(|i| i.name.clone())
+                .unwrap_or_else(|| u.id.clone());
             (u.id.into(), name.into())
         })
         .collect();
@@ -217,7 +239,13 @@ async fn load_group(access: &DataAccess, id: &str) -> Result<GroupData, DataAcce
             .map(|l| l.label_value.clone())
             .unwrap_or_default(),
         users: memberships(group.members.iter().map(|m| {
-            (m.user.id.clone(), Period::from_instants(m.from.as_ref().map(|t| *t.as_ref()), m.until.as_ref().map(|t| *t.as_ref())))
+            (
+                m.user.id.clone(),
+                Period::from_instants(
+                    m.from.as_ref().map(|t| *t.as_ref()),
+                    m.until.as_ref().map(|t| *t.as_ref()),
+                ),
+            )
         })),
         albums: group.can_access.iter().map(|a| a.id.as_str().into()).collect(),
         id: group.id,
@@ -324,7 +352,8 @@ impl GroupEdit {
         let generation = self.generation;
         if let Some(access) = self.context.access() {
             let id = ctx.props().id.clone();
-            ctx.link().send_future(async move { GroupEditMessage::Loaded(generation, load_group(&access, &id).await) });
+            ctx.link()
+                .send_future(async move { GroupEditMessage::Loaded(generation, load_group(&access, &id).await) });
         }
     }
 }
@@ -370,8 +399,7 @@ impl Component for GroupEdit {
             }
             GroupEditMessage::Tab(tab) => self.tab = tab,
             GroupEditMessage::Save => {
-                let (Some(access), Some(Ok(before)), Some(edit)) =
-                    (self.context.access(), &self.original, &self.draft)
+                let (Some(access), Some(Ok(before)), Some(edit)) = (self.context.access(), &self.original, &self.draft)
                 else {
                     return false;
                 };
@@ -398,8 +426,11 @@ impl Component for GroupEdit {
                 };
                 let confirmed = web_sys::window()
                     .and_then(|w| {
-                        w.confirm_with_message(&format!("Die Gruppe „{}“ wirklich löschen? Sie wird auch bei allen Nutzern entfernt.", edit.name))
-                            .ok()
+                        w.confirm_with_message(&format!(
+                            "Die Gruppe „{}“ wirklich löschen? Sie wird auch bei allen Nutzern entfernt.",
+                            edit.name
+                        ))
+                        .ok()
                     })
                     .unwrap_or(false);
                 if !confirmed {
@@ -417,7 +448,9 @@ impl Component for GroupEdit {
                 return false;
             }
             GroupEditMessage::Deleted(Ok(true)) => {
-                self.context.navigate(AppRoute::Admin { page: AdminRoute::Groups });
+                self.context.navigate(AppRoute::Admin {
+                    page: AdminRoute::Groups,
+                });
                 return false;
             }
             GroupEditMessage::Deleted(Ok(false)) => self.message = Some(AdminNotice::GroupNotDeleted),
@@ -487,7 +520,9 @@ impl Component for GroupEdit {
                 });
                 html! {<MembershipList items={edit.all_users.clone()} memberships={Rc::new(edit.users.clone())} {on_change}/>}
             }
-            Section::Albums => html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>},
+            Section::Albums => {
+                html! {<CheckList items={edit.all_albums.clone()} selected={Rc::new(edit.albums.clone())} on_toggle={toggle(|d| &mut d.albums)}/>}
+            }
         };
         let onselect = link.callback(GroupEditMessage::Tab);
         html! {

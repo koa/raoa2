@@ -1,12 +1,29 @@
 #![allow(clippy::type_complexity)] // the code that `#[derive(Target)]` writes for the optional query parameters
 use crate::{
     cast::Cast,
+    components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
     pages::app::{
         auth_callback::AuthCallback,
         params::{FilterParams, IdList},
     },
-    components::{album_header::AlbumHeader, entry_header::EntryHeader, page_header::PageHeader},
-    pages::{import::Import, presentation::Presentation, sync::Sync, admin::{album_manage::AlbumManage, groups::{GroupEdit, GroupList}, manage::Manage, overview::Overview, requests::Requests, users::{UserEdit, UserList}}, album_list::AlbumList, fnch::{Competition, Day, Startlist}, results::AlbumResults, single_album::SingleAlbum, single_entry::SingleEntry},
+    pages::{
+        admin::{
+            album_manage::AlbumManage,
+            groups::{GroupEdit, GroupList},
+            manage::Manage,
+            overview::Overview,
+            requests::Requests,
+            users::{UserEdit, UserList},
+        },
+        album_list::AlbumList,
+        fnch::{Competition, Day, Startlist},
+        import::Import,
+        presentation::Presentation,
+        results::AlbumResults,
+        single_album::SingleAlbum,
+        single_entry::SingleEntry,
+        sync::Sync,
+    },
 };
 use yew::{html, Html};
 use yew_nested_router::{prelude::Target as _, Target};
@@ -182,9 +199,7 @@ impl AppRoute {
             AppRoute::Home | AppRoute::Overview => None,
             AppRoute::Albums { .. } => None,
             AppRoute::Album { id, view } => Some(match view {
-                AlbumRoute::Entry {
-                    id: entry, filter, ..
-                } => AppRoute::Album {
+                AlbumRoute::Entry { id: entry, filter, .. } => AppRoute::Album {
                     id: id.clone(),
                     view: AlbumRoute::Grid {
                         filter: filter.clone(),
@@ -197,11 +212,9 @@ impl AppRoute {
             }),
             AppRoute::Admin { page } => match page {
                 AdminRoute::Overview => None,
-                AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups => {
-                    Some(AppRoute::Admin {
-                        page: AdminRoute::Overview,
-                    })
-                }
+                AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups => Some(AppRoute::Admin {
+                    page: AdminRoute::Overview,
+                }),
                 AdminRoute::User { .. } => Some(AppRoute::Admin {
                     page: AdminRoute::Users,
                 }),
@@ -212,7 +225,10 @@ impl AppRoute {
             AppRoute::Import | AppRoute::Sync | AppRoute::Presentation | AppRoute::Cast => Some(AppRoute::Overview),
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => Some(AppRoute::albums()),
-                _ => Some(AppRoute::Fnch { event: event.clone(), page: FnchRoute::Overview }),
+                _ => Some(AppRoute::Fnch {
+                    event: event.clone(),
+                    page: FnchRoute::Overview,
+                }),
             },
             AppRoute::Auth { .. } => None,
         }
@@ -223,21 +239,26 @@ impl AppRoute {
     pub fn switch_main(self, top: i32, height: i32, scroll_top: i32) -> Html {
         match self {
             AppRoute::Home => html! {<AlbumList/>},
-            AppRoute::Albums { search, only_offline } => html! {<AlbumList {search} only_offline={only_offline.unwrap_or(false)}/>},
-            AppRoute::Album { id: album_id, view } => { let key = album_id.clone(); match view {
-                AlbumRoute::Grid { focus, filter, select } => {
-                    html! {<SingleAlbum {key} id={album_id} {focus} {filter} {select} top={top} height={height} scroll_top={scroll_top}/>}
+            AppRoute::Albums { search, only_offline } => {
+                html! {<AlbumList {search} only_offline={only_offline.unwrap_or(false)}/>}
+            }
+            AppRoute::Album { id: album_id, view } => {
+                let key = album_id.clone();
+                match view {
+                    AlbumRoute::Grid { focus, filter, select } => {
+                        html! {<SingleAlbum {key} id={album_id} {focus} {filter} {select} top={top} height={height} scroll_top={scroll_top}/>}
+                    }
+                    AlbumRoute::Entry {
+                        id: entry_id,
+                        filter,
+                        info,
+                    } => {
+                        html!(<SingleEntry {key} {album_id} {entry_id} {filter} info={info.unwrap_or(false)}/>)
+                    }
+                    AlbumRoute::Manage => html! {<AlbumManage {key} id={album_id}/>},
+                    AlbumRoute::Results { class } => html! {<AlbumResults {key} id={album_id} {class}/>},
                 }
-                AlbumRoute::Entry {
-                    id: entry_id,
-                    filter,
-                    info,
-                } => {
-                    html!(<SingleEntry {key} {album_id} {entry_id} {filter} info={info.unwrap_or(false)}/>)
-                }
-                AlbumRoute::Manage => html! {<AlbumManage {key} id={album_id}/>},
-                AlbumRoute::Results { class } => html! {<AlbumResults {key} id={album_id} {class}/>},
-            } },
+            }
             AppRoute::Overview => html! {<Overview/>},
             AppRoute::Admin { page } => match page {
                 AdminRoute::Requests => html! {<Requests/>},
@@ -478,10 +499,7 @@ mod test {
                 ..Default::default()
             },
         );
-        assert_eq!(
-            entry.classic_url(),
-            "/album/abc/media/e1?keyword=Pferd&c=o&ui=classic"
-        );
+        assert_eq!(entry.classic_url(), "/album/abc/media/e1?keyword=Pferd&c=o&ui=classic");
         // what only the new client knows is not carried over
         let grid = AppRoute::Album {
             id: "abc".into(),
@@ -492,7 +510,9 @@ mod test {
             },
         };
         assert_eq!(grid.classic_url(), "/album/abc?ui=classic");
-        let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };
+        let user = AppRoute::Admin {
+            page: AdminRoute::User { id: "u1".into() },
+        };
         assert_eq!(user.classic_url(), "/manage-users/user/u1?ui=classic");
     }
     #[test]
@@ -521,12 +541,42 @@ mod test {
                     },
                 },
             ),
-            ("/admin", AppRoute::Admin { page: AdminRoute::Overview }),
-            ("/admin/requests", AppRoute::Admin { page: AdminRoute::Requests }),
-            ("/admin/users", AppRoute::Admin { page: AdminRoute::Users }),
-            ("/admin/users/u1", AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } }),
-            ("/admin/groups", AppRoute::Admin { page: AdminRoute::Groups }),
-            ("/admin/groups/g1", AppRoute::Admin { page: AdminRoute::Group { id: "g1".into() } }),
+            (
+                "/admin",
+                AppRoute::Admin {
+                    page: AdminRoute::Overview,
+                },
+            ),
+            (
+                "/admin/requests",
+                AppRoute::Admin {
+                    page: AdminRoute::Requests,
+                },
+            ),
+            (
+                "/admin/users",
+                AppRoute::Admin {
+                    page: AdminRoute::Users,
+                },
+            ),
+            (
+                "/admin/users/u1",
+                AppRoute::Admin {
+                    page: AdminRoute::User { id: "u1".into() },
+                },
+            ),
+            (
+                "/admin/groups",
+                AppRoute::Admin {
+                    page: AdminRoute::Groups,
+                },
+            ),
+            (
+                "/admin/groups/g1",
+                AppRoute::Admin {
+                    page: AdminRoute::Group { id: "g1".into() },
+                },
+            ),
         ] {
             assert_eq!(render(&route), url);
             assert_eq!(parse(url), Some(route), "{url}");
@@ -567,13 +617,23 @@ mod test {
             ]
         );
         assert_eq!(AppRoute::Overview.trail(), vec![AppRoute::Overview]);
-        let group = AppRoute::Admin { page: AdminRoute::Group { id: "g".into() } };
+        let group = AppRoute::Admin {
+            page: AdminRoute::Group { id: "g".into() },
+        };
         assert_eq!(group.trail().len(), 3);
-        assert_eq!(group.trail()[0], AppRoute::Admin { page: AdminRoute::Overview });
+        assert_eq!(
+            group.trail()[0],
+            AppRoute::Admin {
+                page: AdminRoute::Overview
+            }
+        );
     }
     #[test]
     fn manage_goes_up_to_the_album() {
-        let manage = AppRoute::Album { id: "abc".into(), view: AlbumRoute::Manage };
+        let manage = AppRoute::Album {
+            id: "abc".into(),
+            view: AlbumRoute::Manage,
+        };
         assert_eq!(manage.parent(), Some(AppRoute::album("abc", FilterParams::default())));
     }
     #[test]
@@ -594,10 +654,19 @@ mod test {
         // the three main pages (the navigation) are the first element of a trail
         assert_eq!(AppRoute::albums().parent(), None);
         assert_eq!(AppRoute::Overview.parent(), None);
-        let user = AppRoute::Admin { page: AdminRoute::User { id: "u1".into() } };
+        let user = AppRoute::Admin {
+            page: AdminRoute::User { id: "u1".into() },
+        };
         let users = user.parent().unwrap();
-        assert_eq!(users, AppRoute::Admin { page: AdminRoute::Users });
-        let admin = AppRoute::Admin { page: AdminRoute::Overview };
+        assert_eq!(
+            users,
+            AppRoute::Admin {
+                page: AdminRoute::Users
+            }
+        );
+        let admin = AppRoute::Admin {
+            page: AdminRoute::Overview,
+        };
         assert_eq!(users.parent(), Some(admin.clone()));
         assert_eq!(admin.parent(), None);
     }

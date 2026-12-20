@@ -32,7 +32,10 @@ pub struct NavInfo {
 }
 
 async fn load_nav_info(access: Rc<DataAccess>) -> NavInfo {
-    let Ok(data) = access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await else {
+    let Ok(data) = access
+        .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
+        .await
+    else {
         return NavInfo::default();
     };
     let Some(user) = data.current_user else {
@@ -67,7 +70,10 @@ pub struct NavInfoProviderProps {
 pub enum NavInfoMessage {
     /// the session changed: load the user again
     Reload,
-    Loaded { generation: u32, info: NavInfo },
+    Loaded {
+        generation: u32,
+        info: NavInfo,
+    },
 }
 
 /// Loads the user (again after another sign-in) and gives it to `SideNav` and `BottomTabs` below it as a `NavInfo`
@@ -95,7 +101,13 @@ impl Component for NavInfoProvider {
             ctx.link().send_message(NavInfoMessage::Reload);
             spawn_watch(ctx.link(), access.login_data().clone(), |_| NavInfoMessage::Reload)
         });
-        Self { info: NavInfo::default(), access, generation: 0, _watch: watch, _context: context }
+        Self {
+            info: NavInfo::default(),
+            access,
+            generation: 0,
+            _watch: watch,
+            _context: context,
+        }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -105,7 +117,10 @@ impl Component for NavInfoProvider {
                     self.generation += 1;
                     let generation = self.generation;
                     ctx.link().send_future(async move {
-                        NavInfoMessage::Loaded { generation, info: load_nav_info(access).await }
+                        NavInfoMessage::Loaded {
+                            generation,
+                            info: load_nav_info(access).await,
+                        }
                     });
                 }
                 false
@@ -131,10 +146,17 @@ fn is_albums(route: &AppRoute) -> bool {
     matches!(route, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Album { .. })
 }
 fn is_admin_overview(route: &AppRoute) -> bool {
-    matches!(route, AppRoute::Admin { page: AdminRoute::Overview })
+    matches!(
+        route,
+        AppRoute::Admin {
+            page: AdminRoute::Overview
+        }
+    )
 }
 fn admin() -> AppRoute {
-    AppRoute::Admin { page: AdminRoute::Overview }
+    AppRoute::Admin {
+        page: AdminRoute::Overview,
+    }
 }
 
 fn badge(count: usize) -> Html {
@@ -165,7 +187,9 @@ impl Component for AccountActions {
     type Properties = ();
 
     fn create(ctx: &Context<Self>) -> Self {
-        let callback = ctx.link().callback(|router: RouterContext<AppRoute>| RouteMessage::Route(active_route(&router)));
+        let callback = ctx
+            .link()
+            .callback(|router: RouterContext<AppRoute>| RouteMessage::Route(active_route(&router)));
         let (route, handle) = match ctx.link().context::<RouterContext<AppRoute>>(callback) {
             Some((router, handle)) => (active_route(&router), Some(handle)),
             None => (None, None),
@@ -213,7 +237,12 @@ impl Component for SideNav {
             Some((info, handle)) => (info, Some(handle)),
             None => (NavInfo::default(), None),
         };
-        Self { info, online: is_online(), _online: listen_online(ctx.link(), SideNavMessage::Online), _info: handle }
+        Self {
+            info,
+            online: is_online(),
+            _online: listen_online(ctx.link(), SideNavMessage::Online),
+            _info: handle,
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -305,17 +334,27 @@ impl Component for BottomTabs {
     type Properties = ();
 
     fn create(ctx: &Context<Self>) -> Self {
-        let (info, info_handle) = match ctx.link().context::<NavInfo>(ctx.link().callback(BottomTabsMessage::Info)) {
+        let (info, info_handle) = match ctx
+            .link()
+            .context::<NavInfo>(ctx.link().callback(BottomTabsMessage::Info))
+        {
             Some((info, handle)) => (info, Some(handle)),
             None => (NavInfo::default(), None),
         };
-        let callback =
-            ctx.link().callback(|router: RouterContext<AppRoute>| BottomTabsMessage::Route(active_route(&router)));
+        let callback = ctx
+            .link()
+            .callback(|router: RouterContext<AppRoute>| BottomTabsMessage::Route(active_route(&router)));
         let (route, router_handle) = match ctx.link().context::<RouterContext<AppRoute>>(callback) {
             Some((router, handle)) => (active_route(&router), Some(handle)),
             None => (None, None),
         };
-        Self { info, route, account_open: false, _info: info_handle, _router: router_handle }
+        Self {
+            info,
+            route,
+            account_open: false,
+            _info: info_handle,
+            _router: router_handle,
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -332,7 +371,15 @@ impl Component for BottomTabs {
         let route = &self.route;
         // the photos get the whole screen in the albums and the single view
         let top_level = route.as_ref().is_some_and(|r| {
-            matches!(r, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Overview | AppRoute::Admin { page: AdminRoute::Overview })
+            matches!(
+                r,
+                AppRoute::Home
+                    | AppRoute::Albums { .. }
+                    | AppRoute::Overview
+                    | AppRoute::Admin {
+                        page: AdminRoute::Overview
+                    }
+            )
         });
         if !top_level {
             return html! {};

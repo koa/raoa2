@@ -4,10 +4,17 @@
 
 use crate::data::DataAccess;
 use serde::Deserialize;
-use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 use wasm_bindgen::{closure::Closure, JsCast};
 use web_sys::{CloseEvent, MessageEvent, WebSocket};
-use yew::{platform::{spawn_local, time::sleep}, Callback};
+use yew::{
+    platform::{spawn_local, time::sleep},
+    Callback,
+};
 
 /// What happened to an album.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,16 +98,27 @@ fn event_of(text: &str) -> Option<AlbumEvent> {
                 "REMOVED" => Kind::Removed,
                 _ => return None,
             };
-            Some(AlbumEvent { id: event.get("id")?.as_str()?.to_string(), kind })
+            Some(AlbumEvent {
+                id: event.get("id")?.as_str()?.to_string(),
+                kind,
+            })
         }
         _ => None,
     }
 }
 
 /// Opens the socket; the returned flag is set when it has closed.
-fn connect(token: &str, on_event: &Callback<AlbumEvent>, slot: &Rc<RefCell<Option<WebSocket>>>) -> Option<Rc<Cell<bool>>> {
+fn connect(
+    token: &str,
+    on_event: &Callback<AlbumEvent>,
+    slot: &Rc<RefCell<Option<WebSocket>>>,
+) -> Option<Rc<Cell<bool>>> {
     let location = web_sys::window()?.location();
-    let scheme = if location.protocol().ok()? == "https:" { "wss" } else { "ws" };
+    let scheme = if location.protocol().ok()? == "https:" {
+        "wss"
+    } else {
+        "ws"
+    };
     let url = format!("{scheme}://{}/graphqlws", location.host().ok()?);
     let socket = WebSocket::new_with_str(&url, "graphql-transport-ws").ok()?;
     let closed = Rc::new(Cell::new(false));
@@ -153,8 +171,17 @@ mod test {
     #[test]
     fn reads_the_events_of_the_subscription() {
         let text = r#"{"id":"1","type":"next","payload":{"data":{"albumModified":{"type":"MODIFIED","id":"a1"}}}}"#;
-        assert_eq!(event_of(text), Some(AlbumEvent { id: "a1".into(), kind: Kind::Modified }));
+        assert_eq!(
+            event_of(text),
+            Some(AlbumEvent {
+                id: "a1".into(),
+                kind: Kind::Modified
+            })
+        );
         assert_eq!(event_of(r#"{"type":"connection_ack"}"#), None);
-        assert_eq!(event_of(r#"{"type":"next","payload":{"data":{"albumModified":{"type":"X","id":"a"}}}}"#), None);
+        assert_eq!(
+            event_of(r#"{"type":"next","payload":{"data":{"albumModified":{"type":"X","id":"a"}}}}"#),
+            None
+        );
     }
 }

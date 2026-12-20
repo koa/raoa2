@@ -2,8 +2,8 @@
 //! uses an `XMLHttpRequest`.
 
 use serde::Deserialize;
-use thiserror::Error;
 use std::{cell::RefCell, rc::Rc};
+use thiserror::Error;
 use tokio::sync::oneshot;
 use wasm_bindgen::{closure::Closure, JsCast};
 use web_sys::{File, ProgressEvent, XmlHttpRequest};
@@ -46,7 +46,12 @@ pub struct UploadResult {
 }
 
 /// Uploads the file, tries again up to three times. `progress` gets the bytes sent of the current try.
-pub async fn upload(token: &str, name: &str, file: &File, progress: impl Fn(f64) + Clone + 'static) -> Result<UploadResult, UploadError> {
+pub async fn upload(
+    token: &str,
+    name: &str,
+    file: &File,
+    progress: impl Fn(f64) + Clone + 'static,
+) -> Result<UploadResult, UploadError> {
     let mut last = UploadError::Aborted;
     for _ in 0..=RETRIES {
         match upload_once(token, name, file, progress.clone()).await {
@@ -57,12 +62,19 @@ pub async fn upload(token: &str, name: &str, file: &File, progress: impl Fn(f64)
     Err(last)
 }
 
-async fn upload_once(token: &str, name: &str, file: &File, progress: impl Fn(f64) + 'static) -> Result<UploadResult, UploadError> {
+async fn upload_once(
+    token: &str,
+    name: &str,
+    file: &File,
+    progress: impl Fn(f64) + 'static,
+) -> Result<UploadResult, UploadError> {
     let request = XmlHttpRequest::new().map_err(browser)?;
     // absolute: the viewer serves the client below `/next/`, the rest api is at the root
     let url = format!("/rest/import/{}", String::from(js_sys::encode_uri_component(name)));
     request.open_with_async("POST", &url, true).map_err(browser)?;
-    request.set_request_header("Authorization", &format!("Bearer {token}")).map_err(browser)?;
+    request
+        .set_request_header("Authorization", &format!("Bearer {token}"))
+        .map_err(browser)?;
 
     let (tx, rx) = oneshot::channel::<Result<(), UploadError>>();
     let tx = Rc::new(RefCell::new(Some(tx)));
@@ -79,7 +91,14 @@ async fn upload_once(token: &str, name: &str, file: &File, progress: impl Fn(f64
         let (tx, request) = (tx.clone(), request.clone());
         Closure::<dyn Fn()>::new(move || {
             let status = request.status().unwrap_or(0);
-            finish(&tx, if (200..300).contains(&status) { Ok(()) } else { Err(UploadError::Status(status)) });
+            finish(
+                &tx,
+                if (200..300).contains(&status) {
+                    Ok(())
+                } else {
+                    Err(UploadError::Status(status))
+                },
+            );
         })
     };
     let on_error = {

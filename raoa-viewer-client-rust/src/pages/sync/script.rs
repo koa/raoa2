@@ -25,7 +25,8 @@ pub fn quote(text: &str) -> String {
 pub fn base_url(origin: &str, user: &str, password: &str) -> Result<Url, AddressProblem> {
     let mut url = Url::parse(&format!("{}/git", origin.trim_end_matches('/'))).map_err(AddressProblem::Invalid)?;
     url.set_username(user).map_err(|_| AddressProblem::NoUser)?;
-    url.set_password(Some(password)).map_err(|_| AddressProblem::NoPassword)?;
+    url.set_password(Some(password))
+        .map_err(|_| AddressProblem::NoPassword)?;
     Ok(url)
 }
 
@@ -34,10 +35,16 @@ pub fn script(base: &Url, albums: &[SyncAlbum]) -> String {
     let mut out = String::from("errors=()\n");
     let mut made = std::collections::HashSet::new();
     for album in albums {
-        let Some((name, parents)) = album.path.split_last() else { continue };
+        let Some((name, parents)) = album.path.split_last() else {
+            continue;
+        };
         let parent = parents.join("/");
         // an album on the top level has no directory to make or to enter
-        let enter = if parent.is_empty() { ".".to_string() } else { quote(&parent) };
+        let enter = if parent.is_empty() {
+            ".".to_string()
+        } else {
+            quote(&parent)
+        };
         if !parent.is_empty() && made.insert(parent.clone()) {
             out += &format!("[ -d {enter} ] || mkdir -p {enter}\n");
         }
@@ -66,7 +73,10 @@ mod test {
     use super::*;
 
     fn album(id: &str, path: &[&str]) -> SyncAlbum {
-        SyncAlbum { id: id.into(), path: path.iter().map(|p| Box::from(*p)).collect() }
+        SyncAlbum {
+            id: id.into(),
+            path: path.iter().map(|p| Box::from(*p)).collect(),
+        }
     }
 
     #[test]
@@ -87,7 +97,14 @@ mod test {
     #[test]
     fn nested_and_top_level_albums() {
         let base = base_url("https://h.example", "u", "pw").unwrap();
-        let text = script(&base, &[album("a1", &["2026", "Turnier A"]), album("a2", &["2026", "Turnier B"]), album("a3", &["Solo"])]);
+        let text = script(
+            &base,
+            &[
+                album("a1", &["2026", "Turnier A"]),
+                album("a2", &["2026", "Turnier B"]),
+                album("a3", &["Solo"]),
+            ],
+        );
         // the parent directory is made once, a top-level album makes none
         assert_eq!(text.matches("mkdir -p 2026").count(), 1);
         assert_eq!(text.matches("mkdir").count(), 1);

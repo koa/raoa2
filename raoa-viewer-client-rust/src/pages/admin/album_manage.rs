@@ -5,8 +5,8 @@ use crate::{
     },
     data::{
         server_api::graphql::model::{
-            admin_update_credentials, album_manage_update, album_settings, AdminUpdateCredentials, AlbumManageUpdate,
-            AlbumSettings, OverviewCurrentUser, overview_current_user,
+            admin_update_credentials, album_manage_update, album_settings, overview_current_user,
+            AdminUpdateCredentials, AlbumManageUpdate, AlbumSettings, OverviewCurrentUser,
         },
         DataAccess, DataAccessError,
     },
@@ -18,8 +18,8 @@ use patternfly_yew::prelude::{
     TextInputType,
 };
 use std::{collections::HashSet, rc::Rc};
-use yew_nested_router::components::Link;
 use yew::{html, platform::spawn_local, Component, Context, Html, Properties};
+use yew_nested_router::components::Link;
 
 /// Name of the label with the id of the competition of Swiss Equestrian.
 const FNCH_COMPETITION_ID: &str = "fnch-competition-id";
@@ -60,7 +60,9 @@ pub(crate) fn from_input(text: &str) -> Option<DateTime<Utc>> {
 
 async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessError> {
     let data = access
-        .graphql::<AlbumSettings>(album_settings::Variables { album_id: id.to_string() })
+        .graphql::<AlbumSettings>(album_settings::Variables {
+            album_id: id.to_string(),
+        })
         .await?;
     let album = data
         .album_by_id
@@ -79,8 +81,11 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
         })
         .collect();
     all_users.sort_by_key(|u| u.1.to_lowercase());
-    let mut all_groups: Vec<(Box<str>, Box<str>)> =
-        data.list_groups.into_iter().map(|g| (g.id.into(), g.name.into())).collect();
+    let mut all_groups: Vec<(Box<str>, Box<str>)> = data
+        .list_groups
+        .into_iter()
+        .map(|g| (g.id.into(), g.name.into()))
+        .collect();
     all_groups.sort_by_key(|g| g.1.to_lowercase());
     Ok(AlbumData {
         name: album.name.unwrap_or_else(|| id.to_string()),
@@ -98,7 +103,11 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
             .find(|l| l.label_name == TIMESCORING_EVENT)
             .map(|l| l.label_value.clone())
             .unwrap_or_default(),
-        autoadd: album.autoadd_dates.first().map(|t| to_input(*t.as_ref())).unwrap_or_default(),
+        autoadd: album
+            .autoadd_dates
+            .first()
+            .map(|t| to_input(*t.as_ref()))
+            .unwrap_or_default(),
         all_users: all_users.into(),
         all_groups: all_groups.into(),
     })
@@ -143,7 +152,11 @@ async fn save(access: &DataAccess, id: &str, before: &AlbumData, edit: &AlbumDat
             })
             .await?;
     }
-    if edit.name != before.name || edit.fnch != before.fnch || edit.timescoring != before.timescoring || edit.autoadd != before.autoadd {
+    if edit.name != before.name
+        || edit.fnch != before.fnch
+        || edit.timescoring != before.timescoring
+        || edit.autoadd != before.autoadd
+    {
         let mut new_labels = Vec::new();
         let mut remove_labels = Vec::new();
         for (name, now, was) in [
@@ -263,8 +276,7 @@ impl Component for AlbumManage {
             }
             AlbumManageMessage::Tab(tab) => self.tab = tab,
             AlbumManageMessage::Save => {
-                let (Some(access), Some(Ok(before)), Some(edit)) =
-                    (self.context.access(), &self.original, &self.draft)
+                let (Some(access), Some(Ok(before)), Some(edit)) = (self.context.access(), &self.original, &self.draft)
                 else {
                     return false;
                 };
@@ -411,13 +423,21 @@ impl Component for ManageLink {
         let context = AdminContext::new(ctx.link());
         if let Some(access) = context.access() {
             ctx.link().send_future(async move {
-                match access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await {
-                    Ok(data) => ManageLinkMessage::Admin(data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false))),
+                match access
+                    .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
+                    .await
+                {
+                    Ok(data) => {
+                        ManageLinkMessage::Admin(data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false)))
+                    }
                     Err(_) => ManageLinkMessage::Admin(false),
                 }
             });
         }
-        Self { admin: false, _context: context }
+        Self {
+            admin: false,
+            _context: context,
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -430,7 +450,10 @@ impl Component for ManageLink {
         if !self.admin {
             return html! {};
         }
-        let to = AppRoute::Album { id: ctx.props().id.clone(), view: AlbumRoute::Manage };
+        let to = AppRoute::Album {
+            id: ctx.props().id.clone(),
+            view: AlbumRoute::Manage,
+        };
         html! {<Link<AppRoute> {to}>{"Verwalten"}</Link<AppRoute>>}
     }
 }

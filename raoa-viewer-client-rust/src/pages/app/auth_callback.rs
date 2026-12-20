@@ -39,8 +39,12 @@ impl AuthCallback {
     /// Exchanges the code of the address; a failure comes back as a message.
     fn finish(&self, ctx: &Context<Self>) {
         let props = ctx.props();
-        let (provider, code, state, error) =
-            (props.provider.clone(), props.code.clone(), props.state.clone(), props.error.clone());
+        let (provider, code, state, error) = (
+            props.provider.clone(),
+            props.code.clone(),
+            props.state.clone(),
+            props.error.clone(),
+        );
         let access = self.access.clone();
         let link = ctx.link().clone();
         spawn_local(async move {
@@ -60,7 +64,11 @@ impl Component for AuthCallback {
             .link()
             .context::<Rc<DataAccess>>(Callback::noop())
             .expect("DataAccess context is missing");
-        let this = Self { access, _access: handle, failure: None };
+        let this = Self {
+            access,
+            _access: handle,
+            failure: None,
+        };
         this.finish(ctx);
         this
     }

@@ -3,14 +3,12 @@
 //! the album.
 
 use crate::data::{
-    server_api::graphql::model::{
-        admin_update_credentials, fnch_data, AdminUpdateCredentials, FnchData,
-    },
+    server_api::graphql::model::{admin_update_credentials, fnch_data, AdminUpdateCredentials, FnchData},
     DataAccess, DataAccessError,
 };
-use thiserror::Error;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use thiserror::Error;
 
 const COMPETITION_ID: &str = "fnch-competition-id";
 const COMPETITOR_ID: &str = "fnch-competitor-id";
@@ -60,7 +58,11 @@ pub struct GroupUpdate {
 
 impl std::fmt::Display for GroupUpdate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} Teilnahmen gefunden in {} Veranstaltungen", self.count, self.events)?;
+        write!(
+            f,
+            "{} Teilnahmen gefunden in {} Veranstaltungen",
+            self.count, self.events
+        )?;
         if !self.failed.is_empty() {
             f.write_str(". Nicht lesbar: ")?;
             for (index, (albums, error)) in self.failed.iter().enumerate() {
@@ -77,7 +79,10 @@ impl std::fmt::Display for GroupUpdate {
 async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> std::result::Result<T, FetchError> {
     let response = reqwest::get(url).await.map_err(FetchError::Request)?;
     if !response.status().is_success() {
-        return Err(FetchError::Status { status: response.status(), url: url.into() });
+        return Err(FetchError::Status {
+            status: response.status(),
+            url: url.into(),
+        });
     }
     response.json().await.map_err(FetchError::Request)
 }
@@ -105,7 +110,10 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<GroupUpda
             .find(|l| l.label_name == COMPETITION_ID)
             .and_then(|l| l.label_value.trim().parse().ok())
         {
-            events.entry(id).or_default().push((album.id, album.name.unwrap_or_default()));
+            events
+                .entry(id)
+                .or_default()
+                .push((album.id, album.name.unwrap_or_default()));
         }
     }
     let mut groups: HashMap<i64, String> = HashMap::new();
@@ -136,7 +144,15 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<GroupUpda
                     }
                 }
             }
-            Err(e) => failed.push((albums.iter().map(|a| a.1.as_str()).collect::<Vec<_>>().join(", ").into(), e)),
+            Err(e) => failed.push((
+                albums
+                    .iter()
+                    .map(|a| a.1.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into(),
+                e,
+            )),
         }
     }
     let count = updates.len();
@@ -151,5 +167,9 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<GroupUpda
             })
             .await?;
     }
-    Ok(GroupUpdate { count, events: events.len(), failed: failed.into() })
+    Ok(GroupUpdate {
+        count,
+        events: events.len(),
+        failed: failed.into(),
+    })
 }

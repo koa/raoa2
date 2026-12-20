@@ -9,8 +9,14 @@ use crate::{
         DataAccess, DataAccessError, DataFetchMessage,
     },
     error::FrontendError,
-    pages::app::{params::FilterParams, routing::{AlbumRoute, AppRoute}},
-    utils::{availability::{Availability, Change, Sources}, swiper::Swiper},
+    pages::app::{
+        params::FilterParams,
+        routing::{AlbumRoute, AppRoute},
+    },
+    utils::{
+        availability::{Availability, Change, Sources},
+        swiper::Swiper,
+    },
 };
 use log::error;
 use patternfly_yew::prelude::{
@@ -21,8 +27,8 @@ use tokio_stream::StreamExt;
 use wasm_bindgen::JsCast;
 use web_sys::{Event, HtmlElement};
 use yew::{
-    html, html::Scope, html_nested, platform::spawn_local, virtual_dom::VNode, Callback, Component,
-    Context, Html, NodeRef, Properties,
+    html, html::Scope, html_nested, platform::spawn_local, virtual_dom::VNode, Callback, Component, Context, Html,
+    NodeRef, Properties,
 };
 use yew_nested_router::prelude::RouterContext;
 
@@ -138,7 +144,10 @@ impl Component for SingleEntry {
             .link()
             .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
             .map(|(c, _)| c);
-        let access = ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(access, _)| access);
+        let access = ctx
+            .link()
+            .context::<Rc<DataAccess>>(Default::default())
+            .map(|(access, _)| access);
         let sources = Sources::start(ctx.link().callback(SingleEntryMessage::Available), access);
         Self {
             album_id: props.album_id.clone().into_boxed_str(),
@@ -191,8 +200,7 @@ impl Component for SingleEntry {
                     match replacement {
                         Some(Some(entry)) => {
                             let entry_id = entry.entry_id.to_string().into_boxed_str();
-                            ctx.link()
-                                .send_message(SingleEntryMessage::ActivateEntry(entry_id));
+                            ctx.link().send_message(SingleEntryMessage::ActivateEntry(entry_id));
                         }
                         // empty slide at the end of the album: back to the entry
                         Some(None) => swiper.slide_to(1),
@@ -240,7 +248,11 @@ impl Component for SingleEntry {
                 if let Some(entry) = self.entry.as_mut() {
                     change_keywords(entry);
                 }
-                if let Some(entry) = self.entries_of_album.iter_mut().find(|e| e.entry_id == current.entry_id) {
+                if let Some(entry) = self
+                    .entries_of_album
+                    .iter_mut()
+                    .find(|e| e.entry_id == current.entry_id)
+                {
                     change_keywords(entry);
                 }
                 if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
@@ -308,7 +320,8 @@ impl Component for SingleEntry {
                     self.done_message = None;
                     if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
                         let scope = ctx.link().clone();
-                        let key: crate::data::storage::EntryKey = (Box::from(&*self.album_id), Box::from(&*self.entry_id));
+                        let key: crate::data::storage::EntryKey =
+                            (Box::from(&*self.album_id), Box::from(&*self.entry_id));
                         spawn_local(async move {
                             if let Ok(list) = access.diashow().await {
                                 let state = list.contains(&key);
@@ -344,7 +357,11 @@ impl Component for SingleEntry {
                 let key = crate::cast::entries_of([(self.album_id.as_ref(), self.entry_id.as_ref())]);
                 if let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) {
                     spawn_local(async move {
-                        let result = if target { access.add_diashow(&key).await } else { access.remove_diashow(&key).await };
+                        let result = if target {
+                            access.add_diashow(&key).await
+                        } else {
+                            access.remove_diashow(&key).await
+                        };
                         if let Err(e) = result {
                             error!("Cannot change the presentation: {e}");
                         }
@@ -369,7 +386,8 @@ impl Component for SingleEntry {
                 let key = crate::cast::entries_of([(self.album_id.as_ref(), self.entry_id.as_ref())]);
                 // the first part of `send` opens the device picker and has to run inside the click
                 let future = crate::cast::send(access, key, mode);
-                ctx.link().send_future(async move { SingleEntryMessage::CastDone(future.await) });
+                ctx.link()
+                    .send_future(async move { SingleEntryMessage::CastDone(future.await) });
                 true
             }
             SingleEntryMessage::ShowNow => {
@@ -412,9 +430,10 @@ impl Component for SingleEntry {
                 false
             }
             SingleEntryMessage::Download | SingleEntryMessage::Share => {
-                let (Some(entry), Some((access, _))) =
-                    (self.entry.clone(), ctx.link().context::<Rc<DataAccess>>(Default::default()))
-                else {
+                let (Some(entry), Some((access, _))) = (
+                    self.entry.clone(),
+                    ctx.link().context::<Rc<DataAccess>>(Default::default()),
+                ) else {
                     return false;
                 };
                 let share = matches!(msg, SingleEntryMessage::Share);
@@ -424,7 +443,10 @@ impl Component for SingleEntry {
                 let scope = ctx.link().clone();
                 spawn_local(async move {
                     let result = match access.download_blob(&entry, video_length).await {
-                        Ok(blob) if share => actions::share(&blob, &entry.name, &entry.name).await.map(|_| ()).map_err(ActionError::Share),
+                        Ok(blob) if share => actions::share(&blob, &entry.name, &entry.name)
+                            .await
+                            .map(|_| ())
+                            .map_err(ActionError::Share),
                         Ok(blob) => {
                             actions::save(&blob, &entry.name);
                             Ok(())
@@ -436,9 +458,10 @@ impl Component for SingleEntry {
                 true
             }
             SingleEntryMessage::SetCover => {
-                let (Some(access), Some(entry)) =
-                    (ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(a, _)| a), self.entry.clone())
-                else {
+                let (Some(access), Some(entry)) = (
+                    ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(a, _)| a),
+                    self.entry.clone(),
+                ) else {
                     return false;
                 };
                 self.busy = true;
@@ -489,8 +512,9 @@ impl Component for SingleEntry {
         // an address from outside (not our own `replace`, which carries the entry that is shown already)
         let props = ctx.props();
         if *props.entry_id != *self.entry_id && !self.entries_of_album.is_empty() {
-            ctx.link()
-                .send_message(SingleEntryMessage::ActivateEntry(props.entry_id.clone().into_boxed_str()));
+            ctx.link().send_message(SingleEntryMessage::ActivateEntry(
+                props.entry_id.clone().into_boxed_str(),
+            ));
         }
         true
     }
@@ -507,7 +531,11 @@ impl Component for SingleEntry {
                 .position(|e| e.entry_id == entry.entry_id)
                 .map(|index| format!("{} / {}", index + 1, self.entries_of_album.len()))
         });
-        let panel_class = if ctx.props().info { "entry-panel open" } else { "entry-panel" };
+        let panel_class = if ctx.props().info {
+            "entry-panel open"
+        } else {
+            "entry-panel"
+        };
         let panel = self.entry.as_ref().map(|entry| {
             let facts = [
                 ("Aufnahme", entry.created.as_ref().map(|t| crate::utils::locale::date_time(t.as_ref().timestamp_millis()))),
@@ -691,25 +719,32 @@ impl Component for SingleEntry {
             }
         }
         if first_render && self.image_slider_ref.cast::<HtmlElement>().is_some() {
-                // The element is replaced by a new one a moment after the first render (the web component
-                // initializes itself), so a listener on the element would be lost: the events bubble to the document.
-                let slide_change = ctx.link().callback(|_: Event| SingleEntryMessage::OnSlideChange);
-                self.slide_change_listener = Some(gloo::events::EventListener::new(
-                    &gloo::utils::document(),
-                    "swiperslidechangetransitionend",
-                    move |e| slide_change.emit(e.clone()),
-                ));
-                // arrow keys, unless a field has the focus
-                let slide = ctx.link().clone();
-                self.key_listener = Some(gloo::events::EventListener::new(&gloo::utils::window(), "keydown", move |e| {
-                    let Some(e) = e.dyn_ref::<web_sys::KeyboardEvent>() else { return };
+            // The element is replaced by a new one a moment after the first render (the web component
+            // initializes itself), so a listener on the element would be lost: the events bubble to the document.
+            let slide_change = ctx.link().callback(|_: Event| SingleEntryMessage::OnSlideChange);
+            self.slide_change_listener = Some(gloo::events::EventListener::new(
+                &gloo::utils::document(),
+                "swiperslidechangetransitionend",
+                move |e| slide_change.emit(e.clone()),
+            ));
+            // arrow keys, unless a field has the focus
+            let slide = ctx.link().clone();
+            self.key_listener = Some(gloo::events::EventListener::new(
+                &gloo::utils::window(),
+                "keydown",
+                move |e| {
+                    let Some(e) = e.dyn_ref::<web_sys::KeyboardEvent>() else {
+                        return;
+                    };
                     if e.alt_key() || e.ctrl_key() || e.meta_key() {
                         return;
                     }
                     let in_field = e
                         .target()
                         .and_then(|t| t.dyn_into::<HtmlElement>().ok())
-                        .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") || t.is_content_editable());
+                        .is_some_and(|t| {
+                            matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") || t.is_content_editable()
+                        });
                     if in_field {
                         return;
                     }
@@ -719,42 +754,40 @@ impl Component for SingleEntry {
                         "ArrowLeft" => slide.send_message(SingleEntryMessage::SlidePrev),
                         _ => {}
                     }
-                }));
-                let on_change = ctx.link().callback(|_: Event| SingleEntryMessage::FullscreenChanged);
-                self.fullscreen_listener = Some(gloo::events::EventListener::new(
-                    &gloo::utils::document(),
-                    "fullscreenchange",
-                    move |e| on_change.emit(e.clone()),
-                ));
-                if let Some(swiper) = self.swiper() {
-                    // the middle slide is the entry; setting only the index field would leave the first slide on screen
-                    swiper.jump_to(1);
-                } else {
-                    error!("Cannot initialize swiper");
-                }
-                let id = self.album_id.clone();
-                let scope = ctx.link().clone();
-                spawn_local(async move {
-                    if let Err(e) = fetch_album_content(&scope, &id).await {
-                        error!("Cannot get album list: {e}");
-                    }
-                });
+                },
+            ));
+            let on_change = ctx.link().callback(|_: Event| SingleEntryMessage::FullscreenChanged);
+            self.fullscreen_listener = Some(gloo::events::EventListener::new(
+                &gloo::utils::document(),
+                "fullscreenchange",
+                move |e| on_change.emit(e.clone()),
+            ));
+            if let Some(swiper) = self.swiper() {
+                // the middle slide is the entry; setting only the index field would leave the first slide on screen
+                swiper.jump_to(1);
+            } else {
+                error!("Cannot initialize swiper");
             }
+            let id = self.album_id.clone();
+            let scope = ctx.link().clone();
+            spawn_local(async move {
+                if let Err(e) = fetch_album_content(&scope, &id).await {
+                    error!("Cannot get album list: {e}");
+                }
+            });
+        }
     }
 }
 
 fn render_entry(option: &Option<AlbumEntry>) -> Option<VNode> {
-    option
-        .as_ref()
-        .cloned()
-        .map(|entry| {
-            let key = entry.entry_id.to_string();
-            if entry.is_video() {
-                html!(<video::Video {key} {entry}/>)
-            } else {
-                html!(<Image {key} {entry}/>)
-            }
-        })
+    option.as_ref().cloned().map(|entry| {
+        let key = entry.entry_id.to_string();
+        if entry.is_video() {
+            html!(<video::Video {key} {entry}/>)
+        } else {
+            html!(<Image {key} {entry}/>)
+        }
+    })
 }
 async fn fetch_album_content(scope: &Scope<SingleEntry>, id: &str) -> Result<(), FrontendError> {
     let (access, _) = scope

@@ -2,9 +2,7 @@
 //! `.header-nav` in local.scss). Both follow the route tree (`AppRoute::parent`), not the browser history.
 
 use crate::pages::app::routing::AppRoute;
-use patternfly_yew::prelude::{
-    Breadcrumb, BreadcrumbRouterItem, Icon, Toolbar, ToolbarContent, ToolbarItem,
-};
+use patternfly_yew::prelude::{Breadcrumb, BreadcrumbRouterItem, Icon, Toolbar, ToolbarContent, ToolbarItem};
 use yew::{function_component, html, html_nested, Html, Properties};
 use yew_nested_router::components::Link;
 

@@ -102,10 +102,7 @@ impl Display for GraphqlAccessErrorDetail {
 }
 
 /// Send Graphql-Query to server
-pub async fn query<Q>(
-    access_token: &str,
-    request: Q::Variables,
-) -> Result<Q::ResponseData, GraphqlAccessError<Q>>
+pub async fn query<Q>(access_token: &str, request: Q::Variables) -> Result<Q::ResponseData, GraphqlAccessError<Q>>
 where
     Q: GraphQLQuery,
     Q::Variables: Clone,
@@ -154,7 +151,10 @@ where
         })?;
     let mutation = is_mutation(Q::build_query(request.clone()).query);
     // a mutation that reports errors did not do what was asked, even if the answer has a (null) `data`
-    if let Some(data) = response.data.filter(|_| !(mutation && response.errors.as_ref().is_some_and(|e| !e.is_empty()))) {
+    if let Some(data) = response
+        .data
+        .filter(|_| !(mutation && response.errors.as_ref().is_some_and(|e| !e.is_empty())))
+    {
         if let Some(errors) = response.errors {
             let query_type_name = type_name::<Q>();
             for error in errors {
@@ -165,12 +165,7 @@ where
     } else {
         Err(GraphqlAccessError {
             request,
-            detail: GraphqlAccessErrorDetail::Response(
-                response
-                    .errors
-                    .map(Vec::into_boxed_slice)
-                    .unwrap_or_default(),
-            ),
+            detail: GraphqlAccessErrorDetail::Response(response.errors.map(Vec::into_boxed_slice).unwrap_or_default()),
         })
     }
 }
@@ -189,7 +184,9 @@ mod test {
 
     #[test]
     fn tells_a_mutation_from_a_query() {
-        assert!(super::is_mutation("\n  mutation AlbumManageUpdate($id: ID!) { updateAlbum }"));
+        assert!(super::is_mutation(
+            "\n  mutation AlbumManageUpdate($id: ID!) { updateAlbum }"
+        ));
         assert!(!super::is_mutation("query UserPermissions { currentUser { id } }"));
     }
 
@@ -207,16 +204,13 @@ mod test {
         }
     }
 }"#;
-        let result: Response<get_album_details::ResponseData> =
-            serde_json::from_str(value).unwrap();
+        let result: Response<get_album_details::ResponseData> = serde_json::from_str(value).unwrap();
         //println!("Result: {result:?}");
         let album_by_id = result.data.unwrap().album_by_id.unwrap();
         assert_eq!(album_by_id.name.as_deref(), Some("Donaueschingen 2013"));
         assert_eq!(
             album_by_id.album_time,
-            Some(DateTime::from(
-                Utc.with_ymd_and_hms(2013, 9, 14, 11, 47, 4).unwrap()
-            ))
+            Some(DateTime::from(Utc.with_ymd_and_hms(2013, 9, 14, 11, 47, 4).unwrap()))
         );
     }
 }

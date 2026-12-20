@@ -1,15 +1,13 @@
 //! "Zugang beantragen": a user who is signed in but unknown to the viewer asks the administrator for access.
 
+use crate::data::DataAccessError;
 use crate::data::{
-    server_api::graphql::model::{
-        access_state, request_access, AccessState, RequestAccess,
-    },
+    server_api::graphql::model::{access_state, request_access, AccessState, RequestAccess},
     DataAccess,
 };
 use patternfly_yew::prelude::{
     Alert, AlertType, Button, ButtonVariant, Card, CardBody, CardTitle, Form, FormGroup, TextArea,
 };
-use crate::data::DataAccessError;
 use std::rc::Rc;
 use yew::{html, Callback, Component, Context, ContextHandle, Html};
 
@@ -48,7 +46,13 @@ impl Component for AccessCard {
             None => (None, None),
         };
         ctx.link().send_message(AccessCardMessage::Load);
-        Self { access, state: State::Unknown, reason: String::new(), error: None, _context: context }
+        Self {
+            access,
+            state: State::Unknown,
+            reason: String::new(),
+            error: None,
+            _context: context,
+        }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -81,7 +85,10 @@ impl Component for AccessCard {
                     let comment = Some(self.reason.clone()).filter(|r| !r.trim().is_empty());
                     ctx.link().send_future(async move {
                         AccessCardMessage::Sent(
-                            access.graphql::<RequestAccess>(request_access::Variables { reason: comment }).await.map(|_| ()),
+                            access
+                                .graphql::<RequestAccess>(request_access::Variables { reason: comment })
+                                .await
+                                .map(|_| ()),
                         )
                     });
                 }

@@ -1,11 +1,25 @@
-use std::{cell::Cell, collections::{HashMap, HashSet}, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    time::Duration,
+};
 
 use gloo::events::EventListener;
 
 use log::error;
-use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Progress, SearchInput, SpaceItems, Spinner, Stack};
+use patternfly_yew::prelude::{
+    Alert, AlertType, Button, ButtonSize, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Progress,
+    SearchInput, SpaceItems, Spinner, Stack,
+};
 use tokio_stream::StreamExt;
-use yew::{html, html_nested, html::Scope, platform::{spawn_local, time::sleep}, Callback, Component, Context, Html, Properties};
+use yew::{
+    html,
+    html::Scope,
+    html_nested,
+    platform::{spawn_local, time::sleep},
+    Callback, Component, Context, Html, Properties,
+};
 use yew_nested_router::{components::Link, prelude::RouterContext};
 
 use crate::{
@@ -88,7 +102,11 @@ impl Component for AlbumList {
                 }
             })
         });
-        Self { alive: Rc::new(Cell::new(true)), _visible: visible, ..Default::default() }
+        Self {
+            alive: Rc::new(Cell::new(true)),
+            _visible: visible,
+            ..Default::default()
+        }
     }
 
     fn destroy(&mut self, _ctx: &Context<Self>) {
@@ -234,14 +252,20 @@ impl Component for AlbumList {
         let search = ctx.props().search.clone().unwrap_or_default();
         let only_offline = ctx.props().only_offline.then_some(true);
         let offline_filter = {
-            let router = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})).map(|(c, _)| c);
+            let router = ctx
+                .link()
+                .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
+                .map(|(c, _)| c);
             let search = ctx.props().search.clone();
             let chip = |label: &str, value: Option<bool>, active: bool| {
                 let router = router.clone();
                 let search = search.clone();
                 let onclick = Callback::from(move |_| {
                     if let Some(router) = &router {
-                        router.replace(AppRoute::Albums { search: search.clone(), only_offline: value });
+                        router.replace(AppRoute::Albums {
+                            search: search.clone(),
+                            only_offline: value,
+                        });
                     }
                 });
                 html_nested! {
@@ -256,7 +280,10 @@ impl Component for AlbumList {
             }
         };
         let onchange = {
-            let router = ctx.link().context::<RouterContext<AppRoute>>(Callback::from(|_| {})).map(|(c, _)| c);
+            let router = ctx
+                .link()
+                .context::<RouterContext<AppRoute>>(Callback::from(|_| {}))
+                .map(|(c, _)| c);
             Callback::from(move |text: String| {
                 if let Some(router) = router.clone() {
                     let search = Some(text).filter(|t| !t.is_empty());
@@ -382,9 +409,7 @@ async fn fetch_albums(scope: &Scope<AlbumList>) -> Result<(), FrontendError> {
             DataFetchMessage::Data(data) => {
                 scope.send_message(AlbumListMessage::AlbumList(data));
             }
-            DataFetchMessage::Progress(p) => {
-                scope.send_message(AlbumListMessage::UpdateProgress(p))
-            }
+            DataFetchMessage::Progress(p) => scope.send_message(AlbumListMessage::UpdateProgress(p)),
             DataFetchMessage::Error(error) => {
                 scope.send_message(AlbumListMessage::DataError(error));
             }

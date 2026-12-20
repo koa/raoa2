@@ -78,9 +78,7 @@ impl Swiper {
     }
 
     pub fn change_direction(&self, direction: Direction, need_update: bool) {
-        self.delegate
-            .change_direction(direction, need_update)
-            .unwrap();
+        self.delegate.change_direction(direction, need_update).unwrap();
     }
     pub fn enable_zoom(&self) {
         self.delegate.zoom().enable().unwrap()

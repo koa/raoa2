@@ -127,7 +127,7 @@ fn ProviderButton(props: &ProviderButtonProps) -> Html {
         }
         LoginMethod::Redirect { issuer, client_id } => {
             html! {<RedirectButton id={props.provider.id.to_string()} title={props.provider.title.to_string()}
-                issuer={issuer.to_string()} client_id={client_id.to_string()}/>}
+            issuer={issuer.to_string()} client_id={client_id.to_string()}/>}
         }
     }
 }
@@ -220,7 +220,10 @@ impl Component for GoogleButton {
     type Properties = GoogleButtonProps;
 
     fn create(_ctx: &Context<Self>) -> Self {
-        Self { node: NodeRef::default(), remount: false }
+        Self {
+            node: NodeRef::default(),
+            remount: false,
+        }
     }
 
     fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
@@ -258,14 +261,21 @@ impl Component for LoginControl {
     type Properties = ();
 
     fn create(ctx: &Context<Self>) -> Self {
-        let (access, context) =
-            ctx.link().context::<Rc<DataAccess>>(Callback::noop()).expect("DataAccess context is missing");
+        let (access, context) = ctx
+            .link()
+            .context::<Rc<DataAccess>>(Callback::noop())
+            .expect("DataAccess context is missing");
         let receiver = access.login_data().clone();
         let signed_in = receiver.borrow().as_ref().is_some_and(|s| s.is_token_valid());
         let watch = spawn_watch(ctx.link(), receiver, |session| {
             LoginControlMessage::SignedIn(session.is_some_and(|s| s.is_token_valid()))
         });
-        Self { access, signed_in, _watch: watch, _context: context }
+        Self {
+            access,
+            signed_in,
+            _watch: watch,
+            _context: context,
+        }
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {

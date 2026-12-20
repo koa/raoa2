@@ -9,7 +9,9 @@ use crate::{
     },
     pages::app::routing::{AdminRoute, AppRoute},
 };
-use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonVariant, Card, CardBody, CardTitle, List, ListItem, ListType};
+use patternfly_yew::prelude::{
+    Alert, AlertType, Button, ButtonVariant, Card, CardBody, CardTitle, List, ListItem, ListType,
+};
 use yew::{html, html_nested, Component, Context, Html};
 use yew_nested_router::components::Link;
 
@@ -21,9 +23,13 @@ pub struct Counts {
 }
 
 async fn load(access: &DataAccess) -> Result<Counts, DataAccessError> {
-    let requests = access.graphql::<ListPendingRequests>(list_pending_requests::Variables {}).await?;
+    let requests = access
+        .graphql::<ListPendingRequests>(list_pending_requests::Variables {})
+        .await?;
     let users = access.graphql::<AdminListUsers>(admin_list_users::Variables {}).await?;
-    let groups = access.graphql::<AdminListGroups>(admin_list_groups::Variables {}).await?;
+    let groups = access
+        .graphql::<AdminListGroups>(admin_list_groups::Variables {})
+        .await?;
     Ok(Counts {
         requests: requests.list_pending_requests.len(),
         users: users.list_users.len(),
@@ -58,9 +64,14 @@ impl Component for Manage {
     fn create(ctx: &Context<Self>) -> Self {
         let context = AdminContext::new(ctx.link());
         if let Some(access) = context.access() {
-            ctx.link().send_future(async move { ManageMessage::Loaded(load(&access).await) });
+            ctx.link()
+                .send_future(async move { ManageMessage::Loaded(load(&access).await) });
         }
-        Self { context, state: None, update: None }
+        Self {
+            context,
+            state: None,
+            update: None,
+        }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -99,7 +110,10 @@ impl Component for Manage {
         let update_groups = ctx.link().callback(|_| ManageMessage::UpdateGroups);
         let update_result = self.update.as_ref().map(|state| {
             let (kind, text) = match state {
-                UpdateState::Loading => (AlertType::Info, "Daten von info.swiss-equestrian.ch laden …".to_string()),
+                UpdateState::Loading => (
+                    AlertType::Info,
+                    "Daten von info.swiss-equestrian.ch laden …".to_string(),
+                ),
                 UpdateState::Done(done) => (AlertType::Info, done.to_string()),
                 UpdateState::Failed(error) => (AlertType::Danger, error.to_string()),
             };

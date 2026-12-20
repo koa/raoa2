@@ -20,15 +20,27 @@ fn options(pairs: &[(&str, &str)]) -> JsValue {
 }
 
 fn format(date: &Date, options: &JsValue) -> String {
-    date.to_locale_string(&locale(), options).as_string().unwrap_or_default()
+    date.to_locale_string(&locale(), options)
+        .as_string()
+        .unwrap_or_default()
 }
 
 fn from_millis(millis: i64) -> Date {
     Date::new(&JsValue::from_f64(millis as f64))
 }
 
-const DAY_LONG: &[(&str, &str)] = &[("weekday", "long"), ("day", "numeric"), ("month", "long"), ("year", "numeric")];
-const DAY_SHORT: &[(&str, &str)] = &[("weekday", "short"), ("day", "numeric"), ("month", "long"), ("year", "numeric")];
+const DAY_LONG: &[(&str, &str)] = &[
+    ("weekday", "long"),
+    ("day", "numeric"),
+    ("month", "long"),
+    ("year", "numeric"),
+];
+const DAY_SHORT: &[(&str, &str)] = &[
+    ("weekday", "short"),
+    ("day", "numeric"),
+    ("month", "long"),
+    ("year", "numeric"),
+];
 
 /// "Montag, 1. Januar 2024": a calendar day (of the local time), as a header.
 pub fn day_long(day: NaiveDate) -> String {
@@ -43,7 +55,10 @@ pub fn day_short(millis: i64) -> String {
 
 /// "14:03:07" (or "2:03:07 PM" where that is the habit): the time of a point in time.
 pub fn time(millis: i64) -> String {
-    format(&from_millis(millis), &options(&[("hour", "numeric"), ("minute", "2-digit"), ("second", "2-digit")]))
+    format(
+        &from_millis(millis),
+        &options(&[("hour", "numeric"), ("minute", "2-digit"), ("second", "2-digit")]),
+    )
 }
 
 /// "Sa., 20. Sept. 2025, 10:42": day and time of a point in time in one piece, as the language of the browser writes it
@@ -51,13 +66,23 @@ pub fn time(millis: i64) -> String {
 pub fn day_time(millis: i64) -> String {
     format(
         &from_millis(millis),
-        &options(&[("weekday", "short"), ("day", "numeric"), ("month", "short"), ("year", "numeric"), ("hour", "numeric"), ("minute", "2-digit")]),
+        &options(&[
+            ("weekday", "short"),
+            ("day", "numeric"),
+            ("month", "short"),
+            ("year", "numeric"),
+            ("hour", "numeric"),
+            ("minute", "2-digit"),
+        ]),
     )
 }
 
 /// Date and time of a point in time.
 pub fn date_time(millis: i64) -> String {
-    format(&from_millis(millis), &options(&[("dateStyle", "medium"), ("timeStyle", "short")]))
+    format(
+        &from_millis(millis),
+        &options(&[("dateStyle", "medium"), ("timeStyle", "short")]),
+    )
 }
 
 /// "14. Dezember 2026": the date of a point in time, without the time.

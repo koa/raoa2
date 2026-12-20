@@ -1,3 +1,4 @@
+use crate::utils::storage::{size, storage_estimate};
 use crate::{
     components::admin::{loading, AdminContext, AdminNotice, AdminPage, PersonRow},
     data::{
@@ -10,7 +11,6 @@ use patternfly_yew::prelude::{
     Button, ButtonVariant, Card, CardBody, CardTitle, Flex, FlexItem, Label, List, ListItem, ListType, Progress,
     SpaceItems, Stack,
 };
-use crate::utils::storage::{size, storage_estimate};
 use yew::{html, html_nested, Component, Context, Html};
 use yew_nested_router::components::Link;
 
@@ -37,11 +37,21 @@ impl Component for Overview {
         let context = AdminContext::new(ctx.link());
         if let Some(access) = context.access() {
             ctx.link().send_future(async move {
-                OverviewMessage::Loaded(access.graphql::<OverviewCurrentUser>(overview_current_user::Variables {}).await)
+                OverviewMessage::Loaded(
+                    access
+                        .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
+                        .await,
+                )
             });
         }
-        ctx.link().send_future(async { OverviewMessage::Storage(storage_estimate().await) });
-        Self { context, state: None, storage: None, message: None }
+        ctx.link()
+            .send_future(async { OverviewMessage::Storage(storage_estimate().await) });
+        Self {
+            context,
+            state: None,
+            storage: None,
+            message: None,
+        }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {

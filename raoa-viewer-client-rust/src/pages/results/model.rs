@@ -112,7 +112,9 @@ fn points(value: &Value) -> Option<String> {
 
 /// A time of the source (`2025-09-18T17:30:00.000+02:00`) as milliseconds since 1970.
 fn millis(text: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.timestamp_millis())
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.timestamp_millis())
 }
 
 /// The obstacles of a driver in the order of the obstacle numbers (`obstacle_results`, entries without a time are left out).
@@ -129,7 +131,11 @@ fn obstacles(item: &Value) -> Vec<Obstacle> {
                 Value::String(s) => s.trim().parse().ok(),
                 _ => None,
             });
-            Some(Obstacle { number: number.clone(), at, seconds })
+            Some(Obstacle {
+                number: number.clone(),
+                at,
+                seconds,
+            })
         })
         .collect();
     list.sort_by_key(|o| o.number.parse::<u32>().unwrap_or(u32::MAX));
@@ -139,11 +145,19 @@ fn obstacles(item: &Value) -> Vec<Obstacle> {
 /// The start of every driver that the team results name for one part (`Dressage`, `Marathon`, `Cones`): by number.
 fn team_starts(parts: &Value, part: &str) -> HashMap<String, i64> {
     let mut starts = HashMap::new();
-    let teams = parts.pointer(&format!("/{part}/end_team_results")).and_then(Value::as_object);
+    let teams = parts
+        .pointer(&format!("/{part}/end_team_results"))
+        .and_then(Value::as_object);
     for team_class in teams.into_iter().flat_map(|t| t.values()) {
         let list = team_class.get("results").and_then(Value::as_array);
-        for driver in list.into_iter().flatten().flat_map(|team| team.get("drivers").and_then(Value::as_array).into_iter().flatten()) {
-            let Some(number) = driver.get("nr").and_then(text) else { continue };
+        for driver in list
+            .into_iter()
+            .flatten()
+            .flat_map(|team| team.get("drivers").and_then(Value::as_array).into_iter().flatten())
+        {
+            let Some(number) = driver.get("nr").and_then(text) else {
+                continue;
+            };
             for result in driver.get("results").and_then(Value::as_array).into_iter().flatten() {
                 if result.get("competition").and_then(Value::as_str) == Some(part) {
                     if let Some(at) = result.get("start_time").and_then(Value::as_str).and_then(millis) {
@@ -179,7 +193,10 @@ fn key(class: &str, number: &str) -> (String, String) {
 }
 
 fn status(value: Option<&Value>) -> Option<String> {
-    value.and_then(Value::as_str).filter(|s| *s != "finished").map(str::to_string)
+    value
+        .and_then(Value::as_str)
+        .filter(|s| *s != "finished")
+        .map(str::to_string)
 }
 
 /// Why the stored document cannot be read. The text is made when it is shown.
@@ -228,7 +245,12 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
             }
         }
     }
-    for item in parts.pointer("/Marathon/rijders").and_then(Value::as_array).into_iter().flatten() {
+    for item in parts
+        .pointer("/Marathon/rijders")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let (class, number) = (field(item, "rubriek"), field(item, "nummer"));
         let k = entry(&class, &number, &mut order);
         let starter = starters.entry(k).or_default();
@@ -236,11 +258,17 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
         starter.obstacles = obstacles(item);
         let total = item.get("total");
         let marathon = total.and_then(|t| t.get("marathon")).and_then(points).or_else(|| {
-            item.get("strafpunten").and_then(points).and_then(|p| p.parse::<f64>().ok()).map(|p| format!("{:.2}", p / 100.0))
+            item.get("strafpunten")
+                .and_then(points)
+                .and_then(|p| p.parse::<f64>().ok())
+                .map(|p| format!("{:.2}", p / 100.0))
         });
         starter.marathon = Some(Score {
             points: marathon.unwrap_or_default(),
-            place: total.and_then(|t| t.get("marathon_place")).and_then(place).or_else(|| item.get("plaats").and_then(place)),
+            place: total
+                .and_then(|t| t.get("marathon_place"))
+                .and_then(place)
+                .or_else(|| item.get("plaats").and_then(place)),
             status: status(total.and_then(|t| t.get("status"))),
         });
         // after the marathon the total is dressage and marathon, the cones come on top (see below)
@@ -253,7 +281,9 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
         }
     }
     // the file is a list of starters, newer ones put it under "results"
-    let cones = parts.get("Cones").and_then(|c| c.as_array().or_else(|| c.get("results").and_then(Value::as_array)));
+    let cones = parts
+        .get("Cones")
+        .and_then(|c| c.as_array().or_else(|| c.get("results").and_then(Value::as_array)));
     for item in cones.into_iter().flatten().filter(|i| i.get("nummer").is_some()) {
         let (class, number) = (field(item, "rubriek"), field(item, "nummer"));
         let k = entry(&class, &number, &mut order);
@@ -277,7 +307,10 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
     // the start in the cones: the teams of the event carry the start of every part for their drivers
     let known = team_starts(parts, "Cones");
     for ((_, number), starter) in starters.iter_mut() {
-        starter.cones_start = known.get(number).map(|at| Start { at: *at, estimated: false });
+        starter.cones_start = known.get(number).map(|at| Start {
+            at: *at,
+            estimated: false,
+        });
     }
     let mut classes_seen: Vec<String> = starters.keys().map(|(c, _)| c.clone()).collect();
     classes_seen.sort();
@@ -293,8 +326,10 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
         anchors.dedup_by_key(|a| a.0);
         for ((c, _), starter) in starters.iter_mut() {
             if *c == class && starter.cones_start.is_none() {
-                starter.cones_start =
-                    starter.cones_order.and_then(|order| estimate(&anchors, order)).map(|at| Start { at, estimated: true });
+                starter.cones_start = starter
+                    .cones_order
+                    .and_then(|order| estimate(&anchors, order))
+                    .map(|at| Start { at, estimated: true });
             }
         }
     }
@@ -312,14 +347,21 @@ pub fn parse(json: &str) -> Result<Results, ParseError> {
         })
         .collect();
     Ok(Results {
-        event: root.get("event").and_then(Value::as_str).unwrap_or_default().to_string(),
+        event: root
+            .get("event")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         fetched_at: root.get("fetchedAt").and_then(Value::as_str).map(str::to_string),
         classes,
     })
 }
 
 fn cents(score: &Option<Score>) -> Option<i64> {
-    score.as_ref().and_then(|s| s.points.parse::<f64>().ok()).map(|p| (p * 100.0).round() as i64)
+    score
+        .as_ref()
+        .and_then(|s| s.points.parse::<f64>().ok())
+        .map(|p| (p * 100.0).round() as i64)
 }
 
 /// Best placed first (final, then marathon, then dressage place); without a place by the points of the final result
@@ -338,7 +380,10 @@ fn sort_key(starter: &Starter) -> (bool, i64, i64, i64, i64) {
 
 /// Older files carry no place for the final result: it is the position by points (the same points share a place).
 fn fill_places(starters: &mut [Starter]) {
-    if starters.iter().any(|s| s.total.as_ref().is_some_and(|t| t.place.is_some())) {
+    if starters
+        .iter()
+        .any(|s| s.total.as_ref().is_some_and(|t| t.place.is_some()))
+    {
         return;
     }
     let mut previous: Option<(i64, i64)> = None;
@@ -365,7 +410,9 @@ pub fn normalize(name: &str) -> Vec<String> {
     let mut words: Vec<String> = name
         .chars()
         .flat_map(|c| match c {
-            'ä' | 'à' | 'á' | 'â' | 'ã' | 'å' | 'Ä' | 'À' | 'Á' | 'Â' | 'Ã' | 'Å' => "a".chars().collect::<Vec<_>>(),
+            'ä' | 'à' | 'á' | 'â' | 'ã' | 'å' | 'Ä' | 'À' | 'Á' | 'Â' | 'Ã' | 'Å' => {
+                "a".chars().collect::<Vec<_>>()
+            }
             'ö' | 'ò' | 'ó' | 'ô' | 'õ' | 'ø' | 'Ö' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ø' => vec!['o'],
             'ü' | 'ù' | 'ú' | 'û' | 'Ü' | 'Ù' | 'Ú' | 'Û' => vec!['u'],
             'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => vec!['e'],
@@ -432,14 +479,45 @@ mod tests {
               {"competition":"Cones","start_time":"2025-09-21T11:00:00.000+02:00"}]},
             {"nr":4,"name":"D","results":[{"competition":"Cones","start_time":"2025-09-21T11:12:00.000+02:00"}]}]}]}}}}}"#;
         let results = parse(doc).unwrap();
-        let by = |n: &str| results.classes[0].starters.iter().find(|s| s.number == n).unwrap().cones_start;
+        let by = |n: &str| {
+            results.classes[0]
+                .starters
+                .iter()
+                .find(|s| s.number == n)
+                .unwrap()
+                .cones_start
+        };
         let eleven = millis("2025-09-21T11:00:00.000+02:00").unwrap();
         // given: the cones, not the dressage of the same driver
-        assert_eq!(by("1"), Some(Start { at: eleven, estimated: false }));
-        assert_eq!(by("4"), Some(Start { at: eleven + 12 * 60_000, estimated: false }));
+        assert_eq!(
+            by("1"),
+            Some(Start {
+                at: eleven,
+                estimated: false
+            })
+        );
+        assert_eq!(
+            by("4"),
+            Some(Start {
+                at: eleven + 12 * 60_000,
+                estimated: false
+            })
+        );
         // computed between the two known ones: 4 minutes per place
-        assert_eq!(by("2"), Some(Start { at: eleven + 4 * 60_000, estimated: true }));
-        assert_eq!(by("3"), Some(Start { at: eleven + 8 * 60_000, estimated: true }));
+        assert_eq!(
+            by("2"),
+            Some(Start {
+                at: eleven + 4 * 60_000,
+                estimated: true
+            })
+        );
+        assert_eq!(
+            by("3"),
+            Some(Start {
+                at: eleven + 8 * 60_000,
+                estimated: true
+            })
+        );
     }
 
     #[test]
@@ -457,7 +535,10 @@ mod tests {
         // 17:30 at +02:00 is 15:30 UTC
         assert_eq!(s.dressage_start, Some(1_758_209_400_000));
         // the obstacles by number (not by text), the one without a time is left out
-        assert_eq!(s.obstacles.iter().map(|o| o.number.as_str()).collect::<Vec<_>>(), ["2", "10"]);
+        assert_eq!(
+            s.obstacles.iter().map(|o| o.number.as_str()).collect::<Vec<_>>(),
+            ["2", "10"]
+        );
         assert_eq!(s.obstacles[0].seconds, Some(50.0));
         assert_eq!(s.obstacles[1].at - s.obstacles[0].at, 330_000);
     }
@@ -484,7 +565,10 @@ mod tests {
         let results = parse(DOC).unwrap();
         let starters = &results.classes[0].starters;
         assert_eq!(starters[1].name, "MADSEN Annette");
-        assert_eq!(starters[1].dressage.as_ref().unwrap().status.as_deref(), Some("withdrawn"));
+        assert_eq!(
+            starters[1].dressage.as_ref().unwrap().status.as_deref(),
+            Some("withdrawn")
+        );
         assert_eq!(starters[1].total, None);
     }
 
@@ -505,8 +589,14 @@ mod tests {
           {"nummer":"3","naam":"C C","rubriek":"C","cones":4,"total":110.25,"total_status":"finished"},
           {"nummer":"4","naam":"D D","rubriek":"C","cones":null,"total":90,"total_status":"eliminated"}]}}"#;
         let starters = &parse(json).unwrap().classes[0].starters;
-        let names: Vec<_> = starters.iter().map(|s| (s.name.as_str(), s.total.as_ref().and_then(|t| t.place))).collect();
-        assert_eq!(names, [("A A", Some(1)), ("C C", Some(1)), ("B B", Some(3)), ("D D", None)]);
+        let names: Vec<_> = starters
+            .iter()
+            .map(|s| (s.name.as_str(), s.total.as_ref().and_then(|t| t.place)))
+            .collect();
+        assert_eq!(
+            names,
+            [("A A", Some(1)), ("C C", Some(1)), ("B B", Some(3)), ("D D", None)]
+        );
     }
 
     #[test]
@@ -525,18 +615,37 @@ mod real_data {
     /// Reads real events when `RAOA_TIMESCORING_DIR` points at stored documents (`*.json`); otherwise nothing to do.
     #[test]
     fn real_events_parse() {
-        let Ok(dir) = std::env::var("RAOA_TIMESCORING_DIR") else { return };
+        let Ok(dir) = std::env::var("RAOA_TIMESCORING_DIR") else {
+            return;
+        };
         for file in std::fs::read_dir(dir).unwrap() {
             let path = file.unwrap().path();
             let results = parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
             println!("{}: {} classes", path.display(), results.classes.len());
             for class in &results.classes {
                 let with_total = class.starters.iter().filter(|s| s.total.is_some()).count();
-                let exact = class.starters.iter().filter(|s| s.cones_start.is_some_and(|c| !c.estimated)).count();
-                let guessed = class.starters.iter().filter(|s| s.cones_start.is_some_and(|c| c.estimated)).count();
+                let exact = class
+                    .starters
+                    .iter()
+                    .filter(|s| s.cones_start.is_some_and(|c| !c.estimated))
+                    .count();
+                let guessed = class
+                    .starters
+                    .iter()
+                    .filter(|s| s.cones_start.is_some_and(|c| c.estimated))
+                    .count();
                 let dressage = class.starters.iter().filter(|s| s.dressage_start.is_some()).count();
-                println!("  {}: cones start exact={exact} computed={guessed} dressage start={dressage}", class.name);
-                println!("  {} starters={} with_total={} first={:?}", class.name, class.starters.len(), with_total, class.starters.first().map(|s| (&s.name, &s.total)));
+                println!(
+                    "  {}: cones start exact={exact} computed={guessed} dressage start={dressage}",
+                    class.name
+                );
+                println!(
+                    "  {} starters={} with_total={} first={:?}",
+                    class.name,
+                    class.starters.len(),
+                    with_total,
+                    class.starters.first().map(|s| (&s.name, &s.total))
+                );
             }
             assert!(!results.classes.is_empty());
         }

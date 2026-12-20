@@ -29,10 +29,16 @@ impl AlbumHeader {
         let access = self.access.clone();
         ctx.link().send_future(async move {
             let name: Result<Option<Box<str>>, DataAccessError> = match access {
-                Some(access) => access.album_data(&id).await.map(|details| details.map(|d| d.name.clone())),
+                Some(access) => access
+                    .album_data(&id)
+                    .await
+                    .map(|details| details.map(|d| d.name.clone())),
                 None => Ok(None),
             };
-            AlbumHeaderMessage::Loaded { title: name.ok().flatten(), id }
+            AlbumHeaderMessage::Loaded {
+                title: name.ok().flatten(),
+                id,
+            }
         });
     }
 }
@@ -46,7 +52,12 @@ impl Component for AlbumHeader {
             Some((access, handle)) => (Some(access), Some(handle)),
             None => (None, None),
         };
-        let mut this = Self { access, title: None, loading: false, _context: context };
+        let mut this = Self {
+            access,
+            title: None,
+            loading: false,
+            _context: context,
+        };
         this.load(ctx);
         this
     }

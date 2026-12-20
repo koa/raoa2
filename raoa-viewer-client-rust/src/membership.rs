@@ -15,7 +15,10 @@ pub struct Period {
 }
 
 impl Period {
-    pub const UNLIMITED: Period = Period { from: None, until: None };
+    pub const UNLIMITED: Period = Period {
+        from: None,
+        until: None,
+    };
 
     fn first(&self) -> NaiveDate {
         self.from.unwrap_or(NaiveDate::MIN)
@@ -31,7 +34,9 @@ impl Period {
     pub fn to_instants(self) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
         (
             self.from.and_then(start_of_day),
-            self.until.and_then(|d| d.checked_add_days(Days::new(1))).and_then(start_of_day),
+            self.until
+                .and_then(|d| d.checked_add_days(Days::new(1)))
+                .and_then(start_of_day),
         )
     }
     pub fn from_instants(from: Option<DateTime<Utc>>, until: Option<DateTime<Utc>>) -> Period {
@@ -49,7 +54,11 @@ fn start_of_day(day: NaiveDate) -> Option<DateTime<Utc>> {
     Local
         .from_local_datetime(&midnight)
         .earliest()
-        .or_else(|| Local.from_local_datetime(&(midnight + chrono::Duration::hours(1))).earliest())
+        .or_else(|| {
+            Local
+                .from_local_datetime(&(midnight + chrono::Duration::hours(1)))
+                .earliest()
+        })
         .map(|t| t.with_timezone(&Utc))
 }
 
@@ -89,17 +98,17 @@ mod test {
         NaiveDate::from_ymd_opt(2026, 3, d)
     }
     fn period(from: u32, until: u32) -> Period {
-        Period { from: day(from), until: day(until) }
+        Period {
+            from: day(from),
+            until: day(until),
+        }
     }
 
     #[test]
     fn the_last_day_is_included() {
         let (from, until) = period(1, 15).to_instants();
         let (from, until) = (from.unwrap(), until.unwrap());
-        assert_eq!(
-            Period::from_instants(Some(from), Some(until)),
-            period(1, 15)
-        );
+        assert_eq!(Period::from_instants(Some(from), Some(until)), period(1, 15));
         // the range ends at the start of the 16th, local time
         assert_eq!(until.with_timezone(&Local).date_naive(), day(16).unwrap());
     }
@@ -107,24 +116,50 @@ mod test {
     fn open_bounds_stay_open() {
         assert_eq!(Period::UNLIMITED.to_instants(), (None, None));
         assert_eq!(Period::from_instants(None, None), Period::UNLIMITED);
-        let (from, until) = Period { from: day(4), until: None }.to_instants();
+        let (from, until) = Period {
+            from: day(4),
+            until: None,
+        }
+        .to_instants();
         assert!(from.is_some() && until.is_none());
     }
     #[test]
     fn overlapping_and_touching_ranges_merge() {
-        assert_eq!(normalize(&[period(10, 12), period(1, 5), period(5, 8)]), vec![period(1, 8), period(10, 12)]);
+        assert_eq!(
+            normalize(&[period(10, 12), period(1, 5), period(5, 8)]),
+            vec![period(1, 8), period(10, 12)]
+        );
         assert_eq!(normalize(&[period(1, 5), period(6, 8)]), vec![period(1, 8)]);
         assert_eq!(normalize(&[period(1, 20), period(5, 8)]), vec![period(1, 20)]);
     }
     #[test]
     fn an_open_end_swallows_the_rest() {
         assert_eq!(
-            normalize(&[Period { from: day(3), until: None }, period(5, 8), period(10, 12)]),
-            vec![Period { from: day(3), until: None }]
+            normalize(&[
+                Period {
+                    from: day(3),
+                    until: None
+                },
+                period(5, 8),
+                period(10, 12)
+            ]),
+            vec![Period {
+                from: day(3),
+                until: None
+            }]
         );
         assert_eq!(
-            normalize(&[period(1, 4), Period { from: day(3), until: None }]),
-            vec![Period { from: day(1), until: None }]
+            normalize(&[
+                period(1, 4),
+                Period {
+                    from: day(3),
+                    until: None
+                }
+            ]),
+            vec![Period {
+                from: day(1),
+                until: None
+            }]
         );
     }
     #[test]

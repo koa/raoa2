@@ -63,8 +63,16 @@ pub async fn share(blob: &Blob, name: &str, title: &str) -> Result<bool, ShareEr
         Ok(_) => Ok(true),
         Err(e) => {
             // the dismissal of the sheet is an AbortError, not a failure
-            let aborted = Reflect::get(&e, &"name".into()).ok().and_then(|n| n.as_string()).as_deref() == Some("AbortError");
-            if aborted { Ok(false) } else { Err(browser(e)) }
+            let aborted = Reflect::get(&e, &"name".into())
+                .ok()
+                .and_then(|n| n.as_string())
+                .as_deref()
+                == Some("AbortError");
+            if aborted {
+                Ok(false)
+            } else {
+                Err(browser(e))
+            }
         }
     }
 }

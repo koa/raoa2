@@ -249,7 +249,14 @@ mod test {
     #[test]
     fn photos_of_the_same_shape_give_rows_of_the_same_size() {
         // 3:2 photos with a pixel more or less: always four per row
-        let sizes = [(1200, 800), (1200, 799), (1199, 800), (1201, 800), (1200, 800), (1198, 800)];
+        let sizes = [
+            (1200, 800),
+            (1200, 799),
+            (1199, 800),
+            (1201, 800),
+            (1200, 800),
+            (1198, 800),
+        ];
         let entries: Vec<_> = (0..24)
             .map(|i| {
                 let (w, h) = sizes[i % sizes.len()];
@@ -320,7 +327,9 @@ mod test {
     }
     #[test]
     fn visible_range_follows_the_scroll_position() {
-        let entries: Vec<_> = (0..20_000).map(|i| entry(i, 3, 2, Some(1 + (i as u32 / 500) % 28))).collect();
+        let entries: Vec<_> = (0..20_000)
+            .map(|i| entry(i, 3, 2, Some(1 + (i as u32 / 500) % 28)))
+            .collect();
         let layout = Layout::new(&entries, ROW_RATIO);
         let n = layout.items().len();
         let (width, view) = (1200.0, 800.0);
@@ -339,7 +348,9 @@ mod test {
     }
     #[test]
     fn layout_of_20k_entries_is_fast_enough() {
-        let entries: Vec<_> = (0..20_000).map(|i| entry(i, 3 + (i % 3) as u32, 2, Some(1 + (i as u32 / 300) % 28))).collect();
+        let entries: Vec<_> = (0..20_000)
+            .map(|i| entry(i, 3 + (i % 3) as u32, 2, Some(1 + (i as u32 / 300) % 28)))
+            .collect();
         let start = std::time::Instant::now();
         let layout = Layout::new(&entries, ROW_RATIO);
         let elapsed = start.elapsed();

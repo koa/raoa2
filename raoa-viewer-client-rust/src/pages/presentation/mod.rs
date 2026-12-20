@@ -75,7 +75,11 @@ impl PresentationWatch {
                 }
             })
         };
-        Self { channel, _listener: listener, _timer: timer }
+        Self {
+            channel,
+            _listener: listener,
+            _timer: timer,
+        }
     }
 }
 
@@ -105,13 +109,20 @@ fn is_ping(message: &str) -> bool {
 
 fn parse(message: &str) -> Option<EntryKey> {
     let value: serde_json::Value = serde_json::from_str(message).ok()?;
-    Some((value.get("album")?.as_str()?.into(), value.get("entry")?.as_str()?.into()))
+    Some((
+        value.get("album")?.as_str()?.into(),
+        value.get("entry")?.as_str()?.into(),
+    ))
 }
 
 /// Any entry except the shown one, or the shown one if it is the only one.
 fn pick(list: &[EntryKey], exclude: Option<&EntryKey>) -> Option<EntryKey> {
     let candidates: Box<[_]> = list.iter().filter(|e| Some(*e) != exclude).collect();
-    let pool: Box<[_]> = if candidates.is_empty() { list.iter().collect() } else { candidates };
+    let pool: Box<[_]> = if candidates.is_empty() {
+        list.iter().collect()
+    } else {
+        candidates
+    };
     if pool.is_empty() {
         return None;
     }
@@ -161,7 +172,9 @@ impl ChannelListener {
         let channel = BroadcastChannel::new(CHANNEL).ok();
         let answer = channel.clone();
         let listener = Closure::<dyn Fn(MessageEvent)>::new(move |event: MessageEvent| {
-            let Some(message) = event.data().as_string() else { return };
+            let Some(message) = event.data().as_string() else {
+                return;
+            };
             if is_ping(&message) {
                 if let Some(answer) = &answer {
                     let _ = answer.post_message(&ALIVE.into());
@@ -173,7 +186,10 @@ impl ChannelListener {
         if let Some(channel) = &channel {
             channel.set_onmessage(Some(listener.as_ref().unchecked_ref()));
         }
-        Self { channel, _listener: listener }
+        Self {
+            channel,
+            _listener: listener,
+        }
     }
 }
 
@@ -204,7 +220,11 @@ pub struct Presentation {
 impl Presentation {
     /// The next photo after the pause (at once at the start).
     fn schedule(&mut self, ctx: &Context<Self>) {
-        let wait = if self.current.is_none() && self.empty_tries == 0 { 0 } else { SECONDS * 1000 };
+        let wait = if self.current.is_none() && self.empty_tries == 0 {
+            0
+        } else {
+            SECONDS * 1000
+        };
         let shown = self.current.clone();
         let tries = self.empty_tries;
         let link = ctx.link().clone();
@@ -230,7 +250,12 @@ impl Presentation {
             let link = ctx.link().clone();
             spawn_local(async move {
                 let loaded = async {
-                    let entry = access.clone().album_entry_data(&album_id, &entry_id).await.ok().flatten()?;
+                    let entry = access
+                        .clone()
+                        .album_entry_data(&album_id, &entry_id)
+                        .await
+                        .ok()
+                        .flatten()?;
                     access.fetch_thumbnail(&entry, Some(screen_length())).await.ok()
                 }
                 .await;
@@ -321,7 +346,9 @@ impl Component for Presentation {
             },
             _ => html! {},
         };
-        let error = self.failed.then(|| html!(<div class="presentation-small">{"Das Bild konnte nicht geladen werden"}</div>));
+        let error = self
+            .failed
+            .then(|| html!(<div class="presentation-small">{"Das Bild konnte nicht geladen werden"}</div>));
         html! {
             <div class="presentation" {ondblclick}>
                 {content}

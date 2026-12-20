@@ -25,9 +25,7 @@ impl JavascriptError {
 
 impl From<JsValue> for JavascriptError {
     fn from(value: JsValue) -> Self {
-        JavascriptError {
-            original_value: value,
-        }
+        JavascriptError { original_value: value }
     }
 }
 

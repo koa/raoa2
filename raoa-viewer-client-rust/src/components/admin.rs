@@ -4,7 +4,9 @@ use crate::{
     data::{server_api::graphql::model::link_request_to_user::AuthenticationChangeError, DataAccess, DataAccessError},
     pages::app::routing::AppRoute,
 };
-use patternfly_yew::prelude::{Alert, AlertType, Avatar, AvatarSize, Flex, FlexItem, SpaceItems, Spinner, SpinnerSize, Stack};
+use patternfly_yew::prelude::{
+    Alert, AlertType, Avatar, AvatarSize, Flex, FlexItem, SpaceItems, Spinner, SpinnerSize, Stack,
+};
 use std::{
     cell::RefCell,
     fmt::{self, Display},
@@ -27,7 +29,10 @@ pub enum AdminNotice {
     GroupNotDeleted,
     Failed(DataAccessError),
     /// an action on the request of a person failed
-    RequestFailed { name: Box<str>, error: DataAccessError },
+    RequestFailed {
+        name: Box<str>,
+        error: DataAccessError,
+    },
     RequestRemoved(Box<str>),
     RequestAssigned(Box<str>),
     LinkRefused(AuthenticationChangeError),
@@ -71,7 +76,12 @@ pub struct PersonRowProps {
 /// Picture (or the initials), name and e-mail address of a person.
 #[function_component]
 pub fn PersonRow(props: &PersonRowProps) -> Html {
-    let initials: String = props.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+    let initials: String = props
+        .name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect();
     let avatar = match &props.picture {
         Some(src) => html! {<Avatar alt={props.name.clone()} src={src.clone()} size={AvatarSize::Large}/>},
         None => html! {<Avatar alt={props.name.clone()} initials={initials} size={AvatarSize::Large}/>},
@@ -129,7 +139,12 @@ impl AdminContext {
             }
             None => None,
         };
-        Self { access, router, _access: access_handle, _router: router_handle }
+        Self {
+            access,
+            router,
+            _access: access_handle,
+            _router: router_handle,
+        }
     }
 
     /// The data access; `None` outside of the provider.

@@ -1,17 +1,17 @@
 //! Plays the converted video of an entry. The video tag cannot send an authorization header, so the server gives
 //! a signed link (`videoStreamUri`) that carries expiry and signature.
 
+use crate::data::DataAccessError;
 use crate::{
+    components::image::Image,
     data::{
         server_api::graphql::model::{video_stream_uri, VideoStreamUri},
         storage::AlbumEntry,
         DataAccess,
     },
-    components::image::Image,
 };
 use gloo::file::{Blob, ObjectUrl};
 use patternfly_yew::prelude::{Alert, AlertType, Button, ButtonVariant};
-use crate::data::DataAccessError;
 use std::rc::Rc;
 use yew::{html, Callback, Component, Context, ContextHandle, Event, Html, Properties};
 
@@ -66,7 +66,11 @@ impl Component for Video {
             Some((access, handle)) => (Some(access), Some(handle)),
             None => (None, None),
         };
-        Self { access, _access: handle, state: State::Still }
+        Self {
+            access,
+            _access: handle,
+            state: State::Still,
+        }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
@@ -88,7 +92,11 @@ impl Component for Video {
                         })
                         .await;
                     VideoMessage::State(
-                        match result.map(|d| d.album_by_id.and_then(|a| a.album_entry).and_then(|e| e.video_stream_uri)) {
+                        match result.map(|d| {
+                            d.album_by_id
+                                .and_then(|a| a.album_entry)
+                                .and_then(|e| e.video_stream_uri)
+                        }) {
                             Ok(Some(uri)) => State::Playing(relative(&uri)),
                             Ok(None) => State::Failed(VideoError::NotConverted),
                             Err(e) => State::Failed(VideoError::Link(e)),

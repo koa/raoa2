@@ -3,14 +3,14 @@ use std::rc::Rc;
 use log::warn;
 use patternfly_yew::prelude::{BackdropViewer, Page, PageSidebar, Spinner, ToastViewer};
 use web_sys::{Event, HtmlElement};
-use yew::{
-    html, html_nested, platform::spawn_local, Context,
-    ContextProvider, Html, TargetCast,
-};
+use yew::{html, html_nested, platform::spawn_local, Context, ContextProvider, Html, TargetCast};
 use yew_nested_router::{prelude::Switch as RouterSwitch, Router};
 
 use crate::{
-    components::{login::LoginOverlay, main_nav::{BottomTabs, NavInfoProvider, SideNav}},
+    components::{
+        login::LoginOverlay,
+        main_nav::{BottomTabs, NavInfoProvider, SideNav},
+    },
     data::{server_api::fetch_settings, DataAccess, DataAccessError},
     error::FrontendError,
     login,
@@ -130,7 +130,11 @@ impl yew::Component for MainPage {
     }
 
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
-        let MainPageMessage::Scrolled { top, height, scroll_top } = msg;
+        let MainPageMessage::Scrolled {
+            top,
+            height,
+            scroll_top,
+        } = msg;
         let changed = (self.top, self.height, self.scroll_top) != (top, height, scroll_top);
         (self.top, self.height, self.scroll_top) = (top, height, scroll_top);
         changed
@@ -138,11 +142,13 @@ impl yew::Component for MainPage {
 
     fn view(&self, ctx: &Context<Self>) -> Html {
         let on_main_scroll = ctx.link().batch_callback(|event: Event| {
-            event.target_dyn_into::<HtmlElement>().map(|target| MainPageMessage::Scrolled {
-                top: target.offset_top(),
-                height: target.offset_height(),
-                scroll_top: target.scroll_top(),
-            })
+            event
+                .target_dyn_into::<HtmlElement>()
+                .map(|target| MainPageMessage::Scrolled {
+                    top: target.offset_top(),
+                    height: target.offset_height(),
+                    scroll_top: target.scroll_top(),
+                })
         });
         let tools = html! {
             <RouterSwitch<AppRoute> render = {move |route:AppRoute| route.switch_header()}/>

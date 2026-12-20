@@ -77,17 +77,9 @@ fn build_swiper_wasm() {
             #[wasm_bindgen(catch,method, js_name = attachEvents)]
             pub fn attach_events(this: &JsSwiper) -> Result<(), JsValue>;
             #[wasm_bindgen(catch,method, js_name = changeDirection)]
-            pub fn change_direction(
-                this: &JsSwiper,
-                direction: Direction,
-                need_update: bool,
-            ) -> Result<(), JsValue>;
+            pub fn change_direction(this: &JsSwiper, direction: Direction, need_update: bool) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]
-            pub fn destroy(
-                this: &JsSwiper,
-                delete_instance: bool,
-                clean_styles: bool,
-            ) -> Result<(), JsValue>;
+            pub fn destroy(this: &JsSwiper, delete_instance: bool, clean_styles: bool) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]
             pub fn disable(this: &JsSwiper) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]
@@ -99,12 +91,7 @@ fn build_swiper_wasm() {
             #[wasm_bindgen(catch,method, js_name = slideTo)]
             pub fn slide_to(this: &JsSwiper, index: u32) -> Result<(), JsValue>;
             #[wasm_bindgen(catch,method, js_name = slideTo)]
-            pub fn slide_to_speed(
-                this: &JsSwiper,
-                index: u32,
-                speed: u32,
-                run_callbacks: bool,
-            ) -> Result<(), JsValue>;
+            pub fn slide_to_speed(this: &JsSwiper, index: u32, speed: u32, run_callbacks: bool) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]
             pub fn update(this: &JsSwiper) -> Result<(), JsValue>;
             #[wasm_bindgen(catch, method)]
@@ -130,10 +117,7 @@ fn build_swiper_wasm() {
     ] {
         append_field(&mut main.items, parse_quote!(JsSwiper), name, ty);
     }
-    for (name, ty) in [
-        ("enabled", parse_quote!(bool)),
-        ("scale", parse_quote!(f32)),
-    ] {
+    for (name, ty) in [("enabled", parse_quote!(bool)), ("scale", parse_quote!(f32))] {
         append_field(&mut main.items, parse_quote!(JsSwiperZoom), name, ty);
     }
 
@@ -149,12 +133,7 @@ fn build_swiper_wasm() {
         ("enabled", parse_quote!(Option<bool>)),
         ("keyboard", parse_quote!(Option<JsSwiperKeyboardOptions>)),
     ] {
-        append_field(
-            &mut swiper_options.items,
-            parse_quote!(JsSwiperOptions),
-            name,
-            ty,
-        );
+        append_field(&mut swiper_options.items, parse_quote!(JsSwiperOptions), name, ty);
     }
     let mut swiper_options_keyboard: ItemForeignMod = parse_quote!(
         #[wasm_bindgen(module = "/target/classes/resources/debug/swiper.js")]
@@ -248,7 +227,7 @@ fn create_module(mut items: Vec<Item>, name: Ident) -> Item {
             use wasm_bindgen::prelude::wasm_bindgen;
         ),
     );
-    
+
     // generated code: the warnings about it are not worth a hand-written exception per item
     Item::Mod(ItemMod {
         attrs: vec![parse_quote!(#[allow(unused_imports, unused_variables, unused_parens, clippy::module_inception)])],

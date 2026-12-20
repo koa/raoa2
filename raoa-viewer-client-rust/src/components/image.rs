@@ -1,8 +1,8 @@
+use crate::error::FrontendError;
 use crate::{
     data::{storage::AlbumEntry, DataAccess, MediaUrl},
     pages::app::routing::AppRoute,
 };
-use crate::error::FrontendError;
 use log::{debug, warn};
 use std::time::Duration;
 use yew::platform::time::sleep;
@@ -76,10 +76,7 @@ impl Component for Image {
                     self.blob_url = Some(url);
                     true
                 } else {
-                    debug!(
-                        "Length changed from {l} to {}, ignoring outdated response",
-                        self.length
-                    );
+                    debug!("Length changed from {l} to {}, ignoring outdated response", self.length);
                     false
                 }
             }
@@ -131,7 +128,11 @@ impl Component for Image {
                         on_toggle.emit(e.shift_key());
                     }
                 });
-                let class = if selected { "image-entry selectable selected" } else { "image-entry selectable" };
+                let class = if selected {
+                    "image-entry selectable selected"
+                } else {
+                    "image-entry selectable"
+                };
                 html! {
                     <div {class} {style} ref={div_ref} {onclick} role="checkbox" aria-checked={selected.to_string()}>
                         {content}

@@ -46,7 +46,10 @@ async fn call_async(target: &JsValue, method: &str, args: &[JsValue]) -> Result<
 }
 
 fn get_string(target: &JsValue, key: &str) -> String {
-    Reflect::get(target, &JsValue::from_str(key)).ok().and_then(|v| v.as_string()).unwrap_or_default()
+    Reflect::get(target, &JsValue::from_str(key))
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_default()
 }
 
 fn mode(mode: &str) -> JsValue {
@@ -107,12 +110,17 @@ pub async fn file_size(handle: &JsValue) -> Result<u64, FsError> {
 /// A stream that writes into the file. The browser keeps the old content until the stream is closed, so a download that
 /// breaks leaves no half file.
 pub async fn create_writable(handle: &JsValue) -> Result<JsValue, FsError> {
-    call_async(handle, "createWritable", &[]).await.map_err(|e| describe(&e))
+    call_async(handle, "createWritable", &[])
+        .await
+        .map_err(|e| describe(&e))
 }
 
 /// Writes the body of a response (`ReadableStream`) into the stream and closes it. Nothing is held in memory.
 pub async fn pipe_to(body: &JsValue, writable: &JsValue) -> Result<(), FsError> {
-    call_async(body, "pipeTo", std::slice::from_ref(writable)).await.map(|_| ()).map_err(|e| describe(&e))
+    call_async(body, "pipeTo", std::slice::from_ref(writable))
+        .await
+        .map(|_| ())
+        .map_err(|e| describe(&e))
 }
 
 /// Gives up reading a body that is not needed.
@@ -122,7 +130,9 @@ pub async fn cancel_stream(body: &JsValue) {
 
 /// The body of a response as stream.
 pub fn body_of(response: &web_sys::Response) -> Option<JsValue> {
-    Reflect::get(response, &JsValue::from_str("body")).ok().filter(|b| !b.is_null() && !b.is_undefined())
+    Reflect::get(response, &JsValue::from_str("body"))
+        .ok()
+        .filter(|b| !b.is_null() && !b.is_undefined())
 }
 
 /// Every file with an ending we upload, in the directory and below.
@@ -133,7 +143,11 @@ pub async fn collect_files(root: &JsValue) -> Result<Box<[FoundFile]>, FsError> 
         let iterator = call(&directory, "values", &[]).map_err(|e| describe(&e))?;
         loop {
             let step = call_async(&iterator, "next", &[]).await.map_err(|e| describe(&e))?;
-            if Reflect::get(&step, &JsValue::from_str("done")).ok().and_then(|d| d.as_bool()).unwrap_or(true) {
+            if Reflect::get(&step, &JsValue::from_str("done"))
+                .ok()
+                .and_then(|d| d.as_bool())
+                .unwrap_or(true)
+            {
                 break;
             }
             let Ok(entry) = Reflect::get(&step, &JsValue::from_str("value")) else {
@@ -143,9 +157,16 @@ pub async fn collect_files(root: &JsValue) -> Result<Box<[FoundFile]>, FsError> 
             match get_string(&entry, "kind").as_str() {
                 "directory" => open.push(entry),
                 "file" => {
-                    let suffix = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, s)| s.to_lowercase());
+                    let suffix = name
+                        .rsplit_once('.')
+                        .filter(|(stem, _)| !stem.is_empty())
+                        .map(|(_, s)| s.to_lowercase());
                     if suffix.is_some_and(|s| UPLOAD_SUFFIXES.contains(&s.as_str())) {
-                        found.push(FoundFile { file: entry, directory: directory.clone(), name: name.into() });
+                        found.push(FoundFile {
+                            file: entry,
+                            directory: directory.clone(),
+                            name: name.into(),
+                        });
                     }
                 }
                 _ => {}
@@ -187,5 +208,9 @@ pub async fn remove_entry(directory: &JsValue, name: &str) -> Result<(), FsError
 
 fn describe(error: &JsValue) -> FsError {
     let message = get_string(error, "message");
-    FsError::Browser(if message.is_empty() { format!("{error:?}").into() } else { message.into() })
+    FsError::Browser(if message.is_empty() {
+        format!("{error:?}").into()
+    } else {
+        message.into()
+    })
 }
