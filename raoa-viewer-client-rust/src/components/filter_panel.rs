@@ -6,8 +6,8 @@ use crate::{
     },
 };
 use patternfly_yew::prelude::{
-    Button, ButtonSize, ButtonVariant, ExpandableSection, Flex, FlexItem, FlexModifier, FormSelect, FormSelectOption,
-    SpaceItems, ToggleGroup, ToggleGroupItem,
+    Button, ButtonSize, ButtonVariant, Flex, FlexItem, FlexModifier, FormSelect, FormSelectOption, SpaceItems,
+    ToggleGroup, ToggleGroupItem,
 };
 use std::rc::Rc;
 use yew::{html, html_nested, Callback, Component, Context, ContextHandle, Html, MouseEvent, Properties};
@@ -181,8 +181,6 @@ impl FilterPanel {
             )
         };
         let total = facets.photos + facets.videos;
-        let more_active = filter.media.is_some() || filter.reduce.unwrap_or(0) > 0;
-        let more = "Weitere Filter".to_string();
         html! {
             <div class="filter-panel">
                 <p class="filter-count">{format!("{total} Medien im Album")}</p>
@@ -190,13 +188,11 @@ impl FilterPanel {
                     {day_chips}
                     {tag_chips}
                 </div>
-                <ExpandableSection toggle_text_hidden={more.clone()} toggle_text_expanded={more} initially_open={more_active}>
-                    <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Column]}>
-                        {for media}
-                        {for combine}
-                        {for Some(reduce)}
-                    </Flex>
-                </ExpandableSection>
+                <Flex space_items={[SpaceItems::Medium]} modifiers={[FlexModifier::Column]}>
+                    {for media}
+                    {for combine}
+                    {for Some(reduce)}
+                </Flex>
                 {reset.map(|item| html! {<Flex>{item}</Flex>})}
             </div>
         }

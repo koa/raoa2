@@ -62,7 +62,7 @@ function graphql(body) {
       signedThumbnailUri: `/rest/album/${v.albumId}/${e.id}/thumbnail?maxLength=${v.photoLength}&exp=9999999999&sig=x`,
       videoStreamUri: e.video ? `/rest/album/${v.albumId}/${e.id}/videothumbnail?maxLength=1600&exp=9999999999&sig=x` : null}};
   } else if (/albumById/.test(q)) {
-    data.albumById = {id: v.albumId, name: "Testalbum", entryCount: ENTRIES.length, albumTime: "2026-12-01T10:00:00Z", version: "v1", labels: [], entries: ENTRIES.map((e, i) => ({id: e.id, name: e.name, entryUri: `/rest/album/${v.albumId}/${e.id}`, targetWidth: 1600, targetHeight: 900, created: "2026-12-01T10:00:00Z", contentType: e.video ? "video/mp4" : "image/jpeg", keywords: [], cameraModel: null, exposureTime: null, fNumber: null, focalLength35: null, isoSpeedRatings: null}))};
+    data.albumById = {id: v.albumId, name: "Testalbum", entryCount: ENTRIES.length, albumTime: "2026-12-01T10:00:00Z", version: "v1", labels: JSON.parse(process.env.MOCK_LABELS || "[]"), entries: ENTRIES.map((e, i) => ({id: e.id, name: e.name, entryUri: `/rest/album/${v.albumId}/${e.id}`, targetWidth: 1600, targetHeight: 900, created: "2026-12-01T10:00:00Z", contentType: e.video ? "video/mp4" : "image/jpeg", keywords: [], cameraModel: null, exposureTime: null, fNumber: null, focalLength35: null, isoSpeedRatings: null}))};
   }
   return {data};
 }

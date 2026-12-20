@@ -504,29 +504,20 @@ a.album-link {
 }
 
 /* Bars of the album that stay in view: the waiting changes at the top, the selection at the bottom. */
-.sticky-top,
-.sticky-bottom {
+/* the bars of the album page (selection, unsaved changes) stick together under the header */
+.top-bars {
   position: sticky;
-  z-index: 10;
-  padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
-  background: var(--pf-t--global--background--color--primary--default);
-  border-color: var(--pf-t--global--border--color--default);
-  border-style: solid;
-  border-width: 0;
-}
-
-.sticky-top {
   top: 0;
-  border-bottom-width: var(--pf-t--global--border--width--regular);
+  z-index: 10;
 }
 
-.sticky-bottom {
-  bottom: 0;
+.top-bar {
   display: flex;
   flex-direction: column;
   gap: var(--pf-t--global--spacer--sm);
-  border-top-width: var(--pf-t--global--border--width--regular);
-  box-shadow: var(--pf-t--global--box-shadow--md--top);
+  padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md);
+  background: var(--pf-t--global--background--color--primary--default);
+  border-bottom: var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default);
 }
 
 /* Single view: the details sit next to the photo on wide screens; on narrow ones they cover its lower part. */
@@ -703,6 +694,13 @@ main.pf-v6-c-page__main {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pf-t--global--spacer--sm);
+}
+
+/* the drop-down toggle has no small size: bring it to the height of the small buttons next to it */
+.actions-buttons .pf-v6-c-menu-toggle {
+  min-height: 0;
+  padding-block: var(--pf-t--global--spacer--xs);
+  font-size: var(--pf-t--global--font--size--sm);
 }
 
 .actions-panel {

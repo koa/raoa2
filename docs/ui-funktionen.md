@@ -61,7 +61,7 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   `ngx-multi-window`). Die Diashow-Liste liegt lokal in IndexedDB.
 - Pinch-Zoom mit zwei Fingern ändert die Zeilenbreite des Rasters (`maxWidth`, Layout wird neu berechnet), die
   Scroll-Position bleibt über den Zeitstempel erhalten, Titel und letzte Aktualisierung stehen in der Kopfzeile.
-- Menü ⋮: Auswählen, Links zu FNCH-Rangliste und -Veranstaltung (wenn `fnchAlbumId` gesetzt).
+- Kopfzeile: „Auswählen“ (Schalter, Funktionen der Auswahl erscheinen darunter), Filter, Grösse, Album herunterladen und das Menü „Wettkampf“ (Startlisten und Rangliste von Swiss Equestrian, Ergebnisse von Timescoring; nur wenn der Album eine Veranstaltung hat).
 - Sync-Knopf pro Album (Offline-Verfügbarkeit).
 - Download der Originale (Verzeichnis, ZIP, `git clone`) siehe CLAUDE.md; der alte Endpunkt `album-zip` ist entfernt.
 

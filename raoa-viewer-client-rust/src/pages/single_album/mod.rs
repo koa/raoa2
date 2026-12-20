@@ -16,6 +16,7 @@ use crate::{
     pending,
     utils::availability::{Availability, Change, Sources},
 };
+use competition::CompetitionMenu;
 use gloo::{
     events::{EventListener, EventListenerOptions},
     storage::{LocalStorage, Storage},
@@ -175,6 +176,7 @@ pub struct SingleAlbumProps {
     pub select: Option<IdList>,
 }
 
+mod competition;
 mod layout;
 
 /// localStorage: the size of the photos in the grid
@@ -577,6 +579,8 @@ impl Component for SingleAlbum {
                 true
             }
             SingleAlbumMessage::SelectMode(on) => {
+                // on a narrow window the menu covers the grid
+                self.menu_open = false;
                 self.selected = Default::default();
                 if !on && self.select_pushed {
                     // back to the entry of the history from before: it ends the mode in the address as well
@@ -880,7 +884,7 @@ impl Component for SingleAlbum {
             html! {}
         } else {
             html! {
-                <div class="sticky-top"><Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
+                <div class="top-bar"><Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
                     <FlexItem><strong>{format!("{} ausstehende Änderungen", self.pending.len())}</strong></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::SavePending)} label={format!("Speichern ({})", self.pending.len())}/></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.busy} onclick={link.callback(|_| SingleAlbumMessage::CancelPending)} label="Verwerfen"/></FlexItem>
@@ -889,11 +893,14 @@ impl Component for SingleAlbum {
         };
         // selection: the bar sticks to the bottom of the page, with the tags and the presentation
         // a selection only makes sense when something can be done with it
-        let select_start = if self.select_mode || !(self.avail.edit || self.avail.presentation || self.avail.cast) {
+        // one switch that turns the mode on and off at the same place; it stays while the mode is on
+        let select_start = if !self.select_mode && !(self.avail.edit || self.avail.presentation || self.avail.cast) {
             html! {}
         } else {
+            let on = self.select_mode;
             html! {
-                <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(true))} label="Auswählen"/>
+                <Button variant={if on { ButtonVariant::Primary } else { ButtonVariant::Secondary }} size={ButtonSize::Small}
+                    onclick={link.callback(move |_| SingleAlbumMessage::SelectMode(!on))} label="Auswählen"/>
             }
         };
         let cast_buttons: Vec<_> = if self.avail.cast {
@@ -911,7 +918,7 @@ impl Component for SingleAlbum {
         };
         let select_bar = if self.select_mode {
             html! {
-                <div class="sticky-bottom">
+                <div class="top-bar">
                     {cast_alert}
                     {tag_editor.clone()}
                     <Flex space_items={[SpaceItems::Small]} modifiers={[FlexModifier::Align(Alignment::Center)]}>
@@ -922,7 +929,6 @@ impl Component for SingleAlbum {
                         {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>})}
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::OpenDownload(false))} label="Herunterladen"/></FlexItem>
                         {for cast_buttons}
-                        <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectMode(false))} label="Fertig"/></FlexItem>
                     </Flex>
                 </div>
             }
@@ -980,8 +986,7 @@ impl Component for SingleAlbum {
                         <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.all_entries.is_empty()}
                             onclick={link.callback(|_| SingleAlbumMessage::OpenDownload(true))} label="Album herunterladen"/>
                         <crate::pages::admin::album_manage::ManageLink id={self.id.to_string()}/>
-                        <crate::pages::fnch::FnchLink id={self.id.to_string()}/>
-                        <crate::pages::results::ResultsLink id={self.id.to_string()}/>
+                        <CompetitionMenu id={self.id.to_string()}/>
                     </div>
                     if self.filter_open {
                         <div class="actions-panel">
@@ -1008,7 +1013,10 @@ impl Component for SingleAlbum {
                 <div class="scroll-label-wrap" aria-hidden="true">
                     {self.scroll_label.as_ref().map(|text| html! {<span class="scroll-label">{text.clone()}</span>})}
                 </div>
-                {pending_bar}
+                <div class="top-bars">
+                    {select_bar}
+                    {pending_bar}
+                </div>
                 {indicator}
                 {self.edit_error.as_ref().filter(|_| !self.select_mode || self.selected.is_empty()).map(|e| e.render_error_message())}
                 <ol class="image-blocks" ref={self.list_ref.clone()}>
@@ -1016,7 +1024,6 @@ impl Component for SingleAlbum {
                     {for items}
                     {after}
                 </ol>
-                {select_bar}
             </div>
         </>}
     }
