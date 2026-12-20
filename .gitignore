@@ -13,3 +13,7 @@ pom.xml.versionsBackup
 /raoa-viewer-client-rust/src/main/rust/client/dist/
 /target/
 /raoa-viewer-client-rust/graphql/schema.graphql
+
+# local copies of the trunk configuration (other dist directory, serve with a proxy)
+/raoa-viewer-client-rust/Trunk.cast.toml
+/raoa-viewer-client-rust/Trunk.serve.toml

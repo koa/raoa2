@@ -55,21 +55,20 @@ fn mode(mode: &str) -> JsValue {
     options.into()
 }
 
-/// Lets the user choose a directory. `None` if the user cancelled.
+/// Lets the user choose a directory (to read: the import). `None` if the user cancelled.
 pub async fn pick_directory() -> Result<Option<JsValue>, FsError> {
-    let window = web_sys::window().ok_or(FsError::NoWindow)?;
-    match call_async(&window, "showDirectoryPicker", &[]).await {
-        Ok(handle) => Ok(Some(handle)),
-        Err(error) if get_string(&error, "name") == "AbortError" => Ok(None),
-        Err(error) => Err(describe(&error)),
-    }
+    pick(&[]).await
 }
 
 /// Lets the user choose a directory to write into (the browser asks for the right to change it at once).
 /// `None` if the user cancelled.
 pub async fn pick_directory_for_write() -> Result<Option<JsValue>, FsError> {
+    pick(&[mode("readwrite")]).await
+}
+
+async fn pick(options: &[JsValue]) -> Result<Option<JsValue>, FsError> {
     let window = web_sys::window().ok_or(FsError::NoWindow)?;
-    match call_async(&window, "showDirectoryPicker", &[mode("readwrite")]).await {
+    match call_async(&window, "showDirectoryPicker", options).await {
         Ok(handle) => Ok(Some(handle)),
         Err(error) if get_string(&error, "name") == "AbortError" => Ok(None),
         Err(error) => Err(describe(&error)),

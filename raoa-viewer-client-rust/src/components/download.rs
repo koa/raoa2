@@ -88,6 +88,15 @@ impl Component for DownloadDialog {
             let on_close = props.on_close.clone();
             Callback::from(move |_: MouseEvent| on_close.emit(()))
         };
+        // the window stays while a directory is being written: it is the only place that shows the progress
+        let on_modal_close = {
+            let on_close = props.on_close.clone();
+            Callback::from(move |_| {
+                if !busy {
+                    on_close.emit(());
+                }
+            })
+        };
         // the task starts inside the click handler: the directory picker needs the user gesture
         let to_directory = {
             let (access, link, props_items, album_id) = (
@@ -258,7 +267,7 @@ impl Component for DownloadDialog {
         let window = html! {
             <div class="pf-v6-c-backdrop login-overlay">
                 <Bullseye plain=true>
-                    <Modal variant={ModalVariant::Medium} onclose={props.on_close.reform(|_| ())} close_button_aria_label="Schliessen">
+                    <Modal variant={ModalVariant::Medium} onclose={on_modal_close} close_button_aria_label="Schliessen">
                         <ModalHeader title="Download"/>
                         <ModalBody>{body}</ModalBody>
                         <ModalFooter>
