@@ -1,6 +1,7 @@
 package ch.bergturbenthal.raoa.viewer.interfaces;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,6 @@ class ViewControllerTest {
 
     @Test
     void newClientIsTheDefault() {
-        assertEquals(true, new ch.bergturbenthal.raoa.viewer.properties.ViewerProperties().isNewUi());
+        assertTrue(new ViewerProperties().isNewUi());
     }
 }

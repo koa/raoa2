@@ -2,10 +2,9 @@ spring:
   main:
     web-application-type: none
   elasticsearch:
-    rest:
-      uris: https://localhost:9200
-      username: elastic
-      password: 3aA23W4DOvV4H59Pb4W0uyO8
+    uris: https://localhost:9200
+    username: elastic
+    # password: set SPRING_ELASTICSEARCH_PASSWORD
 #logging:
 #  level:
 #    org.springframework.data.elasticsearch.client.WIRE: trace

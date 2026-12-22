@@ -19,8 +19,7 @@ spring:
         jwt:
           jwk-set-uri: https://www.googleapis.com/oauth2/v3/certs
   elasticsearch:
-    rest:
-      uris: http://localhost:9200
+    uris: http://localhost:9200
 security:
   oauth2:
     resource:

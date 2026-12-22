@@ -12,12 +12,8 @@ data:
   raoa.thumbnailDir: /cache
   server.port: "8080"
   server.use-forward-headers: "true"
-  spring.data.elasticsearch.client.reactive.endpoints: raoa-es-http:9200
-  spring.data.elasticsearch.client.reactive.socket-timeout: 1m
-  spring.data.elasticsearch.client.reactive.useSsl: "true"
-  spring.data.elasticsearch.client.reactive.username: elastic
-  spring.elasticsearch.rest.uris: https://raoa-es-http:9200
-  spring.elasticsearch.rest.username: elastic
+  spring.elasticsearch.uris: https://raoa-es-http:9200
+  spring.elasticsearch.username: elastic
 
 ---
 apiVersion: batch/v1
@@ -41,12 +37,7 @@ spec:
           env:
             - name: XDG_CONFIG_HOME
               value: /dumps
-            - name: SPRING_DATA_ELASTICSEARCH_CLIENT_REACTIVE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: elastic
-                  name: raoa-es-elastic-user
-            - name: SPRING_ELASTICSEARCH_REST_PASSWORD
+            - name: SPRING_ELASTICSEARCH_PASSWORD
               valueFrom:
                 secretKeyRef:
                   key: elastic

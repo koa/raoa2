@@ -1,4 +1,4 @@
-// forwards 9200 to ES on 9201, lets the client of version 9 talk to ES 8.15 (header compatible-with) and adds fields that ES 8.15 omits but the 8.18 client requires: _shards in the answer of open
+// forwards 9200 to ES on 9201, refuses compatible-with=9 like ES 8 and adds fields that ES 8.15 omits but the 9.x client requires: _shards in the answer of open
 // point in time, unassigned_primary_shards in the cluster health (health indicator of the coordinator)
 import http from 'node:http';
 // like ES 8 (also the 8.19 of the cluster) it refuses the api version 9 (compatible-with=9) with status 400: the application has to ask for 8 (RaoaElasticConfiguration)
