@@ -63,6 +63,19 @@
     "fullscreen",
     "standalone"
   ],
+  "share_target": {
+    "action": "/next/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "files",
+          "accept": ["image/*", "video/*"]
+        }
+      ]
+    }
+  },
   "categories": [
     "utilities"
   ]

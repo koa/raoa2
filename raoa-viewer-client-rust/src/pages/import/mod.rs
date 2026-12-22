@@ -1,7 +1,10 @@
 //! Import: photos of a directory of this device go to the server, are committed into their albums and can then be
 //! deleted from the device. Needs the file system access api (Chromium).
 
-use crate::utils::fs;
+use crate::utils::{
+    fs,
+    shared::{self, SharedError},
+};
 mod upload;
 
 use crate::{
@@ -67,6 +70,8 @@ enum Notice {
     Fs(#[from] FsError),
     #[error("{0}")]
     Data(#[from] DataAccessError),
+    #[error("{0}")]
+    Shared(#[from] SharedError),
     #[error("Lesen der Uploads: {0}")]
     ReadUploads(StorageError),
     #[error("Speichern der Uploads: {0}")]
@@ -137,6 +142,8 @@ struct Model {
     overall: f64,
     per_file: BTreeMap<Box<str>, f64>,
     without_album: Vec<Box<str>>,
+    /// shared files that are not uploaded yet (the upload failed or no album fits)
+    shared_waiting: usize,
     commit_after: HashSet<Box<str>>,
     /// the running commits per album
     jobs: BTreeMap<Box<str>, Vec<JobInfo>>,
@@ -204,6 +211,8 @@ async fn load_all(ctx: Ctx) {
         Err(e) => ctx.say(Notice::ReadUploads(e)),
     }
     ctx.update(|m| m.loaded = true);
+    // files that another app shared: whoever shared them wants them uploaded
+    upload_shared(ctx).await;
 }
 
 /// A file that is stored as uploaded: name, size and time of the source, to find it again in a directory.
@@ -246,7 +255,7 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
     // what the stored uploads were: those are not sent again
     let stored = ctx.model.borrow().files.clone();
     let mut known = Vec::new();
-    for entry in &stored {
+    for entry in stored.iter().filter(|e| !e.source_directory.is_null()) {
         if fs::can_read(&entry.source_directory).await {
             if let Ok(file) = fs::get_file(&entry.source_file).await {
                 known.push(identity(&file).await);
@@ -263,11 +272,18 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
             pending.push_back((item, file));
         }
     }
-    let total: f64 = pending.iter().map(|(_, f)| f.size()).sum();
     if pending.is_empty() {
         ctx.say(Notice::NoNewFiles);
         return Ok(());
     }
+    upload_pending(ctx, pending).await;
+    Ok(())
+}
+
+/// Uploads the files, several at a time. Returns the names of those that the server stored in an album.
+async fn upload_pending(ctx: &Ctx, pending: VecDeque<(fs::FoundFile, File)>) -> Vec<Box<str>> {
+    let total: f64 = pending.iter().map(|(_, f)| f.size()).sum();
+    let stored_names = Rc::new(RefCell::new(Vec::<Box<str>>::new()));
     ctx.update(|m| {
         m.busy = None;
         m.overall = 0.001;
@@ -282,13 +298,14 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
     for _ in 0..PARALLEL_UPLOADS {
         let (tx, rx) = oneshot::channel::<()>();
         waits.push(rx);
-        let (ctx, queue, done_bytes, in_flight, failed, counter) = (
+        let (ctx, queue, done_bytes, in_flight, failed, counter, stored_names) = (
             ctx.clone(),
             queue.clone(),
             done_bytes.clone(),
             in_flight.clone(),
             failed.clone(),
             counter.clone(),
+            stored_names.clone(),
         );
         spawn_local(async move {
             loop {
@@ -340,6 +357,7 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
                                     source_directory: item.directory,
                                 };
                                 ctx.save(std::slice::from_ref(&entry)).await;
+                                stored_names.borrow_mut().push(entry.filename.clone());
                                 ctx.update(|m| m.files.push(entry));
                             }
                         }
@@ -358,7 +376,66 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
     if !failed.is_empty() {
         ctx.say(Notice::UploadsFailed(failed.into()));
     }
-    Ok(())
+    stored_names.take()
+}
+
+/// Uploads the files that were shared with the client, commits them and removes the uploaded ones from the cache of
+/// the service worker. What fails or fits no album stays there and is offered again at the next visit.
+async fn upload_shared(ctx: Ctx) {
+    let shared = match shared::list().await {
+        Ok(shared) => shared,
+        Err(e) => return ctx.say(e),
+    };
+    if shared.is_empty() {
+        return ctx.update(|m| m.shared_waiting = 0);
+    }
+    ctx.update(|m| {
+        m.uploading = true;
+        m.without_album.clear();
+        m.message = None;
+    });
+    let mut keys = HashMap::new();
+    let mut pending = VecDeque::new();
+    for item in shared.into_vec() {
+        keys.insert(item.name.clone(), item.key);
+        let found = fs::FoundFile {
+            file: wasm_bindgen::JsValue::NULL,
+            directory: wasm_bindgen::JsValue::NULL,
+            name: item.name,
+        };
+        pending.push_back((found, item.file));
+    }
+    let stored = upload_pending(&ctx, pending).await;
+    let uploaded: Vec<Box<str>> = stored.iter().filter_map(|name| keys.get(name).cloned()).collect();
+    if let Err(e) = shared::remove(&uploaded).await {
+        ctx.say(e);
+    }
+    let waiting = keys.len().saturating_sub(uploaded.len());
+    ctx.update(|m| {
+        m.uploading = false;
+        m.overall = 0.0;
+        m.per_file.clear();
+        m.shared_waiting = waiting;
+    });
+    // a shared file goes into its album at once (only the albums of the files that were just uploaded)
+    let mut albums: Vec<Box<str>> = ctx
+        .model
+        .borrow()
+        .files
+        .iter()
+        .filter(|f| stored.contains(&f.filename))
+        .map(|f| f.suggested_album.clone())
+        .collect();
+    albums.sort();
+    albums.dedup();
+    for album in albums {
+        commit(ctx.clone(), album).await;
+    }
+}
+
+/// Stored files of the commit of one album were shared, not picked from a directory: nothing to delete there.
+fn from_directory(file: &UploadedFile) -> bool {
+    !file.source_directory.is_null() && !file.source_directory.is_undefined()
 }
 
 async fn commit(ctx: Ctx, album: Box<str>) {
@@ -501,6 +578,11 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
     ctx.update(|m| m.busy = Some("Lösche …"));
     let mut removed = Vec::new();
     for file in &files {
+        if !from_directory(file) {
+            // shared with the client: no file on this device to delete
+            removed.push(file.file_id.clone());
+            continue;
+        }
         if !fs::request_write(&file.source_directory).await {
             ctx.say(Notice::NoWritePermission);
             break;
@@ -703,26 +785,40 @@ impl Import {
             </Card>
         }
     });
-        let import_card = if fs::supported() {
+        let directory_button = fs::supported().then(|| {
+            html_nested! {<FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={busy} onclick={select} label="Verzeichnis wählen"/></FlexItem>}
+        });
+        let hint = (!fs::supported()).then(|| {
+            html! {<div>{"Dieser Browser kann kein Verzeichnis wählen (Chrome oder Edge am Computer). Fotos und Videos lassen sich aus anderen Apps mit «Teilen» hierher senden, wenn der Client als App installiert ist."}</div>}
+        });
+        let shared_waiting = (m.shared_waiting > 0).then(|| {
+            let ctx = ctx.clone();
+            let onclick = Callback::from(move |_| spawn_local(upload_shared(ctx.clone())));
             html! {
-                <Card>
-                    <CardTitle>{"Daten importieren"}</CardTitle>
-                    <CardBody>
-                        <Stack gutter=true>
-                            <Flex space_items={[SpaceItems::Small]}>
-                                <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={busy} onclick={select} label="Verzeichnis wählen"/></FlexItem>
-                                {for reset_button}
-                            </Flex>
-                            {m.busy.map(|b| html! {<div>{b}</div>})}
-                            {for progress}
-                            {for without_album}
-                            {for albums}
-                        </Stack>
-                    </CardBody>
-                </Card>
+                <Alert inline=true r#type={AlertType::Warning} title={format!("{} geteilte Dateien warten", m.shared_waiting)}>
+                    <p>{"Der Upload ist fehlgeschlagen oder es gibt noch kein passendes Album (Auto-Add-Zeit). Die Dateien bleiben auf diesem Gerät, bis sie hochgeladen sind."}</p>
+                    <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={busy} {onclick} label="Nochmals versuchen"/>
+                </Alert>
             }
-        } else {
-            html! {<Alert inline=true r#type={AlertType::Warning} title="Der Import braucht einen Browser mit Zugriff auf Verzeichnisse (Chrome, Edge)."/>}
+        });
+        let import_card = html! {
+            <Card>
+                <CardTitle>{"Daten importieren"}</CardTitle>
+                <CardBody>
+                    <Stack gutter=true>
+                        <Flex space_items={[SpaceItems::Small]}>
+                            {for directory_button}
+                            {for reset_button}
+                        </Flex>
+                        {for hint}
+                        {m.busy.map(|b| html! {<div>{b}</div>})}
+                        {for progress}
+                        {for shared_waiting}
+                        {for without_album}
+                        {for albums}
+                    </Stack>
+                </CardBody>
+            </Card>
         };
         let on_created = {
             let ctx = ctx.clone();

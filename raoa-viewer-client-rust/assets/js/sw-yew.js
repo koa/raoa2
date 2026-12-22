@@ -3,7 +3,7 @@
 // Keeps the app itself (page, script, wasm, styles under /next/) so that the client starts without a connection.
 // The data (albums, entries, previews) is kept by the app in IndexedDB and the Cache API, not here.
 
-const CACHE = "raoa-next-v2";
+const CACHE = "raoa-next-v3";
 // files of older builds (their names carry a hash) are dropped when the cache grows past this; one build has about
 // 120 files (PatternFly fonts and images), only the albums are big and they are not kept here (cache "thumbnails")
 const MAX_ENTRIES = 300;
@@ -37,9 +37,43 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Web Share Target (manifest `share_target`): the files that another app shares arrive as a POST. They are kept in the
+// cache "raoa-share" (its name has no prefix "raoa-next-", so the cleanup of the app cache leaves it alone; the import
+// page reads and empties it) and the browser is sent on to the import page, which uploads them.
+const SHARE_CACHE = "raoa-share";
+const SHARE_PATH = "/next/share";
+const IMPORT_PATH = "/next/import";
+
+async function receiveShare(request) {
+  try {
+    const form = await request.formData();
+    const cache = await caches.open(SHARE_CACHE);
+    const stamp = Date.now();
+    let index = 0;
+    for (const value of form.getAll("files")) {
+      if (typeof value === "string") {
+        continue;
+      }
+      const headers = {
+        "content-type": value.type || "application/octet-stream",
+        "x-name": encodeURIComponent(value.name || "unbenannt"),
+        "x-last-modified": String(value.lastModified || Date.now()),
+      };
+      await cache.put(new URL(`/next/shared/${stamp}-${index++}`, self.location.origin).href, new Response(value, { headers }));
+    }
+  } catch (e) {
+    // the import page then finds nothing; the files are lost, there is no one to tell here
+  }
+  return Response.redirect(new URL(IMPORT_PATH, self.location.origin).href, 303);
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+  if (request.method === "POST" && url.origin === self.location.origin && url.pathname === SHARE_PATH) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== "GET" || url.origin !== self.location.origin || !url.pathname.startsWith("/next/")) {
     return;
   }

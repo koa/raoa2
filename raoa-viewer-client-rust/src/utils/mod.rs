@@ -3,6 +3,7 @@ pub mod fs;
 pub mod live;
 pub mod locale;
 pub mod online;
+pub mod shared;
 pub mod storage;
 pub mod swiper;
 pub mod unsaved;
