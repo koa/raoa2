@@ -34,7 +34,7 @@ and error (ports, profile `local`, keys, the Elasticsearch proxy). State lives i
 - After a change of the Spring or dependency versions: `viewer.sh`/`coordinator.sh` run `mvn -o`, so the `spring-boot-maven-plugin` of the new version must be in `~/.m2` (fetch it once online with
   the truststore of CLAUDE.md, e.g. `mvn -pl raoa-viewer org.springframework.boot:spring-boot-maven-plugin:<version>:help`; Maven reaches Maven Central, curl and node do not), and `$DEV_ROOT/processor.cp`
   has to be made again (delete it, `coordinator.sh` rebuilds it online/offline), otherwise the local media processor runs with the old jars.
-- `/actuator/health` of the coordinator is DOWN here: ES 8.15.5 does not send `unassigned_primary_shards`, which the 8.18 client requires (like the `_shards` of the PIT answer). Not a fault of the software.
+- `esproxy.mjs` also adds `unassigned_primary_shards` to `/_cluster/health` (ES 8.15 omits it, the 8.18 client requires it): without it the coordinator's `elasticsearch` health indicator, and so its readiness, is DOWN here.
 
 - The superuser is `raoa.superuser` of `application.properties` (`sub` of the token); the ES user of it exists once the coordinator has created it.
 - Without a coordinator run there are no previews: the grid shows file names instead of pictures. Originals, zip and `git clone` work anyway.
