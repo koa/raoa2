@@ -36,7 +36,15 @@
                 if (p === '' || p === '/album') return '/next/albums';
                 if ((m = new RegExp('^/album/' + seg + '$').exec(p))) return '/next/albums/' + m[1];
                 if ((m = new RegExp('^/album/' + seg + '/media/' + seg + '$').exec(p))) return '/next/albums/' + m[1] + '/entry/' + m[2];
-                return null; // die Seite gibt es im neuen Client noch nicht
+                if ((m = new RegExp('^/album/' + seg + '/manage$').exec(p))) return '/next/albums/' + m[1] + '/manage';
+                if (p === '/welcome') return '/next/overview';
+                if (p === '/process-pending-requests') return '/next/admin/requests';
+                if (p === '/manage-users') return '/next/admin/users';
+                if ((m = new RegExp('^/manage-users/user/' + seg + '$').exec(p))) return '/next/admin/users/' + m[1];
+                if (p === '/manage-teams') return '/next/admin/groups';
+                if ((m = new RegExp('^/manage-teams/' + seg + '$').exec(p))) return '/next/admin/groups/' + m[1];
+                if (p === '/import' || p === '/sync' || p === '/presentation') return '/next' + p;
+                return null; // die Seite gibt es im neuen Client nicht (Anmeldung, Zugriff anfragen, Startlisten)
             }
             function toClassic(p) {
                 var m;

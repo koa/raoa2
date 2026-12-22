@@ -194,14 +194,15 @@ enthalten vor allem anderen dasselbe kleine Skript (`PAGE` = `classic` oder `nex
 - Gewählt wird nach `?ui=classic|next` (wird gespeichert und aus der Adresse entfernt), sonst nach dem gespeicherten
   `raoa.ui`, sonst nach dem Standard des Servers (`window.raoaDefaultUi`).
 - Der alte Client leitet nach `/next/…` weiter, wenn die Seite im neuen Client existiert (`toNext`: Alben, Album,
-  Eintrag). Alles andere (Verwaltung, Sync, Import, …) bleibt klassisch, auch bei gespeichertem `next`.
+  Eintrag, Album verwalten, Übersicht, Verwaltung, Sync, Import, Präsentation). Nur Seiten ohne Gegenstück (Anmeldung,
+  Zugriff anfragen, die Startlisten `/svps`) bleiben klassisch, auch bei gespeichertem `next`.
 - Der neue Client kennt alle Seiten und leitet über `toClassic` zurück (`/albums/:id/entry/:e` zu
   `/album/:id/media/:e`, `/overview` zu `/welcome`, …). Die Query bleibt dabei erhalten (§2).
 - `window.raoaUi.switchTo('classic'|'next')` setzt den Wert und lädt die gleiche Seite im anderen Client. Bedienung:
   Menüeintrag „Neue Oberfläche ausprobieren“ im alten Client, Verweis „Klassische Oberfläche“ in der Kopfzeile des
   neuen (`AppRoute::classic_url()`, mit den Filterparametern).
 
-**Standard ohne Wahl:** `viewer.new-ui` (`ViewerProperties.isNewUi()`, Standard `false`) bestimmt nur noch den Standard
+**Standard ohne Wahl:** `viewer.new-ui` (`ViewerProperties.isNewUi()`, Standard `true`: der neue Client) bestimmt nur noch den Standard
 für Anwender ohne gespeicherten Wert. Der Viewer liefert ihn als `/ui-default.js` (`window.raoaDefaultUi`, no-cache).
 Zum Abschalten des alten Clients wird der Standard `next` und später der alte Client entfernt.
 

@@ -10,7 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "raoa.viewer")
 @Data
 public class ViewerProperties {
-    private boolean newUi = false;
+    private boolean newUi = true;
     private ClientProperties clientProperties = new ClientProperties();
     /** Identity providers besides Google whose tokens are accepted (see AuthProvidersConfig). */
     private List<AuthProvider> authProviders = new ArrayList<>();

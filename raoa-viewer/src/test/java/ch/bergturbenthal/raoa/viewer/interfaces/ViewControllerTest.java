@@ -33,4 +33,9 @@ class ViewControllerTest {
         assertEquals("window.raoaDefaultUi = \"classic\";\n", controller(false).defaultUi().getBody());
         assertEquals("window.raoaDefaultUi = \"next\";\n", controller(true).defaultUi().getBody());
     }
+
+    @Test
+    void newClientIsTheDefault() {
+        assertEquals(true, new ch.bergturbenthal.raoa.viewer.properties.ViewerProperties().isNewUi());
+    }
 }
