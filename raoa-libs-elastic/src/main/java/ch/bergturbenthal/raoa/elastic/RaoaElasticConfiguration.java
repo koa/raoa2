@@ -6,7 +6,11 @@ import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.RaoaLibConfiguration;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
+import co.elastic.clients.transport.rest5_client.low_level.Rest5ClientBuilder;
+import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
+import org.apache.hc.core5.http.Header;
 import org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchProperties;
+import org.springframework.boot.elasticsearch.autoconfigure.Rest5ClientBuilderCustomizer;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -43,6 +47,32 @@ public class RaoaElasticConfiguration {
                 Stream.of(new ObjectIdToString(), new StringToObjectId(), new InstantLongWriter(),
                         new InstantLongReader(), new InstantIntegerReader(), new InstantDoubleReader()),
                 Jsr310Converters.getConvertersToRegister().stream()).collect(Collectors.toList()));
+    }
+
+    /**
+     * The 9.x client asks for the api of version 9 (<code>compatible-with=9</code> in Accept and Content-Type), which
+     * Elasticsearch 8 refuses with a status 400 (seen as "[es/indices.exists] Expecting a response body"). Version 8 is
+     * understood by Elasticsearch 8 and 9, so the cluster can be updated independently of the application.
+     */
+    @Bean
+    Rest5ClientBuilderCustomizer elasticsearchCompatibleWithEight() {
+        return new Rest5ClientBuilderCustomizer() {
+            @Override
+            public void customize(final Rest5ClientBuilder builder) {
+            }
+
+            @Override
+            public void customize(final HttpAsyncClientBuilder builder) {
+                builder.addRequestInterceptorLast((request, entity, context) -> {
+                    for (final String name : new String[] { "Accept", "Content-Type" }) {
+                        final Header header = request.getFirstHeader(name);
+                        if (header != null && header.getValue().contains("compatible-with=9"))
+                            request.setHeader(name,
+                                    header.getValue().replace("compatible-with=9", "compatible-with=8"));
+                    }
+                });
+            }
+        };
     }
 
     @Bean
