@@ -1,5 +1,5 @@
 use crate::{
-    data::DataAccess,
+    data::{storage::AlbumDetails, DataAccess},
     pages::app::routing::{AlbumRoute, AppRoute, FnchRoute},
 };
 use patternfly_yew::prelude::{Dropdown, MenuAction, MenuGroup, MenuLink};
@@ -37,19 +37,35 @@ pub enum CompetitionMenuMessage {
     Router(RouterContext<AppRoute>),
 }
 
+impl Sources {
+    fn of(album: &AlbumDetails) -> Self {
+        Self {
+            fnch: album.fnch_album_id.as_ref().map(|e| e.to_string()),
+            timescoring: album.timescoring_event.is_some(),
+        }
+    }
+}
+
 impl CompetitionMenu {
     fn check(&self, ctx: &Context<Self>) {
         let Some(access) = self.access.clone() else { return };
         let id = ctx.props().id.clone();
+        // the stored details answer at once (also offline) ...
+        ctx.link().send_future_batch({
+            let (access, id) = (access.clone(), id.clone());
+            async move {
+                match access.album_data(&id).await {
+                    Ok(Some(album)) => vec![CompetitionMenuMessage::Sources(id, Sources::of(&album))],
+                    _ => Vec::new(),
+                }
+            }
+        });
+        // ... and the server has the last word: the stored labels stay as they were when the album list did not
+        // load since a label was changed (the list refreshes only albums whose version changed), so a removed
+        // label kept its entry in the menu for good
         ctx.link().send_future_batch(async move {
-            match access.album_data(&id).await {
-                Ok(Some(album)) => vec![CompetitionMenuMessage::Sources(
-                    id,
-                    Sources {
-                        fnch: album.fnch_album_id.map(|e| e.to_string()),
-                        timescoring: album.timescoring_event.is_some(),
-                    },
-                )],
+            match access.refresh_album_details(&id).await {
+                Ok(Some(album)) => vec![CompetitionMenuMessage::Sources(id, Sources::of(&album))],
                 _ => Vec::new(),
             }
         });
