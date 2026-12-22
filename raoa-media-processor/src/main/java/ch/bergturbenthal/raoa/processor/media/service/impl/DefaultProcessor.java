@@ -15,9 +15,8 @@ import com.adobe.internal.xmp.XMPMetaFactory;
 import com.drew.lang.Charsets;
 import lombok.Cleanup;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.imaging.ImageReadException;
-import org.apache.commons.imaging.ImageWriteException;
 import org.apache.commons.imaging.Imaging;
+import org.apache.commons.imaging.ImagingException;
 import org.apache.commons.imaging.common.ImageMetadata;
 import org.apache.commons.imaging.formats.jpeg.JpegImageMetadata;
 import org.apache.commons.imaging.formats.jpeg.exif.ExifRewriter;
@@ -131,10 +130,10 @@ public class DefaultProcessor implements Processor {
         return Tuples.of(ImageIO.read(file), false);
     }
 
-    private static TiffOutputSet copy(final TiffOutputSet in) throws ImageWriteException {
+    private static TiffOutputSet copy(final TiffOutputSet in) throws ImagingException {
         final TiffOutputSet out = new TiffOutputSet(in.byteOrder);
         for (TiffOutputDirectory inDir : in.getDirectories()) {
-            final TiffOutputDirectory outDir = new TiffOutputDirectory(inDir.type, in.byteOrder);
+            final TiffOutputDirectory outDir = new TiffOutputDirectory(inDir.getType(), in.byteOrder);
             out.addDirectory(outDir);
             for (TiffOutputField inField : inDir.getFields()) {
                 outDir.add(inField);
@@ -227,7 +226,7 @@ public class DefaultProcessor implements Processor {
                                                                         .map(m -> {
                                                                             try {
                                                                                 return m.getOutputSet();
-                                                                            } catch (ImageWriteException e) {
+                                                                            } catch (ImagingException e) {
                                                                                 throw new RuntimeException(e);
                                                                             }
                                                                         });
@@ -292,7 +291,7 @@ public class DefaultProcessor implements Processor {
     private boolean createImageThumbnails(final UUID albumId, final ObjectId entryId, final BufferedImage image,
             final Optional<TiffOutputSet> optionalTiffOutputSet,
             final Collection<ThumbnailFilenameService.FileAndScale> remainingFiles, final int orientation)
-            throws ImageWriteException, IOException, ImageReadException {
+            throws IOException {
         final int width = image.getWidth();
         final int height = image.getHeight();
         int maxLength = Math.max(width, height);
