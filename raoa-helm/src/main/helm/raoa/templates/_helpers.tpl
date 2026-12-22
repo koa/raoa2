@@ -118,6 +118,9 @@ management.server.port: {{.Values.managementPort | quote}}
 server.port: {{.Values.containerPort | quote}}
 grpc.port: {{.Values.grpcPort | quote}}
 management.endpoint.health.show-details: always
+# the probes of the pods ask /actuator/health/readiness and /actuator/health/liveness (Spring switches the groups on by itself
+# on Kubernetes, this makes it explicit)
+management.endpoint.health.probes.enabled: "true"
 management.endpoint.health.show-components: always
 raoa.repository: /data
 raoa.thumbnail-dir: /cache

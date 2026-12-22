@@ -120,6 +120,7 @@
 - Grafana dashboard: `templates/dashboard-raoa.yaml` (`monitoring.dashboard.enabled`, default off because raoa-prod has its own
   copy under the name `raoa`): downloads per user, autoscaling (needs kube-state-metrics), CPU, heap, album scan and preview cleanup.
   The legends are Helm-escaped (`{{`{{user}}`}}`), render it with `helm template` and parse the JSON when changing it.
+- Probes of coordinator and media-processor jobs: coordinator readiness `/actuator/health/readiness`, liveness `/actuator/health/liveness`, the job pod liveness `/actuator/health/liveness` (the plain `/actuator/health` also reports Elasticsearch, so a broken ES would restart the pods; the groups only hold the state of the application). `management.endpoint.health.probes.enabled` is set in the common helm config and in the coordinator properties.
 - Probes of the viewer pod: `/actuator/health/readiness` (readinessState, elasticSearch and `albumList`: down until the
   list of the albums has been read once) and `/actuator/health/liveness` (livenessState, elasticSearch). The group
   members are named in `application.properties`; a name that does not exist stops the application at the start.

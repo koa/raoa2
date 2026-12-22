@@ -59,7 +59,7 @@ data:
                 livenessProbe:
                   httpGet:
                     port: {{ .Values.managementPort }}
-                    path: /actuator/health
+                    path: /actuator/health/liveness
                   initialDelaySeconds: 90
                   failureThreshold: 20
                   periodSeconds: 5
