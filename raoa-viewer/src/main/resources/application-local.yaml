@@ -18,12 +18,6 @@ spring:
           instances:
             raoa-thumbnailer:
               - uri: http://127.0.0.1:8081/
-  data:
-    elasticsearch:
-      client:
-        reactive:
-          endpoints: 127.0.0.1:9200
-          socket-timeout: 1m
   elasticsearch:
     uris: http://127.0.0.1:9200
 raoa:

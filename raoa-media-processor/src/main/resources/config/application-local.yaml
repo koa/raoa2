@@ -8,12 +8,6 @@ spring:
         enable-api: false
   main:
     web-application-type: none
-  data:
-    elasticsearch:
-      client:
-        reactive:
-          endpoints: 127.0.0.1:9200
-          socket-timeout: 1m
   elasticsearch:
     uris: http://127.0.0.1:9200
 raoa:

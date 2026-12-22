@@ -71,33 +71,13 @@ data:
                   # is not the one of the init container, a file mounted over lib/security would not be read
                   - name: JAVA_TOOL_OPTIONS
                     value: {{ printf "-Djavax.net.ssl.trustStore=/security/cacerts -Djavax.net.ssl.trustStorePassword=changeit%s" (ternary (printf " -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=localhost:%d" (int .Values.debug.port)) "" .Values.debug.enabled) | quote }}
-                  - name: SPRING_DATA_ELASTICSEARCH_PASSWORD
-                    valueFrom:
-                      secretKeyRef:
-                        name: {{ include "raoa.fullname" . }}-es-elastic-user
-                        key: elastic
                   - name: SPRING_ELASTICSEARCH_PASSWORD
-                    valueFrom:
-                      secretKeyRef:
-                        name: {{ include "raoa.fullname" . }}-es-elastic-user
-                        key: elastic
-                  - name: SPRING_DATA_ELASTICSEARCH_CLIENT_REACTIVE_PASSWORD
-                    valueFrom:
-                      secretKeyRef:
-                        name: {{ include "raoa.fullname" . }}-es-elastic-user
-                        key: elastic
-                  - name: SPRING_ELASTICSEARCH_REST_PASSWORD
                     valueFrom:
                       secretKeyRef:
                         name: {{ include "raoa.fullname" . }}-es-elastic-user
                         key: elastic
                   - name: SPRING_APPLICATION_NAME
                     value: {{ include "raoa.fullname" . }}-media-processor
-                  - name: SPRING_DATA_ELASTICSEARCH_CLIENT_REACTIVE_PASSWORD
-                    valueFrom:
-                      secretKeyRef:
-                        key: elastic
-                        name: {{ include "raoa.fullname" . }}-es-elastic-user
                   - name: JAVA_TOOL_OPTION
                     value: "-Dfile.encoding=UTF8"
                   - name: LANG

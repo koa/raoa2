@@ -111,16 +111,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "raoa.fullname" . }}-es-elastic-user
                   key: elastic
-            - name: SPRING_DATA_ELASTICSEARCH_CLIENT_REACTIVE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "raoa.fullname" . }}-es-elastic-user
-                  key: elastic
-            - name: SPRING_ELASTICSEARCH_REST_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "raoa.fullname" . }}-es-elastic-user
-                  key: elastic
             - name: SPRING_APPLICATION_NAME
               value: {{ include "raoa.fullname" . }}-coordinator
           volumeMounts:
