@@ -360,8 +360,10 @@ impl Component for AlbumResults {
             Some(Ok(loaded)) => loaded.clone(),
         };
         let Some(results) = &loaded.results else {
+            // the menu offers this page whenever the label is set, so a missing answer is mostly the source: the
+            // viewer cannot reach it or it does not know the event (the label itself is checked in the settings)
             return html! {<div class="pf-v6-u-p-md">{format!(
-                "Für das Album „{}“ sind keine Ergebnisse hinterlegt (Label „{TIMESCORING_EVENT}“ in den Albumeinstellungen).",
+                "Für das Album „{}“ konnten keine Ergebnisse geladen werden: die Quelle ist nicht erreichbar oder kennt das Event nicht. Das Label „{TIMESCORING_EVENT}“ steht in den Albumeinstellungen.",
                 loaded.name
             )}</div>};
         };

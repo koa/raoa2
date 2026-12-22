@@ -285,14 +285,20 @@ impl Component for AlbumManage {
                     let result = save(&access, &id, &before, &edit).await;
                     if result.is_ok() {
                         // the stored details (title in the header, album list) follow
-                        // the server writes the new title into its index a few seconds after the change
+                        // the server writes the new title and labels into its index a few seconds after the change:
+                        // ask again until the stored details match what was saved (a changed label alone, say the
+                        // timescoring event, left the stored details with the old label after the first answer)
                         let wanted = edit.name.trim().to_string();
+                        let (fnch, timescoring) = (edit.fnch.trim().to_string(), edit.timescoring.trim().to_string());
                         spawn_local(async move {
                             for _ in 0..10 {
-                                match access.refresh_album_details(&id).await {
-                                    Ok(Some(name)) if *name == *wanted => break,
-                                    Ok(_) if wanted.is_empty() => break,
-                                    _ => {}
+                                if let Ok(Some(album)) = access.refresh_album_details(&id).await {
+                                    if (wanted.is_empty() || *album.name == *wanted)
+                                        && album.fnch_album_id.as_deref().unwrap_or_default() == fnch
+                                        && album.timescoring_event.as_deref().unwrap_or_default() == timescoring
+                                    {
+                                        break;
+                                    }
                                 }
                                 yew::platform::time::sleep(std::time::Duration::from_secs(3)).await;
                             }

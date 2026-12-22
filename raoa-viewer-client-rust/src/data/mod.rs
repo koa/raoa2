@@ -293,13 +293,10 @@ impl DataAccess {
     }
 
     /// Reads the details of an album from the server again and stores them (title, labels, cover).
-    /// Returns the name the server gives now.
-    pub async fn refresh_album_details(&self, album_id: &str) -> Result<Option<Box<str>>, DataAccessError> {
+    /// Returns the details the server gives now.
+    pub async fn refresh_album_details(&self, album_id: &str) -> Result<Option<AlbumDetails>, DataAccessError> {
         if let Some(token) = self.valid_token_str().await {
-            return Ok(self
-                .fetch_album_by_id(token.as_ref(), album_id)
-                .await?
-                .map(|album| album.name));
+            return self.fetch_album_by_id(token.as_ref(), album_id).await;
         }
         Ok(None)
     }
