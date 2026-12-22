@@ -1,15 +1,10 @@
-// forwards 9200 to ES on 9201, refuses compatible-with=9 like ES 8 and adds fields that ES 8.15 omits but the 9.x client requires: _shards in the answer of open
+// forwards 9200 to ES on 9201, lets the client of version 9 talk to ES 8.15 (header compatible-with) and adds fields that ES 8.15 omits but the 9.x client requires: _shards in the answer of open
 // point in time, unassigned_primary_shards in the cluster health (health indicator of the coordinator)
 import http from 'node:http';
-// like ES 8 (also the 8.19 of the cluster) it refuses the api version 9 (compatible-with=9) with status 400: the application has to ask for 8 (RaoaElasticConfiguration)
-const isNine = (v) => typeof v === 'string' && /compatible-with=9/.test(v);
+// the 9.x client asks for the api of version 9 (compatible-with=9), which every ES 8 (so the ES 8.15 here) refuses with status 400; the cluster runs ES 9
+const downgrade = (v) => typeof v === 'string' ? v.replace(/compatible-with=9/g, 'compatible-with=8') : v;
 http.createServer((req, res) => {
-  if (isNine(req.headers.accept) || isNine(req.headers['content-type'])) {
-    res.writeHead(400, {'content-type': 'application/json'});
-    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({error: {type: 'media_type_header_exception', reason: 'Accept version must be either version 8 or 7, but found 9'}, status: 400}));
-    return;
-  }
-  const headers = {...req.headers};
+  const headers = {...req.headers, accept: downgrade(req.headers.accept), 'content-type': downgrade(req.headers['content-type'])};
   for (const k of ['accept', 'content-type']) if (headers[k] === undefined) delete headers[k];
   const up = http.request({host: '127.0.0.1', port: 9201, method: req.method, path: req.url, headers}, r => {
     if (req.method === 'GET' && /^\/_cluster\/health/.test(req.url)) {
