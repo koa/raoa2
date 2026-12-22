@@ -123,7 +123,7 @@ data:
                   {{- toYaml .Values.processorResources | nindent 18 }}
             initContainers:
             - name: import-ca-certs
-              image: eclipse-temurin:21-jre
+              image: eclipse-temurin:25-jre
               volumeMounts:
                 - mountPath: /ca
                   name: ca

@@ -31,6 +31,8 @@ and error (ports, profile `local`, keys, the Elasticsearch proxy). State lives i
 
 ## Good to know
 
+- The coordinator makes previews of **all** albums in the background: the sample albums fill about 66 GB of `$RAOA_DIR/thumbnails`, which filled the disk of the sandbox once (git then failed with "Out of diskspace"). Start it only when previews are needed (`coordinator.sh stop` afterwards) and delete `$RAOA_DIR/thumbnails` when done; they are made again.
+
 - After a change of the Spring or dependency versions: `viewer.sh`/`coordinator.sh` run `mvn -o`, so the `spring-boot-maven-plugin` of the new version must be in `~/.m2` (fetch it once online with
   the truststore of CLAUDE.md, e.g. `mvn -pl raoa-viewer org.springframework.boot:spring-boot-maven-plugin:<version>:help`; Maven reaches Maven Central, curl and node do not), and `$DEV_ROOT/processor.cp`
   has to be made again (delete it, `coordinator.sh` rebuilds it online/offline), otherwise the local media processor runs with the old jars.

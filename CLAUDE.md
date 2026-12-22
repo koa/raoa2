@@ -230,7 +230,7 @@
   scale back to 0 afterwards. Mounts read-only (`toolbox.readOnly: false` to try a repack). Not to be confused with `debug`
   (that switches on the Java debugger of viewer and coordinator).
 
-- Java: viewer and coordinator are built for **Java 25** (`java.version` in their poms; the base image of the viewer is `gcr.io/distroless/java25-debian13`, that of the coordinator `eclipse-temurin:25-jre`, both set as `from` of jib, because jib 3.4.5 knows no default for 25). The libraries and the media processor stay at **21** (`release 21` runs on 25) until `ghcr.io/koa/raoa-processor-base/distroless-java-dcraw` (another repository) has Java 25: then raise `java.version` in the root pom and the init container of the jobs (`configmap-coordinator.yaml`). Since JDK 23 javac runs annotation processors (Lombok) only on request: the root pom sets `<proc>full</proc>` for the compiler plugin. The distroless base has no shell: the viewer must not start other programs.
+- Java: all modules are built for **Java 25** (`java.version` in the root pom). Base images (`from` of jib, jib 3.4.5 knows no default for 25): viewer `gcr.io/distroless/java25-debian13` (no shell: the viewer must not start other programs), coordinator `eclipse-temurin:25-jre`, media processor `ghcr.io/koa/raoa-processor-base/distroless-java-dcraw` pinned by digest (repository `koa/raoa-processor-base`, Ubuntu 24.04 with `openjdk-25-jre-headless`, dcraw and ffmpeg of jrottenberg; after a change of that repository take the digest from the run of its workflow and put it into `raoa-media-processor/pom.xml`). Since JDK 23 javac runs annotation processors (Lombok) only on request: the root pom sets `<proc>full</proc>` for the compiler plugin.
 
 ## Environment
 
