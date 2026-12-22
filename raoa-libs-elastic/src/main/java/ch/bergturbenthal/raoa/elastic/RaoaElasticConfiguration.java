@@ -6,7 +6,7 @@ import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.RaoaLibConfiguration;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
-import org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchProperties;
+import org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -40,8 +40,8 @@ public class RaoaElasticConfiguration {
     public ElasticsearchCustomConversions elasticsearchCustomConversions() {
         Jsr310Converters.getConvertersToRegister();
         return new ElasticsearchCustomConversions(Stream.concat(
-                Stream.of(new ObjectIdToString(), new StringToObjectId(), new InstantLongReader(),
-                        new InstantIntegerReader(), new InstantDoubleReader()),
+                Stream.of(new ObjectIdToString(), new StringToObjectId(), new InstantLongWriter(),
+                        new InstantLongReader(), new InstantIntegerReader(), new InstantDoubleReader()),
                 Jsr310Converters.getConvertersToRegister().stream()).collect(Collectors.toList()));
     }
 
@@ -70,6 +70,19 @@ public class RaoaElasticConfiguration {
         @Override
         public ObjectId convert(final String source) {
             return ObjectId.fromString(source);
+        }
+    }
+
+    /**
+     * The fields of an instant are mapped as numbers (epoch milliseconds) in the existing indices. The JSON mapper of
+     * Spring Data Elasticsearch 6 (Jackson 3) would write an instant as an ISO text, which these fields refuse.
+     */
+    @WritingConverter
+    static class InstantLongWriter implements Converter<Instant, Long> {
+
+        @Override
+        public Long convert(final Instant source) {
+            return source.toEpochMilli();
         }
     }
 

@@ -2,7 +2,7 @@ package ch.bergturbenthal.raoa.viewer.service.impl;
 
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.actuate.health.Status;
+import org.springframework.boot.health.contributor.Status;
 
 import java.lang.reflect.Proxy;
 import java.util.concurrent.atomic.AtomicBoolean;

@@ -46,3 +46,4 @@ and error (ports, profile `local`, keys, the Elasticsearch proxy). State lives i
 - The sandbox Chromium saves a download with a non-ascii `filename*` as "download" (it fails to decode any UTF-8 name here, also in the minimal case);
   a real browser does not. Do not change the server for it.
 - Stop only what this setup started (`stack.sh down` uses the pid files); other java/node processes in the sandbox may belong to something else.
+- `esproxy.mjs` rewrites the request headers `compatible-with=9` to `8` (Spring Boot 4 brings the 9.x client, ES 8.15.5 refuses it).
