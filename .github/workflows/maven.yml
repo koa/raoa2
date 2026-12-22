@@ -25,10 +25,11 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - uses: fregante/setup-git-user@v1
-      - name: Set up JDK 1.21
-        uses: actions/setup-java@v1
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
         with:
-          java-version: 1.21
+          distribution: temurin
+          java-version: 25
       # restore and save are separate so that the downloads are kept when the build fails: a run that fails after
       # Maven Central answered 429 would otherwise leave nothing, and every retry would start cold
       - uses: actions/cache/restore@v4

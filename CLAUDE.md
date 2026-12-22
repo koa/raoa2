@@ -230,6 +230,8 @@
   scale back to 0 afterwards. Mounts read-only (`toolbox.readOnly: false` to try a repack). Not to be confused with `debug`
   (that switches on the Java debugger of viewer and coordinator).
 
+- Java: viewer and coordinator are built for **Java 25** (`java.version` in their poms; the base image of the viewer is `gcr.io/distroless/java25-debian13`, that of the coordinator `eclipse-temurin:25-jre`, both set as `from` of jib, because jib 3.4.5 knows no default for 25). The libraries and the media processor stay at **21** (`release 21` runs on 25) until `ghcr.io/koa/raoa-processor-base/distroless-java-dcraw` (another repository) has Java 25: then raise `java.version` in the root pom and the init container of the jobs (`configmap-coordinator.yaml`). Since JDK 23 javac runs annotation processors (Lombok) only on request: the root pom sets `<proc>full</proc>` for the compiler plugin. The distroless base has no shell: the viewer must not start other programs.
+
 ## Environment
 
 - Claude runs in a Podman container; anything written outside the project directory (including
@@ -268,6 +270,7 @@
 - Helm gibt es über nix: `nix shell nixpkgs#kubernetes-helm -c helm template t raoa-helm/src/main/helm/raoa [--set …]` rendert das Chart
   (vor einer Änderung an Templates oder Values prüfen, z. B. die ConfigMaps und das Job-Template des Koordinators).
 - Tests, die einen lokalen Port öffnen (`TimescoringServiceFetchTest`), brauchen in der Sandbox `-DargLine=-Djava.net.preferIPv4Stack=true` (sonst `Bind Permission denied`).
+- JDK 25 gibt es über nix: `nix shell nixpkgs#jdk25`; `JAVA_HOME` auf `<store path>/lib/openjdk` setzen und den Truststore (siehe oben) aus dessen `lib/security/cacerts` machen. `mvn clean` geht offline nicht (maven-clean-plugin fehlt): `target/classes` und `target/test-classes` der Module von Hand löschen, sonst meldet der Compiler "Nothing to compile" und der alte Bytecode bleibt.
 - Danach `mvn -DskipTests -Dskip.installnodenpm -Dskip.npm -Dexec.skip=true -pl raoa-viewer-client,raoa-viewer-client-rust install`,
   dann die übrigen Module mit `install` und `raoa-viewer` mit `compile`/`test`.
 
@@ -311,8 +314,9 @@
   (falsches Zertifikat, `PKIX path building failed` beim Laden der Schlüssel).
 - Elasticsearch (ECK, selbstsigniertes Zertifikat) wird über den Init-Container `import-ca-certs` vertraut (Viewer,
   Koordinator, Jobs): er legt ein `cacerts` mit der ES-CA in `/opt/java/openjdk/lib/security`. Die CA kommt aus dem Secret
-  `<name>-es-http-certs-public` (HTTP-CA, `ca.crt`); `<name>-es-remote-ca` ist die CA der Transportschicht und passt nicht. Der Init-Container nutzt dieselbe Java-Version
-  wie die Anwendung (`eclipse-temurin:21-jre`), denn er kopiert `lib/security` samt `java.security` in den Pod. Ein JVM-weites
+  `<name>-es-http-certs-public` (HTTP-CA, `ca.crt`); `<name>-es-remote-ca` ist die CA der Transportschicht und passt nicht. Der Init-Container des Koordinators nutzt dieselbe Java-Version
+  wie die Anwendung (`eclipse-temurin:25-jre`), denn er kopiert `lib/security` samt `java.security` in den Pod; der des Viewers
+  (Distroless-Image, anderes Java-Home) legt nur `/security/cacerts` an und der Viewer nennt es per `JAVA_TOOL_OPTIONS`. Ein JVM-weites
   Trust-All gibt es nicht mehr; neue Pods mit ES-Zugriff brauchen denselben Init-Container.
   Die Job-Pods des Media-Processors (Basis-Image distroless, anderes Java-Home als `/opt/java/openjdk`) lesen die gemountete
   `lib/security` nicht: sie bekommen den Truststore über `JAVA_TOOL_OPTIONS` (`-Djavax.net.ssl.trustStore=/security/cacerts`).

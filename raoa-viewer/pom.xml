@@ -10,6 +10,11 @@
     <version>0.0.45-SNAPSHOT</version>
     <name>raoa-viewer</name>
     <description>Viewer for RAoA</description>
+    <properties>
+        <!-- runs on Java 25; the libraries and the media processor stay at 21 until the base image of the processor has Java 25 -->
+        <java.version>25</java.version>
+        <maven-compiler-plugin.jdk>25</maven-compiler-plugin.jdk>
+    </properties>
 
     <dependencies>
         <dependency>
@@ -167,6 +172,11 @@
                     </execution>
                 </executions>
                 <configuration>
+                    <!-- distroless: no shell, no package manager; the viewer starts no other program. The truststore with the CA of
+                         Elasticsearch is given by -Djavax.net.ssl.trustStore (helm), the java home of this image is not the one of temurin -->
+                    <from>
+                        <image>gcr.io/distroless/java25-debian13</image>
+                    </from>
                     <to>
                         <image>${docker.host}/raoa-viewer</image>
                         <tags>

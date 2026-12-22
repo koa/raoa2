@@ -8,6 +8,11 @@
         <artifactId>parent</artifactId>
         <version>0.0.45-SNAPSHOT</version>
     </parent>
+    <properties>
+        <!-- runs on Java 25; the libraries and the media processor stay at 21 until the base image of the processor has Java 25 -->
+        <java.version>25</java.version>
+        <maven-compiler-plugin.jdk>25</maven-compiler-plugin.jdk>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>ch.bergturbenthal.raoa2</groupId>
@@ -82,6 +87,9 @@
                     </execution>
                 </executions>
                 <configuration>
+                    <from>
+                        <image>eclipse-temurin:25-jre</image>
+                    </from>
                     <to>
                         <image>${docker.host}/raoa-job-koordinator</image>
                         <tags>

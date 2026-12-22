@@ -32,7 +32,7 @@ spec:
       initContainers:
         # trust the CA of the Elasticsearch (ECK), see RaoaElasticConfiguration
         - name: import-ca-certs
-          image: eclipse-temurin:21-jre
+          image: eclipse-temurin:25-jre
           volumeMounts:
             - mountPath: /ca
               name: ca
@@ -75,17 +75,16 @@ spec:
           env:
             - name: XDG_CONFIG_HOME
               value: /dumps
-            {{- $javaOptions := list }}
+            {{- /* the java home of the distroless image is not the one of temurin: the truststore with the CA of Elasticsearch is named */ -}}
+            {{- $javaOptions := list "-Djavax.net.ssl.trustStore=/security/cacerts" "-Djavax.net.ssl.trustStorePassword=changeit" }}
             {{- if .Values.preferIpv6 }}
             {{- $javaOptions = append $javaOptions "-Djava.net.preferIPv6Addresses=true" }}
             {{- end }}
             {{- if .Values.debug.enabled }}
             {{- $javaOptions = append $javaOptions (printf "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=localhost:%d" (int .Values.debug.port)) }}
             {{- end }}
-            {{- if $javaOptions }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ join " " $javaOptions | quote }}
-            {{- end }}
             - name: SPRING_ELASTICSEARCH_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -112,7 +111,7 @@ spec:
               name: data
             - mountPath: /dumps
               name: dumps
-            - mountPath: /opt/java/openjdk/lib/security
+            - mountPath: /security
               name: security
           resources:
             {{- toYaml .Values.viewerResources | nindent 12 }}
