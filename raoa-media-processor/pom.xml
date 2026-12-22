@@ -41,7 +41,7 @@
         <dependency>
             <groupId>org.eclipse.jgit</groupId>
             <artifactId>org.eclipse.jgit</artifactId>
-            <version>7.3.0.202506031305-r</version>
+            <version>8.0.0.202612020050-r</version>
         </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
