@@ -3,7 +3,7 @@ kind: Elasticsearch
 metadata:
   name: {{ include "raoa.fullname" . }}
 spec:
-  version: 8.19.3
+  version: 9.2.8
   updateStrategy:
     changeBudget:
       maxSurge: 3
