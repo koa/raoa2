@@ -17,7 +17,7 @@
   build (several minutes). Changing `Cargo.lock` keeps the older cache as a base (incremental build).
   The Maven cache is restored and saved in two steps (`cache/restore`, `cache/save` with `if: always()`), so the
   downloads survive a failed run. The release calls the plugin by its full name
-  (`org.apache.maven.plugins:maven-release-plugin:3.0.1:prepare`, version also in the pom): with the short `release:`
+  (`org.apache.maven.plugins:maven-release-plugin:3.3.1:prepare`, version also in the pom): with the short `release:`
   Maven asks every plugin group of the spring boot parent for its `maven-metadata.xml`, and Maven Central answers 429 to
   that on the runners (`No plugin found for prefix 'release'`); a failed release run is repeated with "Run workflow".
 ## Releases

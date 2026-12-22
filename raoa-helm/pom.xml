@@ -39,7 +39,7 @@
                     </execution>
                 </executions>
                 <groupId>io.kokuwa.maven</groupId>
-                <version>6.6.1</version>
+                <version>6.17.0</version>
             </plugin>
         </plugins>
     </build>

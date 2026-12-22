@@ -104,7 +104,7 @@ jobs:
           if [ -n "$DEVELOPMENT_VERSION" ]; then args+=("-DdevelopmentVersion=$DEVELOPMENT_VERSION"); fi
           # the full name of the plugin: with the short `release:` Maven asks every plugin group of the spring boot parent
           # for its maven-metadata.xml, and Maven Central answers 429 to that on the runners ("No plugin found for prefix")
-          release=org.apache.maven.plugins:maven-release-plugin:3.0.1
+          release=org.apache.maven.plugins:maven-release-plugin:3.3.1
           mvn --batch-mode $release:prepare $release:perform "${args[@]}" --file pom.xml
           echo "Released $(git describe --tags --abbrev=0 2>/dev/null || echo '(tag unknown)')" >> "$GITHUB_STEP_SUMMARY"
         env:
