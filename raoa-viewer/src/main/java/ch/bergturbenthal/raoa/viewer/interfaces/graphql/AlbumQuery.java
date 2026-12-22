@@ -14,6 +14,7 @@ import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
 import ch.bergturbenthal.raoa.viewer.model.graphql.UserReference;
 import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
 import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
+import ch.bergturbenthal.raoa.viewer.service.impl.FnchService;
 import ch.bergturbenthal.raoa.viewer.service.impl.TimescoringService;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
@@ -42,10 +43,13 @@ public class AlbumQuery {
     private final DataViewService dataViewService;
     private final AlbumList albumList;
     private final TimescoringService timescoringService;
+    private final FnchService fnchService;
     private final MediaUrlSigner mediaUrlSigner;
 
     public AlbumQuery(final DataViewService dataViewService, final AlbumList albumList,
-            final TimescoringService timescoringService, final MediaUrlSigner mediaUrlSigner) {
+            final TimescoringService timescoringService, final FnchService fnchService,
+            final MediaUrlSigner mediaUrlSigner) {
+        this.fnchService = fnchService;
         this.mediaUrlSigner = mediaUrlSigner;
         this.dataViewService = dataViewService;
         this.albumList = albumList;
@@ -56,6 +60,12 @@ public class AlbumQuery {
     @SchemaMapping(typeName = TYPE_NAME)
     public Mono<String> timescoring(Album album) {
         return albumList.getAlbum(album.getId()).flatMap(timescoringService::load);
+    }
+
+    /** The stored riders of the event of the album (label fnch-competition-id), read from the source when due. */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public Mono<String> fnch(Album album) {
+        return albumList.getAlbum(album.getId()).flatMap(fnchService::load);
     }
 
     /**

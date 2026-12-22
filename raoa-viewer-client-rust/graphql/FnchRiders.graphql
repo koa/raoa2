@@ -1,0 +1,6 @@
+query FnchRiders($albumId: ID!) {
+    albumById(id: $albumId) {
+        id
+        fnch
+    }
+}

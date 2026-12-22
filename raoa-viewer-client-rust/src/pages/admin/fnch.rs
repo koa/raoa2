@@ -3,7 +3,9 @@
 //! the album.
 
 use crate::data::{
-    server_api::graphql::model::{admin_update_credentials, fnch_data, AdminUpdateCredentials, FnchData},
+    server_api::graphql::model::{
+        admin_update_credentials, fnch_data, fnch_riders, AdminUpdateCredentials, FnchData, FnchRiders,
+    },
     DataAccess, DataAccessError,
 };
 use serde::Deserialize;
@@ -12,32 +14,22 @@ use thiserror::Error;
 
 const COMPETITION_ID: &str = "fnch-competition-id";
 const COMPETITOR_ID: &str = "fnch-competitor-id";
-const EVENTS_URL: &str = "https://info.swiss-equestrian.ch/resultate/veranstaltungen";
 
+/// The riders as the viewer keeps them in the album (`.fnch.json`).
 #[derive(Deserialize)]
-struct Event {
-    pruefungen: Vec<Competition>,
-}
-#[derive(Deserialize)]
-struct Competition {
-    id: i64,
-}
-#[derive(Deserialize)]
-struct Results {
-    resultate: Vec<Result>,
-}
-#[derive(Deserialize)]
-struct Result {
-    reiter_id: i64,
+struct Riders {
+    riders: Vec<i64>,
 }
 
 /// Why the data of an event could not be read. The text is made when it is shown.
 #[derive(Debug, Error)]
 pub enum FetchError {
     #[error("{0}")]
-    Request(reqwest::Error),
-    #[error("{status} von {url}")]
-    Status { status: reqwest::StatusCode, url: Box<str> },
+    Data(#[from] DataAccessError),
+    #[error("der Viewer hat keine Teilnehmer (Quelle nicht erreichbar oder Veranstaltung unbekannt)")]
+    Missing,
+    #[error("{0}")]
+    Parse(#[from] serde_json::Error),
 }
 
 /// Why the groups could not be updated.
@@ -76,26 +68,33 @@ impl std::fmt::Display for GroupUpdate {
     }
 }
 
-async fn get<T: for<'de> Deserialize<'de>>(url: &str) -> std::result::Result<T, FetchError> {
-    let response = reqwest::get(url).await.map_err(FetchError::Request)?;
-    if !response.status().is_success() {
-        return Err(FetchError::Status {
-            status: response.status(),
-            url: url.into(),
-        });
-    }
-    response.json().await.map_err(FetchError::Request)
+/// The ids of the riders of an event: the viewer reads them from the source once and keeps them in the album.
+async fn competitors(access: &DataAccess, album_id: &str) -> std::result::Result<HashSet<i64>, FetchError> {
+    let album = access
+        .graphql::<FnchRiders>(fnch_riders::Variables {
+            album_id: album_id.to_string(),
+        })
+        .await?
+        .album_by_id
+        .and_then(|a| a.fnch)
+        .ok_or(FetchError::Missing)?;
+    let riders: Riders = serde_json::from_str(&album)?;
+    Ok(riders.riders.into_iter().collect())
 }
 
-/// The ids of the riders of an event.
-async fn competitors(event_id: i64) -> std::result::Result<HashSet<i64>, FetchError> {
-    let event: Event = get(&format!("{EVENTS_URL}/{event_id}.json")).await?;
-    let mut result = HashSet::new();
-    for competition in event.pruefungen {
-        let results: Results = get(&format!("{EVENTS_URL}/{event_id}.json?pruefung_id={}", competition.id)).await?;
-        result.extend(results.resultate.into_iter().map(|r| r.reiter_id));
+/// The riders of the first album of an event that has them.
+async fn first_riders(
+    access: &DataAccess,
+    albums: &[(String, String)],
+) -> std::result::Result<HashSet<i64>, FetchError> {
+    let mut last = FetchError::Missing;
+    for (album_id, _) in albums {
+        match competitors(access, album_id).await {
+            Ok(riders) => return Ok(riders),
+            Err(e) => last = e,
+        }
     }
-    Ok(result)
+    Err(last)
 }
 
 /// Puts the riders into their groups.
@@ -129,8 +128,9 @@ pub async fn update_groups(access: &DataAccess) -> std::result::Result<GroupUpda
     }
     let mut updates = Vec::new();
     let mut failed = Vec::new();
-    for (event_id, albums) in &events {
-        match competitors(*event_id).await {
+    // the viewer keeps the riders in each album: albums of the same event are read once (the first one that answers)
+    for albums in events.values() {
+        match first_riders(access, albums).await {
             Ok(riders) => {
                 for rider in riders {
                     if let Some(group_id) = groups.get(&rider) {
