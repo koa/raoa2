@@ -210,6 +210,7 @@ async fn load_all(ctx: Ctx) {
         Ok(files) => ctx.update(|m| m.files = files),
         Err(e) => ctx.say(Notice::ReadUploads(e)),
     }
+    forget_committed_shares(&ctx).await;
     ctx.update(|m| m.loaded = true);
     // files that another app shared: whoever shared them wants them uploaded
     upload_shared(ctx).await;
@@ -417,20 +418,32 @@ async fn upload_shared(ctx: Ctx) {
         m.per_file.clear();
         m.shared_waiting = waiting;
     });
-    // a shared file goes into its album at once (only the albums of the files that were just uploaded)
-    let mut albums: Vec<Box<str>> = ctx
+    // as with a directory: the albums are committed only after the user looked at them (button "Commit" of the album),
+    // or when "Nach dem Upload committen" was ticked for an album during the upload
+    let albums: Box<[Box<str>]> = ctx.model.borrow().commit_after.iter().cloned().collect();
+    for album in albums.into_vec() {
+        commit(ctx.clone(), album).await;
+    }
+}
+
+/// A shared file that is committed is in its album and has no source on this device that could be deleted: it leaves
+/// the list by itself (the original stays in the app that shared it).
+async fn forget_committed_shares(ctx: &Ctx) {
+    let done: Vec<Box<str>> = ctx
         .model
         .borrow()
         .files
         .iter()
-        .filter(|f| stored.contains(&f.filename))
-        .map(|f| f.suggested_album.clone())
+        .filter(|f| f.committed && !from_directory(f))
+        .map(|f| f.file_id.clone())
         .collect();
-    albums.sort();
-    albums.dedup();
-    for album in albums {
-        commit(ctx.clone(), album).await;
+    if done.is_empty() {
+        return;
     }
+    if let Err(e) = ctx.access.storage().await.remove_uploaded_files(&done).await {
+        return ctx.say(Notice::StoreUploads(e));
+    }
+    ctx.update(|m| m.files.retain(|f| !done.contains(&f.file_id)));
 }
 
 /// Stored files of the commit of one album were shared, not picked from a directory: nothing to delete there.
@@ -550,6 +563,7 @@ async fn poll(ctx: Ctx) {
                     }
                 });
                 ctx.save(&changed).await;
+                forget_committed_shares(&ctx).await;
                 jobs.entry(album).or_default().push(JobInfo {
                     phase,
                     step: state.current_step.unwrap_or(0),
@@ -572,17 +586,12 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
         .borrow()
         .files
         .iter()
-        .filter(|f| f.suggested_album == album && f.committed)
+        .filter(|f| f.suggested_album == album && f.committed && from_directory(f))
         .cloned()
         .collect();
     ctx.update(|m| m.busy = Some("Lösche …"));
     let mut removed = Vec::new();
     for file in &files {
-        if !from_directory(file) {
-            // shared with the client: no file on this device to delete
-            removed.push(file.file_id.clone());
-            continue;
-        }
         if !fs::request_write(&file.source_directory).await {
             ctx.say(Notice::NoWritePermission);
             break;
