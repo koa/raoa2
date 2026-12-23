@@ -36,20 +36,47 @@ data:
         packs=$(ls objects/pack/*.pack 2>/dev/null | wc -l)
         bitmaps=$(ls objects/pack/*.bitmap 2>/dev/null | wc -l)
         packlist=$(ls objects/pack 2>/dev/null | md5sum | cut -d' ' -f1)
+        now=$(date +%s)
+        full=0; incremental=0; prune=0
         if [ "$packs" -gt "$max_packs" ] ||
            { [ "$packs" -gt 0 ] && [ "$bitmaps" -eq 0 ] && [ "$(git config --get raoa.repackState)" != "$packlist" ]; }; then
-            echo "$name: full repack (packs=$packs bitmaps=$bitmaps loose=$loose)"
-            git -c pack.window=0 repack -a -d -b || exit 1
-            git config raoa.repackState "$(ls objects/pack | md5sum | cut -d' ' -f1)"
+            full=1
         elif [ "$loose" -gt 0 ]; then
-            git -c pack.window=0 repack -d -q || exit 1
-            [ "$(ls objects/pack/*.pack | wc -l)" -ne "$packs" ] && echo "$name: packed new objects (packs=$packs)"
+            incremental=1
         fi
         # Loose objects that stay after a repack are unreachable (aborted pushes, replaced commits): repack never touches
         # them, only prune does. Once a day, and only what is older than $PRUNE_EXPIRE (a push or a commit that has written its
         # objects but not yet set its ref: a few hours at most).
-        now=$(date +%s)
         if [ "$loose" -gt 0 ] && [ $((now - $(git config --get raoa.pruneTime || echo 0))) -ge 86400 ]; then
+            prune=1
+        fi
+        [ $((full + incremental + prune)) -eq 0 ] && exit 0
+        # repack deletes the old packs as soon as the new one is written, which breaks a clone or a fetch that reads them
+        # (the viewer serves the repositories over http). The viewer writes raoa-transfer.<id>.lease into the repository for
+        # as long as a transfer runs (see TransferLease in raoa-libs); this job writes raoa-repack.lock, and the viewer
+        # answers 503 (try again later) for a repository that has one. Lock first, then look for leases: the viewer does it the other way
+        # round, so one of the two sees the other. A repository with a transfer is left for the next run. The lock is touched every
+        # minute; one that is not touched for 3 minutes is dead (the job was killed).
+        lock="$repodir/raoa-repack.lock"
+        touch "$lock"
+        ( while sleep 60; do touch "$lock"; done ) &
+        beat=$!
+        trap 'kill $beat 2>/dev/null; rm -f "$lock"' EXIT
+        sleep 2
+        find . -maxdepth 1 -name 'raoa-transfer.*.lease' -mmin +60 -delete
+        if [ -n "$(find . -maxdepth 1 -name 'raoa-transfer.*.lease' -mmin -3)" ]; then
+            echo "$name: transfer running, left for the next run"
+            exit 0
+        fi
+        if [ "$full" -eq 1 ]; then
+            echo "$name: full repack (packs=$packs bitmaps=$bitmaps loose=$loose)"
+            git -c pack.window=0 repack -a -d -b || exit 1
+            git config raoa.repackState "$(ls objects/pack | md5sum | cut -d' ' -f1)"
+        elif [ "$incremental" -eq 1 ]; then
+            git -c pack.window=0 repack -d -q || exit 1
+            [ "$(ls objects/pack/*.pack | wc -l)" -ne "$packs" ] && echo "$name: packed new objects (packs=$packs)"
+        fi
+        if [ "$prune" -eq 1 ]; then
             git prune --expire="${PRUNE_EXPIRE:-1.day.ago}" || exit 1
             git config raoa.pruneTime "$now"
             echo "$name: pruned unreachable objects older than ${PRUNE_EXPIRE:-1.day.ago} (loose before: $loose)"
