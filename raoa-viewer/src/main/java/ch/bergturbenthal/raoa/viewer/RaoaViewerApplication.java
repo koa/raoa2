@@ -4,6 +4,7 @@ import ch.bergturbenthal.raoa.elastic.RaoaElasticConfiguration;
 import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
 import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
 import ch.bergturbenthal.raoa.viewer.service.impl.DefaultAuthorizationManager;
+import ch.bergturbenthal.raoa.viewer.service.peer.PairingService;
 import graphql.scalars.ExtendedScalars;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -38,7 +39,8 @@ import java.util.Enumeration;
 @EnableConfigurationProperties(ViewerProperties.class)
 @Import({ RaoaElasticConfiguration.class, ResourceServerConfig.class, AuthProvidersConfig.class, LocalJwtConfig.class,
         NextClientConfig.class, WebSocketAuthInterceptor.class })
-@ComponentScan(basePackageClasses = { DefaultAuthorizationManager.class, AlbumListController.class })
+@ComponentScan(basePackageClasses = { DefaultAuthorizationManager.class, AlbumListController.class,
+        PairingService.class })
 @EnableScheduling
 public class RaoaViewerApplication {
 

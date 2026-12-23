@@ -127,6 +127,9 @@ raoa.thumbnail-dir: /cache
 raoa.import-dir: /import
 raoa.max-concurrent: "20"
 raoa.time-zone: {{.Values.timeZone | quote}}
+{{- with .Values.security.peerSecret }}
+raoa.peer.secret: {{ . | quote }}
+{{- end }}
 server.use-forward-headers: "true"
 spring.elasticsearch.uris: https://{{ include "raoa.fullname" . }}-es-http:9200
 spring.elasticsearch.username: elastic

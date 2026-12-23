@@ -1,5 +1,6 @@
 package ch.bergturbenthal.raoa.elastic.service;
 
+import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import java.util.UUID;
@@ -22,4 +23,15 @@ public interface PeerService {
      * @return the identity of the instance (may read every album), empty if the id or the token is wrong
      */
     Mono<User> authenticate(UUID peerId, String token);
+
+    /** Remembers the secret of a pairing code that was handed out. */
+    Mono<PairingInvitation> saveInvitation(PairingInvitation invitation);
+
+    /**
+     * Uses up the invitation of the secret.
+     *
+     * @return true if there was one that had not expired; it is deleted either way (two logins at the very same moment
+     *         may both get it, which only makes two pairings)
+     */
+    Mono<Boolean> consumeInvitation(String secret);
 }

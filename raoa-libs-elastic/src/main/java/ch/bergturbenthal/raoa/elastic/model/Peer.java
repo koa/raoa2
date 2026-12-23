@@ -39,9 +39,9 @@ public class Peer {
     @Field(type = FieldType.Keyword)
     String name;
 
-    /** the host name of the other instance (https is assumed) */
+    /** the address of the other instance: <code>https://host</code> (a port or http only for tests) */
     @Field(type = FieldType.Keyword)
-    String host;
+    String baseUrl;
 
     /** SHA-256 of the token with which the other instance logs in to this one */
     @Field(type = FieldType.Keyword)

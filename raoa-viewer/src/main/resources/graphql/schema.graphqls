@@ -19,6 +19,8 @@ type Query {
     groupById(id: ID!):Group
     previewImport(file: ImportFile!):Album
     pollCommitState(jobId: ID!): CommitJob
+    "The instances that this one is paired with (only for the managers of the users)"
+    peers: [Peer!]!
 }
 type Mutation{
     requestAccess(comment: String): RequestAccessResult
@@ -43,6 +45,51 @@ type Mutation{
     createTemporaryPassword(duration: Long, title: String!): CreatedTemporaryPassword
     mutate(updates: [MutationData!]!):MutationResult!
     enqueueCommit(data: CommitData!):CommitJob
+    "A code that another instance hands in to pair with this one, valid once for 15 minutes. baseUrl: the address of this instance as the other one reaches it."
+    createPairingCode(baseUrl: String!): PairingCodeResult!
+    "Hands in the code of another instance. baseUrl: the address of this instance as the other one reaches it."
+    acceptPairingCode(code: String!, baseUrl: String!): PairingResult!
+    removePeer(id: ID!): Boolean!
+    setPeerPaused(id: ID!, paused: Boolean!): Peer
+}
+
+"Another instance that this one is paired with"
+type Peer {
+    id: ID!
+    name: String!
+    baseUrl: String!
+    createdAt: DateTime
+    paused: Boolean!
+    "Asks the other instance (slow when it does not answer)"
+    status: PeerStatus!
+}
+
+type PeerStatus {
+    reachable: Boolean!
+    albums: Int
+    problem: PairingError
+}
+
+type PairingCodeResult {
+    code: String
+    validUntil: DateTime
+    error: PairingError
+}
+
+type PairingResult {
+    peer: Peer
+    error: PairingError
+}
+
+enum PairingError {
+    "raoa.peer.secret is not set on this instance"
+    NOT_CONFIGURED
+    "the text is not a pairing code or not an address"
+    INVALID_CODE
+    "the other instance refuses (wrong, used or expired code or login)"
+    REJECTED
+    "the other instance does not answer"
+    UNREACHABLE
 }
 
 type CommitJob {

@@ -58,6 +58,9 @@ security:
   # key of the signed video links; the same on every viewer pod (empty: derived from googleClientSecret). Set it if
   # videos play only on some requests
   mediaUrlSecret: ""
+  # key for the tokens of the paired instances in the index (viewer and coordinator use the same). Without it no
+  # instance can be paired; if it is lost or changed, the instances have to be paired again
+  peerSecret: ""
   # further OIDC identity providers (for example PocketID); their tokens are accepted next to the ones of Google.
   # audience = client id of the viewer at that provider; jwkSetUri is optional (found through the issuer otherwise)
   authProviders: []
@@ -241,11 +244,4 @@ debug:
   enabled: false
   port: 5005
 elasticsearchMonitor:
-  image: quay.io/prometheuscommunity/elasticsearch-exporter:v1.9.0
-  resources:
-    limits:
-      cpu: 1
-      memory: 128Mi
-    requests:
-      cpu: 100m
-      memory: 128Mi
+  image: quay.io/prometheuscommunity/elasticsearch-expo

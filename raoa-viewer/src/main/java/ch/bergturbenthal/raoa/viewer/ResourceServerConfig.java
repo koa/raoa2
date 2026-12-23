@@ -57,8 +57,10 @@ public class ResourceServerConfig {
         return httpSecurity.cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 // the zip of the originals is posted by a form without a login: the ticket in its body is the proof
                 // (and unknown to a
-                // foreign page), so a csrf token would add nothing
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/git/**", "/rest/album-download/**"))
+                // foreign page), so a csrf token would add nothing; the code of a pairing is posted by another
+                // instance, its secret is the proof
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/git/**", "/rest/album-download/**",
+                        "/rest/pairing/redeem"))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .oauth2ResourceServer(
                         resourceServer -> resourceServer.jwt(Customizer.withDefaults()).bearerTokenResolver(request -> {

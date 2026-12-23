@@ -1,0 +1,108 @@
+package ch.bergturbenthal.raoa.viewer.interfaces.graphql;
+
+import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.service.PeerService;
+import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
+import ch.bergturbenthal.raoa.viewer.service.peer.PairingException;
+import ch.bergturbenthal.raoa.viewer.service.peer.PairingService;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Comparator;
+import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.graphql.data.method.annotation.Argument;
+import org.springframework.graphql.data.method.annotation.MutationMapping;
+import org.springframework.graphql.data.method.annotation.QueryMapping;
+import org.springframework.graphql.data.method.annotation.SchemaMapping;
+import org.springframework.stereotype.Controller;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+/** The instances that this one is paired with (see {@link Peer}). Only for the managers of the users. */
+@Slf4j
+@Controller
+public class PeerGraphql {
+    private static final String TYPE_NAME = "Peer";
+
+    public record PeerReference(UUID id, String name, String baseUrl, OffsetDateTime createdAt, boolean paused) {
+        static PeerReference of(final Peer peer) {
+            return new PeerReference(peer.getId(), peer.getName(), peer.getBaseUrl(),
+                    peer.getCreatedAt() == null ? null : peer.getCreatedAt().atOffset(ZoneOffset.UTC), peer.isPaused());
+        }
+    }
+
+    public record PairingCodeResult(String code, OffsetDateTime validUntil, PairingException.Failure error) {
+    }
+
+    public record PairingResult(PeerReference peer, PairingException.Failure error) {
+    }
+
+    public record PeerStatusResult(boolean reachable, Integer albums, PairingException.Failure problem) {
+    }
+
+    private final QueryContextSupplier queryContextSupplier;
+    private final PeerService peerService;
+    private final PairingService pairingService;
+
+    public PeerGraphql(final QueryContextSupplier queryContextSupplier, final PeerService peerService,
+            final PairingService pairingService) {
+        this.queryContextSupplier = queryContextSupplier;
+        this.peerService = peerService;
+        this.pairingService = pairingService;
+    }
+
+    private Mono<QueryContext> manager() {
+        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers);
+    }
+
+    @QueryMapping
+    public Flux<PeerReference> peers() {
+        return manager().flatMapMany(context -> peerService.listPeers().map(PeerReference::of)
+                .sort(Comparator.comparing(PeerReference::name)));
+    }
+
+    /** Asks the other instance; a failure is the answer, not an error. */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public Mono<PeerStatusResult> status(final PeerReference reference) {
+        return manager().flatMap(context -> peerService.findPeer(reference.id())).flatMap(
+                peer -> pairingService.status(peer).map(status -> new PeerStatusResult(true, status.albums(), null)))
+                .onErrorResume(PairingException.class,
+                        ex -> Mono.just(new PeerStatusResult(false, null, ex.getFailure())))
+                .defaultIfEmpty(new PeerStatusResult(false, null, PairingException.Failure.REJECTED));
+    }
+
+    @MutationMapping
+    public Mono<PairingCodeResult> createPairingCode(@Argument final String baseUrl) {
+        return manager()
+                .flatMap(context -> pairingService.invite(baseUrl)
+                        .map(invitation -> new PairingCodeResult(invitation.code(),
+                                invitation.validUntil().atOffset(ZoneOffset.UTC), null)))
+                .onErrorResume(PairingException.class,
+                        ex -> Mono.just(new PairingCodeResult(null, null, ex.getFailure())));
+    }
+
+    @MutationMapping
+    public Mono<PairingResult> acceptPairingCode(@Argument final String code, @Argument final String baseUrl) {
+        return manager()
+                .flatMap(context -> pairingService.accept(code, baseUrl)
+                        .map(peer -> new PairingResult(PeerReference.of(peer), null)))
+                .onErrorResume(PairingException.class, ex -> {
+                    log.info("Pairing failed: {} ({})", ex.getFailure(), ex.getMessage());
+                    return Mono.just(new PairingResult(null, ex.getFailure()));
+                });
+    }
+
+    @MutationMapping
+    public Mono<Boolean> removePeer(@Argument final UUID id) {
+        return manager()
+                .flatMap(context -> peerService.findPeer(id).flatMap(peer -> peerService.remove(id)
+                        .doOnSuccess(v -> log.info("Pairing with {} removed", peer.getName())).thenReturn(true)))
+                .defaultIfEmpty(false);
+    }
+
+    @MutationMapping
+    public Mono<PeerReference> setPeerPaused(@Argument final UUID id, @Argument final boolean paused) {
+        return manager().flatMap(context -> peerService.findPeer(id))
+                .flatMap(peer -> peerService.save(peer.toBuilder().paused(paused).build())).map(PeerReference::of);
+    }
+}

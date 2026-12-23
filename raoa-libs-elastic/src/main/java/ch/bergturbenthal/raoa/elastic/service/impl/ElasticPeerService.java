@@ -1,9 +1,12 @@
 package ch.bergturbenthal.raoa.elastic.service.impl;
 
+import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
 import ch.bergturbenthal.raoa.elastic.model.User;
+import ch.bergturbenthal.raoa.elastic.repository.PairingInvitationRepository;
 import ch.bergturbenthal.raoa.elastic.repository.PeerRepository;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.elasticsearch.client.elc.ReactiveElasticsearchTemplate;
 import org.springframework.stereotype.Service;
@@ -13,10 +16,13 @@ import reactor.core.publisher.Mono;
 @Service
 public class ElasticPeerService implements PeerService {
     private final PeerRepository peerRepository;
+    private final PairingInvitationRepository invitationRepository;
     private final ReactiveElasticsearchTemplate template;
 
-    public ElasticPeerService(final PeerRepository peerRepository, final ReactiveElasticsearchTemplate template) {
+    public ElasticPeerService(final PeerRepository peerRepository,
+            final PairingInvitationRepository invitationRepository, final ReactiveElasticsearchTemplate template) {
         this.peerRepository = peerRepository;
+        this.invitationRepository = invitationRepository;
         this.template = template;
     }
 
@@ -48,5 +54,18 @@ public class ElasticPeerService implements PeerService {
     @Override
     public Mono<User> authenticate(final UUID peerId, final String token) {
         return peerRepository.findById(peerId).filter(peer -> peer.acceptsToken(token)).map(Peer::asUser);
+    }
+
+    @Override
+    public Mono<PairingInvitation> saveInvitation(final PairingInvitation invitation) {
+        return invitationRepository.save(invitation)
+                .flatMap(saved -> template.indexOps(PairingInvitation.class).refresh().thenReturn(saved));
+    }
+
+    @Override
+    public Mono<Boolean> consumeInvitation(final String secret) {
+        final String id = Peer.hashToken(secret);
+        return invitationRepository.findById(id).flatMap(invitation -> invitationRepository.deleteById(id)
+                .thenReturn(invitation.getValidUntil().isAfter(Instant.now()))).defaultIfEmpty(false);
     }
 }

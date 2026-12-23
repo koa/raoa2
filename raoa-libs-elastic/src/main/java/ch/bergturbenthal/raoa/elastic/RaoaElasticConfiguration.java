@@ -33,7 +33,7 @@ import java.util.stream.Stream;
 @EnableElasticsearchRepositories(basePackageClasses = SyncAlbumDataEntryRepository.class)
 @Import({ RaoaLibConfiguration.class })
 @ComponentScan(basePackageClasses = ElasticSearchDataViewService.class)
-@EnableConfigurationProperties({ ElasticsearchProperties.class })
+@EnableConfigurationProperties({ ElasticsearchProperties.class, PeerProperties.class })
 public class RaoaElasticConfiguration {
 
     @Bean
