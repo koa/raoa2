@@ -270,4 +270,13 @@ class PeerSyncServiceTest {
         assertNotNull(state.getConflicts().get(0).getLocalHead());
         assertNotNull(state.getConflicts().get(0).getRemoteHead());
     }
+
+    @Test
+    void springKnowsWhichConstructorToUse() {
+        // two constructors (one for the tests) and none marked: Spring fails at the start with "No default constructor"
+        final long marked = java.util.Arrays.stream(PeerSyncService.class.getDeclaredConstructors())
+                .filter(c -> c.isAnnotationPresent(org.springframework.beans.factory.annotation.Autowired.class))
+                .count();
+        assertEquals(1, marked);
+    }
 }

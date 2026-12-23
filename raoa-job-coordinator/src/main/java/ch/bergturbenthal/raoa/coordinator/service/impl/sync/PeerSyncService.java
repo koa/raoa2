@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -66,6 +67,7 @@ public class PeerSyncService {
     private final Map<String, AtomicInteger> albumGauges = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> successGauges = new ConcurrentHashMap<>();
 
+    @Autowired
     public PeerSyncService(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient albumsClient,
             final AlbumList albumList, final Properties properties, final CoordinatorProperties coordinatorProperties,
             final MeterRegistry meterRegistry) {
