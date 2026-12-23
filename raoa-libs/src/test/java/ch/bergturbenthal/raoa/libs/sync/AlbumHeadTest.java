@@ -1,0 +1,96 @@
+package ch.bergturbenthal.raoa.libs.sync;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import ch.bergturbenthal.raoa.libs.properties.Properties;
+import ch.bergturbenthal.raoa.libs.service.impl.BareAlbumList;
+import ch.bergturbenthal.raoa.libs.service.impl.ExecutorAsyncService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class AlbumHeadTest {
+    private Path root;
+    private ExecutorService executor;
+    private BareAlbumList albumList;
+    private String expectedHead;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        root = Files.createTempDirectory("heads");
+        Git.init().setDirectory(root.resolve(".meta.git").toFile()).setBare(true).call().close();
+        final Properties properties = new Properties(root.toFile(), new File(root.toFile(), "thumbnails"),
+                new File(root.toFile(), "import"));
+        executor = Executors.newFixedThreadPool(4);
+        final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        albumList = new BareAlbumList(properties, registry, new ExecutorAsyncService(executor, Optional.of(registry)));
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        executor.shutdownNow();
+        executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+        try (var files = Files.walk(root)) {
+            files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        }
+    }
+
+    @Test
+    void tellsPathAndHeadOfEveryAlbum() throws Exception {
+        final UUID empty = albumList.createAlbum(List.of("2024", "empty")).block(Duration.ofSeconds(30));
+        final UUID written = albumList.createAlbum(List.of("2024", "written")).block(Duration.ofSeconds(30));
+        try (Git git = Git.open(root.resolve("2024/written.git").toFile())) {
+            // a further commit on master with the tree of the one before (the metadata file has to stay readable)
+            final var repository = git.getRepository();
+            final var old = repository.resolve("refs/heads/master");
+            final var inserter = repository.newObjectInserter();
+            final var commit = new CommitBuilder();
+            try (var walk = new org.eclipse.jgit.revwalk.RevWalk(repository)) {
+                commit.setTreeId(walk.parseCommit(old).getTree());
+            }
+            commit.setParentId(old);
+            final var who = new PersonIdent("t", "t@example.org");
+            commit.setAuthor(who);
+            commit.setCommitter(who);
+            commit.setMessage("second");
+            final var commitId = inserter.insert(commit);
+            inserter.flush();
+            final var update = repository.updateRef("refs/heads/master");
+            update.setNewObjectId(commitId);
+            update.update();
+            expectedHead = commitId.name();
+            albumList.resetCache();
+        }
+
+        final Map<UUID, AlbumHead> heads = AlbumHead.Reader.read(albumList).collectList().block(Duration.ofSeconds(30))
+                .stream().collect(Collectors.toMap(AlbumHead::id, h -> h));
+
+        assertEquals("2024/empty", heads.get(empty).path());
+        // a new album has a commit already: the one that wrote its metadata
+        assertNotNull(heads.get(empty).head());
+        assertNotNull(heads.get(empty).headTime());
+        assertEquals("2024/written", heads.get(written).path());
+        assertNotNull(heads.get(written).head());
+        assertEquals(expectedHead, heads.get(written).head());
+        assertNotNull(heads.get(written).headTime());
+        assertEquals(3, heads.size(), heads.keySet().toString());
+        assertEquals(".meta",
+                heads.values().stream().map(AlbumHead::path).filter(p -> p.startsWith(".")).findFirst().orElse(null));
+    }
+}
