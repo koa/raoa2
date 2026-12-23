@@ -25,10 +25,23 @@ pub struct StorageAccess {
 
 #[derive(Debug, Error, Clone)]
 pub enum StorageError {
-    #[error("Error from index db: {0}")]
+    #[error("Error from index db: {}", describe(.0.as_ref()))]
     IndexDb(Rc<rexie::Error>),
     #[error("Error serializing to JSValue: {0}")]
     SerdeWasmBindgen(Rc<serde_wasm_bindgen::Error>),
+}
+
+/// The message of an error with the causes behind it: `rexie::Error` alone only says "idb error", the reason (for
+/// example a blocked or refused database) is in the error below it.
+fn describe(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        text.push_str(": ");
+        text.push_str(&inner.to_string());
+        cause = inner.source();
+    }
+    text
 }
 
 impl From<serde_wasm_bindgen::Error> for StorageError {
