@@ -199,7 +199,7 @@ pub struct Grant {
 }
 
 /// How long the access for solving a conflict is valid (seconds).
-const GRANT_SECONDS: i64 = 8 * 3600;
+const GRANT_SECONDS: i64 = 3600;
 
 /// A temporary password of the person, and the address of the album with it.
 async fn create_grant(access: &DataAccess, album_id: &str, path: &str) -> Result<Grant, DataAccessError> {
@@ -378,7 +378,7 @@ impl Component for PeerSyncSection {
                     <div>
                         <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={ask}
                             disabled={self.busy} label="Zugang zum Lösen erzeugen"/>
-                        {format!(" Gilt {} Stunden und nur für dich.", GRANT_SECONDS / 3600)}
+                        {" Gilt eine Stunde und nur für dich."}
                     </div>
                 },
                 Some(grant) => {
