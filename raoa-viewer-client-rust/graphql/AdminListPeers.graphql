@@ -4,5 +4,29 @@ query AdminListPeers {
         name
         baseUrl
         createdAt
+        sync {
+            enabled
+            newAlbumLimit
+            newAlbumsSince
+            parallelTransfers
+            lastRun
+            lastSuccess
+            problem
+            inSync
+            updated
+            ahead
+            notSelected
+            conflicts {
+                albumId
+                path
+                localHead
+                remoteHead
+            }
+            failures {
+                albumId
+                path
+                message
+            }
+        }
     }
 }

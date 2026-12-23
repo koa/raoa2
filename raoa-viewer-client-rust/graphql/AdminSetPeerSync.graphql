@@ -1,0 +1,5 @@
+mutation AdminSetPeerSync($id: ID!, $enabled: Boolean!, $newAlbumLimit: Int, $newAlbumsSince: DateTime, $parallelTransfers: Int) {
+    setPeerSync(id: $id, enabled: $enabled, newAlbumLimit: $newAlbumLimit, newAlbumsSince: $newAlbumsSince, parallelTransfers: $parallelTransfers) {
+        id
+    }
+}

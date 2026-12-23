@@ -7,12 +7,13 @@ use crate::{
     components::admin::{loading, notice, AdminContext, AdminPage},
     data::{
         server_api::graphql::model::{
-            admin_accept_pairing_code, admin_create_pairing_code, admin_list_peers, admin_peer_status,
-            admin_remove_peer, AdminAcceptPairingCode, AdminCreatePairingCode, AdminListPeers, AdminPeerStatus,
-            AdminRemovePeer,
+            admin_accept_pairing_code, admin_create_pairing_code, admin_list_peers,
+            admin_list_peers::SyncProblem as ListSyncProblem, admin_peer_status, admin_remove_peer,
+            AdminAcceptPairingCode, AdminCreatePairingCode, AdminListPeers, AdminPeerStatus, AdminRemovePeer,
         },
         DataAccess, DataAccessError,
     },
+    pages::admin::peer_sync::{PeerSyncSection, SyncConflict, SyncFailure, SyncInfo, SyncNotice, SyncProblem},
     utils::locale::date_time,
 };
 use patternfly_yew::prelude::{
@@ -97,6 +98,7 @@ pub enum PeerNotice {
     Removed(Box<str>),
     NotRemoved,
     Failed(DataAccessError),
+    Sync(SyncNotice),
 }
 
 impl Display for PeerNotice {
@@ -108,6 +110,7 @@ impl Display for PeerNotice {
             PeerNotice::Removed(name) => write!(f, "Verbindung zu {name} getrennt"),
             PeerNotice::NotRemoved => f.write_str("Die Verbindung konnte nicht getrennt werden"),
             PeerNotice::Failed(error) => write!(f, "{error}"),
+            PeerNotice::Sync(notice) => write!(f, "{notice}"),
         }
     }
 }
@@ -119,6 +122,7 @@ pub struct PeerInfo {
     base_url: Box<str>,
     /// since when (milliseconds)
     created_at: Option<i64>,
+    sync: SyncInfo,
 }
 
 /// What the other instance says to the status check.
@@ -154,6 +158,44 @@ async fn load_peers(access: &DataAccess) -> Result<Vec<PeerInfo>, DataAccessErro
             name: p.name.into(),
             base_url: p.base_url.into(),
             created_at: p.created_at.map(|t| t.as_ref().timestamp_millis()),
+            sync: SyncInfo {
+                enabled: p.sync.enabled,
+                new_album_limit: p.sync.new_album_limit,
+                new_albums_since: p.sync.new_albums_since.map(|t| *t.as_ref()),
+                parallel_transfers: p.sync.parallel_transfers,
+                last_run: p.sync.last_run.map(|t| t.as_ref().timestamp_millis()),
+                last_success: p.sync.last_success.map(|t| t.as_ref().timestamp_millis()),
+                problem: p.sync.problem.map(|problem| match problem {
+                    ListSyncProblem::UNREACHABLE => SyncProblem::Unreachable,
+                    ListSyncProblem::REJECTED => SyncProblem::Rejected,
+                    ListSyncProblem::NOT_CONFIGURED => SyncProblem::NotConfigured,
+                    ListSyncProblem::ERROR | ListSyncProblem::Other(_) => SyncProblem::Error,
+                }),
+                in_sync: p.sync.in_sync,
+                updated: p.sync.updated,
+                ahead: p.sync.ahead,
+                not_selected: p.sync.not_selected,
+                conflicts: p
+                    .sync
+                    .conflicts
+                    .into_iter()
+                    .map(|c| SyncConflict {
+                        album_id: c.album_id.into(),
+                        path: c.path.into(),
+                        local_head: c.local_head.map(Into::into),
+                        remote_head: c.remote_head.map(Into::into),
+                    })
+                    .collect(),
+                failures: p
+                    .sync
+                    .failures
+                    .into_iter()
+                    .map(|f| SyncFailure {
+                        path: f.path.into(),
+                        message: f.message.map(Into::into),
+                    })
+                    .collect(),
+            },
         })
         .collect();
     peers.sort_by_key(|p| p.name.to_lowercase());
@@ -235,6 +277,7 @@ pub enum PeerListMessage {
     Accepted(Result<Result<Box<str>, Problem>, DataAccessError>),
     Remove(Box<str>, Box<str>),
     Removed(Box<str>, Result<bool, DataAccessError>),
+    SyncDone(SyncNotice),
 }
 
 impl PeerList {
@@ -348,6 +391,10 @@ impl Component for PeerList {
                 });
                 return false;
             }
+            PeerListMessage::SyncDone(notice) => {
+                self.message = Some(PeerNotice::Sync(notice));
+                self.load(ctx);
+            }
             PeerListMessage::Removed(name, result) => {
                 self.message = Some(match result {
                     Ok(true) => PeerNotice::Removed(name),
@@ -367,6 +414,7 @@ impl Component for PeerList {
             Some(Err(error)) => return html! {<AdminPage>{error.render_error_message()}</AdminPage>},
             Some(Ok(peers)) => peers,
         };
+        let on_sync_done = link.callback(PeerListMessage::SyncDone);
         let rows = peers.iter().map(|peer| {
             let status = match &self.status {
                 None => "Prüfe …".to_string(),
@@ -403,6 +451,8 @@ impl Component for PeerList {
                         </FlexItem>
                         <FlexItem><Button variant={ButtonVariant::DangerSecondary} size={ButtonSize::Small} onclick={remove} label="Trennen"/></FlexItem>
                     </Flex>
+                    <PeerSyncSection id={peer.id.clone()} name={peer.name.clone()} base_url={peer.base_url.clone()}
+                        sync={peer.sync.clone()} on_done={on_sync_done.clone()}/>
                 </ListItem>
             }
         });
