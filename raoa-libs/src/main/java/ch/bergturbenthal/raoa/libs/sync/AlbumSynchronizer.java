@@ -140,7 +140,7 @@ public class AlbumSynchronizer {
         final List<AlbumHead> missing = new ArrayList<>();
         for (final AlbumHead album : offered)
             (local.containsKey(album.id()) ? existing : missing).add(album);
-        final List<AlbumHead> selected = select(missing, selection);
+        final List<AlbumHead> selected = select(offered, local.keySet(), selection);
 
         // the metadata first: it tells who may see which album, and the other albums are of no use without it
         final List<AlbumHead> work = new ArrayList<>();
@@ -185,17 +185,19 @@ public class AlbumSynchronizer {
     }
 
     /**
-     * The albums that are taken: the metadata repository always, the others when their last commit is not older than
-     * the date, the newest ones first, as many as the limit allows.
+     * The missing albums that are taken: the metadata repository always, the others when they belong to the newest ones
+     * of everything the other instance offers (by last commit, not older than the date, at most as many as the limit).
+     * The ranking covers all offered albums, so an old album that was removed here is not fetched again.
      */
-    static List<AlbumHead> select(final List<AlbumHead> missing, final Selection selection) {
+    static List<AlbumHead> select(final List<AlbumHead> offered, final java.util.Set<UUID> held,
+            final Selection selection) {
         final List<AlbumHead> selected = new ArrayList<>(
-                missing.stream().filter(a -> META_PATH.equals(a.path())).toList());
-        missing.stream().filter(a -> !META_PATH.equals(a.path()))
+                offered.stream().filter(a -> META_PATH.equals(a.path()) && !held.contains(a.id())).toList());
+        offered.stream().filter(a -> !META_PATH.equals(a.path()))
                 .filter(a -> selection.newAlbumsSince() == null || !a.headTime().isBefore(selection.newAlbumsSince()))
                 .sorted(Comparator.comparing(AlbumHead::headTime).reversed())
                 .limit(selection.newAlbumLimit() == null ? Long.MAX_VALUE : Math.max(0, selection.newAlbumLimit()))
-                .forEach(selected::add);
+                .filter(a -> !held.contains(a.id())).forEach(selected::add);
         return selected;
     }
 

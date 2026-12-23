@@ -447,11 +447,11 @@ impl Component for PeerSyncSection {
                 <Form onsubmit={save}>
                     <Checkbox checked={self.enabled} label="Alben von dieser Instanz holen"
                         onchange={link.callback(|state: CheckboxState| SyncMessage::Enabled(state == CheckboxState::Checked))}/>
-                    <FormGroup label="Neue Alben: höchstens so viele (leer = alle)">
+                    <FormGroup label="Nur die neuesten so vielen Alben holen (leer = alle)">
                         <TextInput r#type={TextInputType::Number} value={self.limit.clone()}
                             onchange={link.callback(SyncMessage::Limit)}/>
                     </FormGroup>
-                    <FormGroup label="Neue Alben: nicht älter als (leer = beliebig)">
+                    <FormGroup label="Nur Alben, die nicht älter sind als (leer = beliebig)">
                         <TextInput r#type={TextInputType::Date} value={self.since.clone()}
                             onchange={link.callback(SyncMessage::Since)}/>
                     </FormGroup>

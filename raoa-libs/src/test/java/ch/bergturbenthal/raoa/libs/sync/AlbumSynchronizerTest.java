@@ -252,6 +252,27 @@ class AlbumSynchronizerTest {
     }
 
     @Test
+    void anAlbumOutsideTheNewestOnesIsNotFetchedAgainWhenRemoved() throws Exception {
+        final List<AlbumHead> offered = new ArrayList<>();
+        final Map<String, UUID> ids = new HashMap<>();
+        for (final String[] album : new String[][] { { "old", "400" }, { "mid", "20" }, { "new", "1" } }) {
+            final UUID id = UUID.randomUUID();
+            ids.put(album[0], id);
+            offered.add(head(id, "2026/" + album[0], remoteAlbum(id, album[0]), Integer.parseInt(album[1])));
+        }
+        final Selection one = new Selection(1, null);
+        synchronizer(1).sync(offered, local, one, List.of(), 1);
+        assertTrue(Files.exists(localRoot.resolve("2026/new.git")));
+
+        // nothing is held (new was removed): only the newest one comes back, not the next album: the limit is about the
+        // newest ones of the other instance
+        final Report second = synchronizer(1).sync(offered, new HashMap<>(), one, List.of(), 1);
+        assertEquals(Outcome.NOT_SELECTED, only(second, ids.get("mid")).outcome());
+        assertFalse(Files.exists(localRoot.resolve("2026/mid.git")));
+        assertFalse(Files.exists(localRoot.resolve("2026/old.git")));
+    }
+
+    @Test
     void anEmptyRepositoryAtTheSamePathIsFilled() throws Exception {
         final UUID id = UUID.randomUUID();
         final Git remote = remoteAlbum(id, "meta");
