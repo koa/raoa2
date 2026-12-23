@@ -1,5 +1,6 @@
 package ch.bergturbenthal.raoa.viewer;
 
+import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import com.nimbusds.jwt.JWT;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -9,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import reactor.core.publisher.Mono;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.Customizer;
@@ -41,9 +43,12 @@ import java.util.UUID;
 public class ResourceServerConfig {
 
     private final ElasticSearchDataViewService elasticSearchDataViewService;
+    private final PeerService peerService;
 
-    public ResourceServerConfig(final ElasticSearchDataViewService elasticSearchDataViewService) {
+    public ResourceServerConfig(final ElasticSearchDataViewService elasticSearchDataViewService,
+            final PeerService peerService) {
         this.elasticSearchDataViewService = elasticSearchDataViewService;
+        this.peerService = peerService;
     }
 
     @Bean
@@ -87,7 +92,9 @@ public class ResourceServerConfig {
                         }
                         String password = (String) authentication.getCredentials();
 
+                        // a user with a temporary password, or another instance (the id is the one of the pairing)
                         return elasticSearchDataViewService.findAndValidateTemporaryPassword(userId, password)
+                                .switchIfEmpty(Mono.defer(() -> peerService.authenticate(userId, password)))
                                 .<Authentication> map(user -> {
                                     final Collection<? extends GrantedAuthority> authorities = Collections
                                             .singletonList(new SimpleGrantedAuthority(

@@ -108,7 +108,7 @@ public class DefaultAuthorizationManager implements AuthorizationManager {
     public Flux<AlbumData> findVisibleAlbumsOfUser(User user) {
         final Set<UUID> directVisibleAlbums = user.getVisibleAlbums();
         return dataViewService.listAlbums().filterWhen(album -> {
-            if (user.isSuperuser() || directVisibleAlbums.contains(album.getRepositoryId()))
+            if (user.isSuperuser() || user.isReadAll() || directVisibleAlbums.contains(album.getRepositoryId()))
                 return Mono.just(true);
             final Instant createTime = album.getCreateTime();
             return Flux.fromIterable(user.getGroupMembership())
@@ -144,7 +144,7 @@ public class DefaultAuthorizationManager implements AuthorizationManager {
     @NotNull
     public Mono<Boolean> canUserAccessToAlbum(final UUID album, final Mono<User> currentUser) {
         return currentUser.flatMap(u -> {
-            if (u.isSuperuser() || u.getVisibleAlbums().contains(album))
+            if (u.isSuperuser() || u.isReadAll() || u.getVisibleAlbums().contains(album))
                 return Mono.just(true);
 
             final Mono<Instant> createAlbumTimeMono = dataViewService.readAlbum(album)

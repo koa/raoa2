@@ -12,7 +12,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 
 class SignedMediaCorsTest {
     private static CorsConfiguration configFor(final String path) {
-        final CorsConfigurationSource source = new ResourceServerConfig(null).corsConfigurationSource();
+        final CorsConfigurationSource source = new ResourceServerConfig(null, null).corsConfigurationSource();
         return source.getCorsConfiguration(new MockHttpServletRequest("GET", path));
     }
 

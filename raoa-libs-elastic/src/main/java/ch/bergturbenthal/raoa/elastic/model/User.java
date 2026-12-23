@@ -1,5 +1,6 @@
 package ch.bergturbenthal.raoa.elastic.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
@@ -33,4 +34,12 @@ public class User {
 
     @Field(type = FieldType.Boolean)
     boolean editor;
+
+    /**
+     * May read every album, but is not an administrator: the identity of a paired instance, never stored. Not written
+     * to the {@code .meta} repository when false, so that older versions and the files of the users stay as they are.
+     */
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    @Field(type = FieldType.Boolean)
+    boolean readAll;
 }

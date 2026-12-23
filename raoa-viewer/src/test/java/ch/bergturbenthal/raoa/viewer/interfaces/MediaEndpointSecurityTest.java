@@ -12,8 +12,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import ch.bergturbenthal.raoa.elastic.model.AuthenticationId;
+import ch.bergturbenthal.raoa.elastic.model.Peer;
 import ch.bergturbenthal.raoa.elastic.model.PersonalUserData;
 import ch.bergturbenthal.raoa.elastic.model.User;
+import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
@@ -106,6 +108,7 @@ class MediaEndpointSecurityTest {
     private static KeyPair trusted;
     private static KeyPair stranger;
     private static final ElasticSearchDataViewService INDEX = mock(ElasticSearchDataViewService.class);
+    private static final PeerService PEERS = mock(PeerService.class);
     private static final ThumbnailFilenameService THUMBNAILS = mock(ThumbnailFilenameService.class);
     private static final AlbumList ALBUMS = mock(AlbumList.class);
     private static final MediaUrlSigner SIGNER = new MediaUrlSigner("test-secret", null, Duration.ofHours(1),
@@ -124,6 +127,11 @@ class MediaEndpointSecurityTest {
         @Bean
         ElasticSearchDataViewService index() {
             return INDEX;
+        }
+
+        @Bean
+        PeerService peers() {
+            return PEERS;
         }
 
         @Bean
@@ -171,6 +179,8 @@ class MediaEndpointSecurityTest {
         org.mockito.Mockito.reset(INDEX);
         when(INDEX.findUserForAuthentication(any())).thenReturn(Flux.empty());
         when(INDEX.findAndValidateTemporaryPassword(any(), any())).thenReturn(Mono.empty());
+        org.mockito.Mockito.reset(PEERS);
+        when(PEERS.authenticate(any(), any())).thenReturn(Mono.empty());
         // an album that the user may not see through the user's own list is looked up in the index and in the groups
         when(INDEX.readAlbum(any())).thenReturn(Mono.empty());
         when(INDEX.findGroupById(any())).thenReturn(Mono.empty());
@@ -309,6 +319,20 @@ class MediaEndpointSecurityTest {
                 + Base64.getEncoder().encodeToString((USER_ID + ":secret").getBytes(StandardCharsets.UTF_8));
         final String wrong = "Basic "
                 + Base64.getEncoder().encodeToString((USER_ID + ":other").getBytes(StandardCharsets.UTF_8));
+        assertEquals(200, status(photo("").header("Authorization", ok)));
+        assertEquals(401, status(photo("").header("Authorization", wrong)));
+    }
+
+    @Test
+    void aPairedInstanceReadsEveryAlbumWithItsToken() throws Exception {
+        final Peer peer = Peer.builder().id(USER_ID).name("mobil").inboundTokenHash(Peer.hashToken("peer-token"))
+                .build();
+        when(PEERS.authenticate(USER_ID, "peer-token")).thenReturn(Mono.just(peer.asUser()));
+        final String ok = "Basic "
+                + Base64.getEncoder().encodeToString((USER_ID + ":peer-token").getBytes(StandardCharsets.UTF_8));
+        final String wrong = "Basic "
+                + Base64.getEncoder().encodeToString((USER_ID + ":other").getBytes(StandardCharsets.UTF_8));
+        // it owns no album and is no superuser, and still reads (the album that it asks for is not in its list)
         assertEquals(200, status(photo("").header("Authorization", ok)));
         assertEquals(401, status(photo("").header("Authorization", wrong)));
     }
