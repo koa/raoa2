@@ -1,11 +1,14 @@
 package ch.bergturbenthal.raoa.viewer.interfaces;
 
 import ch.bergturbenthal.raoa.elastic.model.User;
+import ch.bergturbenthal.raoa.libs.service.AlbumList;
+import ch.bergturbenthal.raoa.libs.sync.AlbumHead;
 import ch.bergturbenthal.raoa.viewer.service.AuthorizationManager;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingException;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingService;
 import ch.bergturbenthal.raoa.viewer.service.peer.PeerTransport;
 import java.time.Duration;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,10 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class PeerController {
     private final PairingService pairingService;
     private final AuthorizationManager authorizationManager;
+    private final AlbumList albumList;
 
-    public PeerController(final PairingService pairingService, final AuthorizationManager authorizationManager) {
+    public PeerController(final PairingService pairingService, final AuthorizationManager authorizationManager,
+            final AlbumList albumList) {
         this.pairingService = pairingService;
         this.authorizationManager = authorizationManager;
+        this.albumList = albumList;
     }
 
     /**
@@ -56,5 +62,21 @@ public class PeerController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         final Long albums = authorizationManager.findVisibleAlbumsOfUser(user).count().block(Duration.ofSeconds(30));
         return ResponseEntity.ok(new PeerTransport.Status(albums == null ? 0 : albums.intValue()));
+    }
+
+    /**
+     * Every album with its path, id and the commit of {@code master}, in one answer: the other instance decides from it
+     * what to fetch (the sync script asked for every album on its own). Only for a paired instance, which reads every
+     * album.
+     */
+    @GetMapping("/rest/peer/albums")
+    public ResponseEntity<List<AlbumHead>> albums() {
+        final User user = authorizationManager.currentUser(SecurityContextHolder.getContext())
+                .block(Duration.ofSeconds(10));
+        if (user == null)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (!user.isReadAll())
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        return ResponseEntity.ok(AlbumHead.Reader.read(albumList).collectList().block(Duration.ofMinutes(2)));
     }
 }
