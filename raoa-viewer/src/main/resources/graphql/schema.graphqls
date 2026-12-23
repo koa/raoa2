@@ -39,6 +39,8 @@ type Mutation{
     removeGroup(id: ID!): Boolean
     updateCredentials(update: CredentialUpgrade!): UpdateResult
     updateAlbum(albumId: ID!, update: AlbumUpdate!):Album
+    "Reads the external sources of the album (labels timescoring-event, fnch-competition-id) now instead of waiting for the coordinator (administrators only); true if one of them has data afterwards"
+    refreshAlbumResults(albumId: ID!): Boolean!
     updateAlbumEntry(albumId: ID!, albumEntryId: ID!, update: AlbumEntryUpdate): AlbumEntry
     commitImport(files: [ImportFile!]!):[ImportedFile!]!
     createAlbum(path: [String!]!, autoadd: [DateTime!]):Album
@@ -309,9 +311,9 @@ type Album {
     keywordCounts: [KeywordCount!]!
     autoaddDates: [DateTime!]!
     albumPath: [String!]!
-    "Results of the driving competition (label timescoring-event) as stored in the album: JSON text or null"
+    "Results of the driving competition (label timescoring-event) as stored in the album (kept up to date by the coordinator): JSON text or null"
     timescoring: String
-    "Riders of the competition (label fnch-competition-id) as stored in the album: JSON text {event, changedAt, riders:[id]} or null"
+    "Riders of the competition (label fnch-competition-id) as stored in the album: JSON text {event, fetchedAt, riders:[id]} or null"
     fnch: String
 }
 

@@ -139,8 +139,10 @@ Cache, Import).
   Sichtbarkeit im anderen Pod.
 
 ## Weitere Abfragen im Viewer (kein Ereignis, nur Hinweis)
-- `TimescoringService` merkt sich je Pod, wann es die Quelle zuletzt gefragt hat (`lastCheck`); zwei Pods fragen während einer
-  Veranstaltung also unabhängig, höchstens je einmal pro Intervall. Das Ergebnis steht danach als Commit im Album.
+- Externe Daten der Alben (Timescoring-Resultate, FNCH-Teilnehmer, `AbstractStoredResults`): nur der Koordinator fragt die Quellen
+  (`AlbumResultsPoller`, alle 2 Minuten ein Durchlauf, je Quelle nach eigenem Zeitplan; `lastCheck` je Prozess). Der Viewer liest nur
+  die gespeicherte Datei; ein Administrator kann ein Album sofort abrufen (`refreshAlbumResults`, der Viewer fragt dann selbst). Das
+  Ergebnis steht danach als Commit im Album; andere Pods sehen es über die Albumversion.
 
 ## Nicht in dieser Liste
 - Browser-Caches (Service Worker, `DataService` im Client) sind kein Pod-zu-Pod-Ereignis. Sie hängen aber am

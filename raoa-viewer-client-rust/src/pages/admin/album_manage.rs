@@ -6,7 +6,8 @@ use crate::{
     data::{
         server_api::graphql::model::{
             admin_update_credentials, album_manage_update, album_settings, overview_current_user,
-            AdminUpdateCredentials, AlbumManageUpdate, AlbumSettings, OverviewCurrentUser,
+            refresh_album_results, AdminUpdateCredentials, AlbumManageUpdate, AlbumSettings, OverviewCurrentUser,
+            RefreshAlbumResults,
         },
         DataAccess, DataAccessError,
     },
@@ -221,6 +222,9 @@ pub enum AlbumManageMessage {
     Save,
     Saved(Result<(), DataAccessError>),
     Discard,
+    /// ask the external sources (results, riders) of the saved labels now
+    RefreshResults,
+    ResultsRefreshed(Result<bool, DataAccessError>),
 }
 
 impl AlbumManage {
@@ -315,6 +319,27 @@ impl Component for AlbumManage {
                 }
                 Err(e) => self.message = Some(AdminNotice::Failed(e)),
             },
+            AlbumManageMessage::RefreshResults => {
+                let Some(access) = self.context.access() else {
+                    return false;
+                };
+                let id = ctx.props().id.clone();
+                ctx.link().send_future(async move {
+                    AlbumManageMessage::ResultsRefreshed(
+                        access
+                            .graphql::<RefreshAlbumResults>(refresh_album_results::Variables { album_id: id })
+                            .await
+                            .map(|data| data.refresh_album_results),
+                    )
+                });
+                self.message = None;
+            }
+            AlbumManageMessage::ResultsRefreshed(result) => {
+                self.message = Some(match result {
+                    Ok(found) => AdminNotice::ResultsRefreshed(found),
+                    Err(e) => AdminNotice::Failed(e),
+                })
+            }
             AlbumManageMessage::Discard => {
                 if let Some(Ok(before)) = &self.original {
                     self.draft = Some(before.clone());
@@ -348,6 +373,9 @@ impl Component for AlbumManage {
         let changed = edit != before;
         let save = link.callback(|_| AlbumManageMessage::Save);
         let discard = link.callback(|_| AlbumManageMessage::Discard);
+        // the viewer reads the saved labels, so the button counts only for labels that are saved
+        let has_source = !before.fnch.trim().is_empty() || !before.timescoring.trim().is_empty();
+        let refresh = link.callback(|_| AlbumManageMessage::RefreshResults);
         let body = match self.tab {
             Section::Details => html! {
                 <Card>
@@ -401,6 +429,15 @@ impl Component for AlbumManage {
                     <FlexItem><Button variant={ButtonVariant::Primary} size={ButtonSize::Small} disabled={!changed} onclick={save} label="Speichern"/></FlexItem>
                     <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={!changed} onclick={discard} label="Verwerfen"/></FlexItem>
                 </Flex>
+                {if has_source {
+                    html! {
+                        <Flex space_items={[SpaceItems::Small]}>
+                            <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={changed} onclick={refresh} label="Ergebnisse jetzt abrufen"/></FlexItem>
+                        </Flex>
+                    }
+                } else {
+                    html! {}
+                }}
             </AdminPage>
         }
     }

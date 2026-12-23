@@ -26,31 +26,6 @@ public class ViewerProperties {
     private boolean gitDeltaCompression = false;
     /** Development only (profile "local"): public key (x509, pem) that signs the accepted JWTs, see LocalJwtConfig. */
     private File localJwtPublicKey;
-    /** Results of the driving competitions at menuitslagen.nl (timescoring), see TimescoringService. */
-    private Timescoring timescoring = new Timescoring();
-
-    /** Riders of the competitions of Swiss Equestrian, see FnchService. */
-    private Fnch fnch = new Fnch();
-
-    @Data
-    public static class Fnch {
-        /** where the riders are read from */
-        private String baseUrl = "https://info.swiss-equestrian.ch";
-        /** how often the source is asked again for an event whose riders are not final yet (per run of the server) */
-        private Duration refreshInterval = Duration.ofDays(1);
-        /** the riders are final when they did not change for this long (the results come days after the event) */
-        private Duration stablePeriod = Duration.ofDays(14);
-        /** pause before every request to the source (it answers too many requests with 429) */
-        private Duration requestPause = Duration.ofMillis(500);
-    }
-
-    @Data
-    public static class Timescoring {
-        /** where the results are read from */
-        private String baseUrl = "https://results.menuitslagen.nl";
-        /** how often the server looks for new results while an event is running */
-        private Duration refreshInterval = Duration.ofMinutes(10);
-    }
 
     @Data
     public static class AuthProvider {

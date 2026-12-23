@@ -4,6 +4,8 @@ import ch.bergturbenthal.raoa.elastic.model.AlbumData;
 import ch.bergturbenthal.raoa.elastic.model.AlbumEntryData;
 import ch.bergturbenthal.raoa.elastic.service.DataViewService;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
+import ch.bergturbenthal.raoa.libs.service.impl.FnchService;
+import ch.bergturbenthal.raoa.libs.service.impl.TimescoringService;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.viewer.model.graphql.Album;
 import ch.bergturbenthal.raoa.viewer.model.graphql.AlbumEntry;
@@ -14,8 +16,6 @@ import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
 import ch.bergturbenthal.raoa.viewer.model.graphql.UserReference;
 import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
 import ch.bergturbenthal.raoa.viewer.service.impl.MediaUrlSigner;
-import ch.bergturbenthal.raoa.viewer.service.impl.FnchService;
-import ch.bergturbenthal.raoa.viewer.service.impl.TimescoringService;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jetbrains.annotations.NotNull;
@@ -56,16 +56,16 @@ public class AlbumQuery {
         this.timescoringService = timescoringService;
     }
 
-    /** The stored results of the album; the server looks for new ones only while the event runs. */
+    /** The stored results of the album. A query changes nothing: the coordinator keeps the file up to date. */
     @SchemaMapping(typeName = TYPE_NAME)
     public Mono<String> timescoring(Album album) {
-        return albumList.getAlbum(album.getId()).flatMap(timescoringService::load);
+        return albumList.getAlbum(album.getId()).flatMap(timescoringService::read);
     }
 
-    /** The stored riders of the event of the album (label fnch-competition-id), read from the source when due. */
+    /** The stored riders of the event of the album (label fnch-competition-id). */
     @SchemaMapping(typeName = TYPE_NAME)
     public Mono<String> fnch(Album album) {
-        return albumList.getAlbum(album.getId()).flatMap(fnchService::load);
+        return albumList.getAlbum(album.getId()).flatMap(fnchService::read);
     }
 
     /**

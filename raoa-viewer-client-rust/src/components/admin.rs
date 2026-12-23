@@ -36,6 +36,8 @@ pub enum AdminNotice {
     RequestRemoved(Box<str>),
     RequestAssigned(Box<str>),
     LinkRefused(AuthenticationChangeError),
+    /// the result of asking the external sources of an album at once: whether one of them has data now
+    ResultsRefreshed(bool),
 }
 
 impl Display for AdminNotice {
@@ -50,6 +52,10 @@ impl Display for AdminNotice {
             AdminNotice::RequestFailed { name, error } => write!(f, "{name}: {error}"),
             AdminNotice::RequestRemoved(name) => write!(f, "Antrag von {name} entfernt"),
             AdminNotice::RequestAssigned(name) => write!(f, "Anmeldung von {name} zugeordnet"),
+            AdminNotice::ResultsRefreshed(true) => f.write_str("Daten abgerufen"),
+            AdminNotice::ResultsRefreshed(false) => f.write_str(
+                "Die Quelle hat keine Daten geliefert: Label prüfen, oder die Veranstaltung ist dort noch nicht bekannt",
+            ),
             AdminNotice::LinkRefused(code) => {
                 use AuthenticationChangeError::*;
                 f.write_str(match code {

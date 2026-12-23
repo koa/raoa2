@@ -1,0 +1,3 @@
+mutation RefreshAlbumResults($albumId: ID!) {
+    refreshAlbumResults(albumId: $albumId)
+}

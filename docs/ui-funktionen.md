@@ -120,8 +120,8 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
 - Album verwalten: Auto-Add-Zeit, FNCH-Veranstaltungs-ID, Nutzer und Gruppen mit Zugriff. Im neuen Client
   umgesetzt (`pages/admin/album_manage.rs`); der Einstieg „Verwalten“ steht im Album bei den Administratoren. Die
   Auto-Add-Zeit zeigt die lokale Zeit auf 15 Minuten gerundet und sendet UTC.
-- „Gruppen von Swiss Equestrian updaten“ (Übersicht): liest die Ranglisten aller Alben mit FNCH-ID und trägt fehlende
-  Teams als Betrachter ein. Die vielen „update group“-Commits entstehen hier.
+- „Gruppen von Swiss Equestrian updaten“ (Übersicht): liest die vom Viewer gespeicherten Teilnehmer (`.fnch.json` im Album, vom Koordinator täglich nachgeführt) aller Alben mit FNCH-ID und trägt fehlende
+  Teams als Betrachter ein. In den Albumeinstellungen holt „Ergebnisse jetzt abrufen“ die Daten eines Albums sofort. Die vielen „update group“-Commits entstehen hier.
 - „Photos synchronisieren“: erzeugt ein Shell-Skript mit temporärem Passwort und `git clone --bare` oder
   `git fetch <url> master:master` je Album (mit Fehlersammlung). Das ist die Backup-Funktion. Im neuen Client
   (`pages/sync/`) mit Unterschieden: Namen und Adressen werden mit einfachen Anführungszeichen für die Shell

@@ -11,6 +11,7 @@ import ch.bergturbenthal.raoa.elastic.service.DataViewService;
 import ch.bergturbenthal.raoa.elastic.service.UserManager;
 import ch.bergturbenthal.raoa.libs.model.AlbumMeta;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
+import ch.bergturbenthal.raoa.libs.service.AlbumResultsSource;
 import ch.bergturbenthal.raoa.libs.service.FileImporter;
 import ch.bergturbenthal.raoa.libs.service.Updater;
 import ch.bergturbenthal.raoa.libs.service.UploadFilenameService;
@@ -107,11 +108,13 @@ public class Mutation {
     private final UploadFilenameService uploadFilenameService;
     private final SecureRandom random = new SecureRandom();
     private final CommitJobRepository commitJobRepository;
+    private final List<AlbumResultsSource> resultSources;
 
     public Mutation(final UserManager userManager, final AuthorizationManager authorizationManager,
             final QueryContextSupplier queryContextSupplier, final DataViewService dataViewService,
             final AlbumList albumList, final UploadFilenameService uploadFilenameService,
-            final CommitJobRepository commitJobRepository) {
+            final CommitJobRepository commitJobRepository, final List<AlbumResultsSource> resultSources) {
+        this.resultSources = resultSources;
         this.userManager = userManager;
         this.authorizationManager = authorizationManager;
         this.queryContextSupplier = queryContextSupplier;
@@ -521,6 +524,20 @@ public class Mutation {
                         .map(e -> new AlbumEntry(
                                 new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache()),
                                 e.getEntryId().name(), e)));
+    }
+
+    /**
+     * Reads the external sources of the album (competition results, riders) now instead of waiting for the coordinator;
+     * true if one of them has data afterwards.
+     */
+    @MutationMapping
+    public Mono<Boolean> refreshAlbumResults(@Argument UUID albumId) {
+        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
+                .flatMap(
+                        queryContext -> albumList.getAlbum(albumId)
+                                .flatMap(ga -> Flux.fromIterable(resultSources)
+                                        .concatMap(source -> source.refreshNow(ga)).hasElements()))
+                .defaultIfEmpty(false);
     }
 
     @MutationMapping

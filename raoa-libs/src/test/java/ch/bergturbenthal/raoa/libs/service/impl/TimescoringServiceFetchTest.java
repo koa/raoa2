@@ -1,4 +1,4 @@
-package ch.bergturbenthal.raoa.viewer.service.impl;
+package ch.bergturbenthal.raoa.libs.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ch.bergturbenthal.raoa.libs.model.AlbumMeta;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.Updater;
-import ch.bergturbenthal.raoa.viewer.properties.ViewerProperties;
+import ch.bergturbenthal.raoa.libs.properties.Properties;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -67,9 +67,9 @@ class TimescoringServiceFetchTest {
             exchange.close();
         });
         source.start();
-        final ViewerProperties properties = new ViewerProperties();
+        final Properties properties = new Properties();
         properties.getTimescoring().setBaseUrl("http://127.0.0.1:" + source.getAddress().getPort());
-        properties.getTimescoring().setRefreshInterval(Duration.ofMinutes(10));
+        properties.getTimescoring().setLiveInterval(Duration.ofMinutes(10));
         service = new TimescoringService(properties, new Clock() {
             @Override
             public java.time.ZoneId getZone() {
@@ -135,7 +135,7 @@ class TimescoringServiceFetchTest {
     private void askWithClients(final int clients) {
         final GitAccess album = album();
         Flux.fromStream(IntStream.range(0, clients).boxed())
-                .flatMap(i -> service.load(album).subscribeOn(Schedulers.parallel()), clients).collectList()
+                .flatMap(i -> service.refreshIfDue(album).subscribeOn(Schedulers.parallel()), clients).collectList()
                 .block(Duration.ofSeconds(20));
     }
 
@@ -164,7 +164,7 @@ class TimescoringServiceFetchTest {
     void anotherAlbumOfTheSameEventGetsItsOwnCopy() {
         askWithClients(1);
         final AtomicReference<byte[]> second = new AtomicReference<>();
-        service.load(album("album-2", second)).block(Duration.ofSeconds(20));
+        service.refreshIfDue(album("album-2", second)).block(Duration.ofSeconds(20));
         assertNotNull(second.get());
     }
 
@@ -194,5 +194,31 @@ class TimescoringServiceFetchTest {
         askWithClients(50);
         assertEquals(2, commits.get());
         assertTrue(new String(stored.get(), StandardCharsets.UTF_8).contains("\"place\":2"));
+    }
+
+    @Test
+    void readingNeverAsksTheSourceNorWrites() {
+        final String text = service.read(album()).block(Duration.ofSeconds(20));
+        assertEquals(null, text);
+        assertEquals(0, requests.get());
+        assertEquals(0, commits.get());
+        askWithClients(1);
+        assertEquals(1, commits.get());
+        final int after = requests.get();
+        assertNotNull(service.read(album()).block(Duration.ofSeconds(20)));
+        assertEquals(after, requests.get());
+    }
+
+    @Test
+    void anAdministratorAsksAgainWhateverTheSchedule() {
+        askWithClients(1);
+        final int after = requests.get();
+        // within the interval the schedule says no
+        service.refreshIfDue(album()).block(Duration.ofSeconds(20));
+        assertEquals(after, requests.get());
+        version.set("2");
+        service.refreshNow(album()).block(Duration.ofSeconds(20));
+        assertTrue(requests.get() > after);
+        assertEquals(2, commits.get());
     }
 }

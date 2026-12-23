@@ -15,6 +15,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -48,7 +49,7 @@ class AuthenticationLinkingTest {
         when(queryContext.canUserManageUsers()).thenReturn(true);
         final QueryContextSupplier supplier = mock(QueryContextSupplier.class);
         when(supplier.createContext()).thenAnswer(inv -> Mono.just(queryContext));
-        mutation = new Mutation(userManager, null, supplier, dataViewService, null, null, null);
+        mutation = new Mutation(userManager, null, supplier, dataViewService, null, null, null, List.of());
         existing = User.builder().id(userId).userData(PersonalUserData.builder().name("Hans").build())
                 .authentications(Set.of(GOOGLE)).build();
         when(userManager.loadUser(userId)).thenReturn(Mono.just(existing));

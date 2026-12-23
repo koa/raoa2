@@ -26,7 +26,7 @@ struct Riders {
 pub enum FetchError {
     #[error("{0}")]
     Data(#[from] DataAccessError),
-    #[error("der Viewer hat keine Teilnehmer (Quelle nicht erreichbar oder Veranstaltung unbekannt)")]
+    #[error("noch keine Teilnehmer gespeichert (der Koordinator holt sie täglich; in den Albumeinstellungen lässt sich das Album sofort abrufen)")]
     Missing,
     #[error("{0}")]
     Parse(#[from] serde_json::Error),
