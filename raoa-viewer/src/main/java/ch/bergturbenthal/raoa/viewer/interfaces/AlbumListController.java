@@ -1,6 +1,5 @@
 package ch.bergturbenthal.raoa.viewer.interfaces;
 
-import ch.bergturbenthal.raoa.elastic.model.AlbumData;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
@@ -26,7 +25,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -37,12 +35,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import reactor.core.publisher.Mono;
-import reactor.util.function.Tuple2;
-import reactor.util.function.Tuples;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -322,20 +317,6 @@ public class AlbumListController {
                 zip.closeEntry();
                 bytes.increment(loader.getSize());
             }
-        }
-    }
-
-    @GetMapping("albums")
-    public void albums(HttpServletResponse response) throws IOException {
-        response.setContentType("text/plain; charset=utf-8");
-        final PrintWriter writer = response.getWriter();
-        final SecurityContext securityContext = SecurityContextHolder.getContext();
-
-        for (final Tuple2<UUID, String> album : authorizationManager.findVisibleAlbums(securityContext)
-                .map(AlbumData::getRepositoryId).flatMap(id -> albumList.getAlbum(id)
-                        .flatMapMany(GitAccess::getFullPath).map(path -> Tuples.of(id, path)))
-                .toIterable()) {
-            writer.println(album.getT1() + ":" + album.getT2());
         }
     }
 }
