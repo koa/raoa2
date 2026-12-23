@@ -59,7 +59,7 @@ spec:
             - /cache
         {{ end }}
         - name: import-ca-certs
-          image: eclipse-temurin:25-jre
+          image: {{ .Values.image.caImporter }}
           volumeMounts:
             - mountPath: /ca
               name: ca

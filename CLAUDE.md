@@ -328,7 +328,7 @@
 - Elasticsearch (ECK, selbstsigniertes Zertifikat) wird über den Init-Container `import-ca-certs` vertraut (Viewer,
   Koordinator, Jobs): er legt ein `cacerts` mit der ES-CA in `/opt/java/openjdk/lib/security`. Die CA kommt aus dem Secret
   `<name>-es-http-certs-public` (HTTP-CA, `ca.crt`); `<name>-es-remote-ca` ist die CA der Transportschicht und passt nicht. Der Init-Container des Koordinators nutzt dieselbe Java-Version
-  wie die Anwendung (`eclipse-temurin:25-jre`), denn er kopiert `lib/security` samt `java.security` in den Pod; der des Viewers
+  wie die Anwendung (`eclipse-temurin:25-jre`, Wert `image.caImporter`, ersetzbar durch einen Spiegel), denn er kopiert `lib/security` samt `java.security` in den Pod; der des Viewers
   (Distroless-Image, anderes Java-Home) legt nur `/security/cacerts` an und der Viewer nennt es per `JAVA_TOOL_OPTIONS`. Ein JVM-weites
   Trust-All gibt es nicht mehr; neue Pods mit ES-Zugriff brauchen denselben Init-Container.
   Die Job-Pods des Media-Processors (Basis-Image distroless, anderes Java-Home als `/opt/java/openjdk`) lesen die gemountete

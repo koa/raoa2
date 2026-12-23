@@ -10,6 +10,9 @@ image:
   imageProcessorRepository: docker.berg-turbenthal.ch/raoa-image-processor
   mediaProcessorRepository: ghcr.io/koa/raoa-media-processor
   importerRepository: docker.berg-turbenthal.ch/raoa-importer
+  # init container that puts the CA of Elasticsearch into a truststore (needs bash, keytool and the java home /opt/java/openjdk of
+  # temurin); a mirror of the image is fine, e.g. when Docker Hub limits the pulls
+  caImporter: eclipse-temurin:25-jre
   pullPolicy: IfNotPresent
 timeZone: "Europe/Zurich"
 priorityClass:

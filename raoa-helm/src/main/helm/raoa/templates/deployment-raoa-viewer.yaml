@@ -32,7 +32,7 @@ spec:
       initContainers:
         # trust the CA of the Elasticsearch (ECK), see RaoaElasticConfiguration
         - name: import-ca-certs
-          image: eclipse-temurin:25-jre
+          image: {{ .Values.image.caImporter }}
           volumeMounts:
             - mountPath: /ca
               name: ca
