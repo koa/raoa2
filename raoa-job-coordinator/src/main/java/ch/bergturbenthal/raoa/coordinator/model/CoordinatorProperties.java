@@ -26,6 +26,23 @@ public class CoordinatorProperties {
     /** Removal of previews of files and albums that do not exist any more, see ThumbnailCleanup. */
     private ThumbnailCleanup thumbnailCleanup = new ThumbnailCleanup();
 
+    /** Synchronization of the albums with the paired instances, see PeerSyncService. */
+    private Sync sync = new Sync();
+
+    @Data
+    public static class Sync {
+        /** The master switch; a pairing synchronizes only when it has been switched on on its page as well. */
+        private boolean enabled = true;
+        /** Pause between the end of a run and the start of the next one. */
+        private Duration interval = Duration.ofMinutes(10);
+        /** Albums fetched at the same time from one instance, if the pairing has no setting of its own. */
+        private int parallelTransfers = 2;
+        /** Attempts per album and run. */
+        private int attempts = 3;
+        /** Pause before the second attempt (then fourfold). */
+        private Duration retryPause = Duration.ofSeconds(15);
+    }
+
     @Data
     public static class ThumbnailCleanup {
         private boolean enabled = true;

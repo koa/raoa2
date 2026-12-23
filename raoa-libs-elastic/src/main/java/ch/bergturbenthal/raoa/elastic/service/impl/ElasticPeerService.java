@@ -2,9 +2,11 @@ package ch.bergturbenthal.raoa.elastic.service.impl;
 
 import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.repository.PairingInvitationRepository;
 import ch.bergturbenthal.raoa.elastic.repository.PeerRepository;
+import ch.bergturbenthal.raoa.elastic.repository.PeerSyncStateRepository;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import java.time.Instant;
 import java.util.UUID;
@@ -17,10 +19,13 @@ import reactor.core.publisher.Mono;
 public class ElasticPeerService implements PeerService {
     private final PeerRepository peerRepository;
     private final PairingInvitationRepository invitationRepository;
+    private final PeerSyncStateRepository syncStateRepository;
     private final ReactiveElasticsearchTemplate template;
 
     public ElasticPeerService(final PeerRepository peerRepository,
-            final PairingInvitationRepository invitationRepository, final ReactiveElasticsearchTemplate template) {
+            final PairingInvitationRepository invitationRepository, final PeerSyncStateRepository syncStateRepository,
+            final ReactiveElasticsearchTemplate template) {
+        this.syncStateRepository = syncStateRepository;
         this.peerRepository = peerRepository;
         this.invitationRepository = invitationRepository;
         this.template = template;
@@ -48,7 +53,17 @@ public class ElasticPeerService implements PeerService {
 
     @Override
     public Mono<Void> remove(final UUID id) {
-        return peerRepository.deleteById(id).then(refresh());
+        return peerRepository.deleteById(id).then(syncStateRepository.deleteById(id)).then(refresh());
+    }
+
+    @Override
+    public Mono<PeerSyncState> findSyncState(final UUID peerId) {
+        return syncStateRepository.findById(peerId);
+    }
+
+    @Override
+    public Mono<PeerSyncState> saveSyncState(final PeerSyncState state) {
+        return syncStateRepository.save(state);
     }
 
     @Override

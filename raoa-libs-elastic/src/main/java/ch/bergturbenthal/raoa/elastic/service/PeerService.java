@@ -2,6 +2,7 @@ package ch.bergturbenthal.raoa.elastic.service;
 
 import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import java.util.UUID;
 import reactor.core.publisher.Flux;
@@ -15,7 +16,13 @@ public interface PeerService {
 
     Mono<Peer> save(Peer peer);
 
+    /** Removes the peer and what is known about its synchronization. */
     Mono<Void> remove(UUID id);
+
+    /** @return how the last synchronization went; empty if there was none yet */
+    Mono<PeerSyncState> findSyncState(UUID peerId);
+
+    Mono<PeerSyncState> saveSyncState(PeerSyncState state);
 
     /**
      * Checks the login of another instance.

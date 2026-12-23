@@ -1,0 +1,98 @@
+package ch.bergturbenthal.raoa.elastic.model;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import lombok.Builder;
+import lombok.Value;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.elasticsearch.annotations.Document;
+import org.springframework.data.elasticsearch.annotations.Field;
+import org.springframework.data.elasticsearch.annotations.FieldType;
+
+/**
+ * How the last synchronization with a {@link Peer} went. The coordinator writes it, the viewer shows it. It is a
+ * document of its own (same id as the peer), so that the coordinator writing it and the viewer saving the settings of
+ * the peer never overwrite each other.
+ */
+@Document(indexName = "peer_sync_state_1", createIndex = true)
+@Value
+@Builder(toBuilder = true)
+public class PeerSyncState {
+    /** Why a run could not even start. */
+    public enum Problem {
+        /** the other instance gave no answer */
+        UNREACHABLE,
+        /** the other instance refused the login (disconnected there?) */
+        REJECTED,
+        /** the key for the stored token is missing or wrong */
+        NOT_CONFIGURED,
+        /** anything else (details in the log) */
+        ERROR
+    }
+
+    /** An album that both instances changed: nothing is merged, the album waits until somebody has done it. */
+    @Value
+    @Builder
+    public static class Conflict {
+        @Field(type = FieldType.Keyword)
+        UUID albumId;
+        @Field(type = FieldType.Keyword)
+        String path;
+        /** the commit of this instance */
+        @Field(type = FieldType.Keyword)
+        String localHead;
+        /** the commit of the other instance */
+        @Field(type = FieldType.Keyword)
+        String remoteHead;
+    }
+
+    /** An album that could not be fetched in the last run (it is tried again in the next one). */
+    @Value
+    @Builder
+    public static class Failure {
+        @Field(type = FieldType.Keyword)
+        UUID albumId;
+        @Field(type = FieldType.Keyword)
+        String path;
+        @Field(type = FieldType.Keyword)
+        String message;
+    }
+
+    /** same as {@link Peer#getId()} */
+    @Id
+    @Field(type = FieldType.Keyword)
+    UUID peerId;
+
+    @Field(type = FieldType.Double)
+    Instant lastRun;
+
+    /** the last run that did not meet a {@link #problem} and had no failed album */
+    @Field(type = FieldType.Double)
+    Instant lastSuccess;
+
+    @Field(type = FieldType.Keyword)
+    Problem problem;
+
+    /** albums with the same commit on both sides */
+    @Field(type = FieldType.Integer)
+    int inSync;
+
+    /** albums that were fetched (new or brought up to date) in the last run */
+    @Field(type = FieldType.Integer)
+    int updated;
+
+    /** albums that are further on here than there (the other instance has to fetch them) */
+    @Field(type = FieldType.Integer)
+    int ahead;
+
+    /** albums of the other instance that are not taken because of the selection */
+    @Field(type = FieldType.Integer)
+    int notSelected;
+
+    @Field(type = FieldType.Object)
+    List<Conflict> conflicts;
+
+    @Field(type = FieldType.Object)
+    List<Failure> failures;
+}

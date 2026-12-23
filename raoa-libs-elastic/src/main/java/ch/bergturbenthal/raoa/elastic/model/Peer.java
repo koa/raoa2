@@ -61,6 +61,28 @@ public class Peer {
     @Field(type = FieldType.Boolean)
     boolean paused;
 
+    /**
+     * Whether the coordinator fetches the albums of the other instance. Off until somebody switches it on, so that a
+     * new pairing does not start to copy hundreds of albums to an instance that has little room.
+     */
+    @Field(type = FieldType.Boolean)
+    boolean syncEnabled;
+
+    /**
+     * How many of the albums that this instance does not have yet are taken, the newest first (by the time of their
+     * last commit); null = all. Albums that exist here are always kept up to date, and none is ever removed.
+     */
+    @Field(type = FieldType.Integer)
+    Integer newAlbumLimit;
+
+    /** Albums that this instance does not have yet are taken only when their last commit is not older; null = any. */
+    @Field(type = FieldType.Double)
+    Instant newAlbumsSince;
+
+    /** How many albums are fetched from this instance at the same time; null = the setting of the coordinator. */
+    @Field(type = FieldType.Integer)
+    Integer parallelTransfers;
+
     /** @return a long random token: letters and digits, 40 of them */
     public static String newToken() {
         final StringBuilder token = new StringBuilder(40);

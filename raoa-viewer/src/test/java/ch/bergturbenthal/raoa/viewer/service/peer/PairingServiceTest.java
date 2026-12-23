@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import ch.bergturbenthal.raoa.elastic.service.impl.PeerCipher;
@@ -28,6 +29,7 @@ class PairingServiceTest {
     /** The index of one instance, in memory. */
     static class MemoryPeers implements PeerService {
         final Map<UUID, Peer> peers = new ConcurrentHashMap<>();
+        final Map<UUID, PeerSyncState> states = new ConcurrentHashMap<>();
         final Map<String, PairingInvitation> invitations = new ConcurrentHashMap<>();
         private final Clock clock;
 
@@ -54,7 +56,19 @@ class PairingServiceTest {
         @Override
         public Mono<Void> remove(final UUID id) {
             peers.remove(id);
+            states.remove(id);
             return Mono.empty();
+        }
+
+        @Override
+        public Mono<PeerSyncState> findSyncState(final UUID peerId) {
+            return Mono.justOrEmpty(states.get(peerId));
+        }
+
+        @Override
+        public Mono<PeerSyncState> saveSyncState(final PeerSyncState state) {
+            states.put(state.getPeerId(), state);
+            return Mono.just(state);
         }
 
         @Override

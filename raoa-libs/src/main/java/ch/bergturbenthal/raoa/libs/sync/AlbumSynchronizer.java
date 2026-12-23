@@ -263,7 +263,8 @@ public class AlbumSynchronizer {
             // an empty repository that waits for its content (the .meta.git of a new installation) is filled
             try (Repository existing = open(target)) {
                 if (existing.resolve(MASTER) != null)
-                    throw new IOException("The path " + album.path() + " belongs to another album");
+                    throw new IOException("The path " + album.path() + " belongs to another album (master "
+                            + existing.resolve(MASTER).name() + ")");
                 fetch(existing, target, album);
                 return classify(album, existing, null);
             }
@@ -271,6 +272,7 @@ public class AlbumSynchronizer {
         deleteTree(partial);
         Files.createDirectories(partial.getParent());
         try (Git git = Git.init().setDirectory(partial.toFile()).setBare(true).call()) {
+            disableAutoGc(git.getRepository());
             fetch(git.getRepository(), partial, album);
             final RefUpdate update = git.getRepository().updateRef(MASTER);
             update.setNewObjectId(ObjectId.fromString(album.head()));
@@ -323,7 +325,18 @@ public class AlbumSynchronizer {
     }
 
     private static Repository open(final Path directory) throws IOException {
-        return new FileRepositoryBuilder().setGitDir(directory.toFile()).setBare().build();
+        return disableAutoGc(new FileRepositoryBuilder().setGitDir(directory.toFile()).setBare().build());
+    }
+
+    /**
+     * A fetch of JGit may start a garbage collection of the repository afterwards (too many packs or loose objects),
+     * which repacks everything in the background: the repack job of the helm chart does that, with its own rules and
+     * its lease. Only in memory, the config file of the repository stays as it is.
+     */
+    static Repository disableAutoGc(final Repository repository) {
+        repository.getConfig().setInt("gc", null, "auto", 0);
+        repository.getConfig().setInt("gc", null, "autoPackLimit", 0);
+        return repository;
     }
 
     private static AlbumResult result(final AlbumHead album, final Outcome outcome, final String localHead) {

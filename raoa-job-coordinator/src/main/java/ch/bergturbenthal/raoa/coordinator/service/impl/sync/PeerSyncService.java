@@ -1,0 +1,239 @@
+package ch.bergturbenthal.raoa.coordinator.service.impl.sync;
+
+import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
+import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState.Problem;
+import ch.bergturbenthal.raoa.elastic.service.PeerService;
+import ch.bergturbenthal.raoa.elastic.service.impl.PeerCipher;
+import ch.bergturbenthal.raoa.libs.properties.Properties;
+import ch.bergturbenthal.raoa.libs.service.AlbumList;
+import ch.bergturbenthal.raoa.libs.service.impl.TransferLease;
+import ch.bergturbenthal.raoa.libs.sync.AlbumHead;
+import ch.bergturbenthal.raoa.libs.sync.AlbumSynchronizer;
+import ch.bergturbenthal.raoa.libs.sync.AlbumSynchronizer.AlbumResult;
+import ch.bergturbenthal.raoa.libs.sync.AlbumSynchronizer.Outcome;
+import ch.bergturbenthal.raoa.libs.sync.AlbumSynchronizer.Report;
+import ch.bergturbenthal.raoa.libs.sync.JGitTransport;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
+import io.micrometer.core.instrument.Timer;
+import jakarta.annotation.PreDestroy;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+/**
+ * Fetches the albums of the paired instances (see {@link AlbumSynchronizer}). Every run goes through the pairings that
+ * have the synchronization switched on and are not paused. The other instance does the same with ours, so both
+ * directions are covered without pushing anything. The result of a run is kept per pairing ({@link PeerSyncState}) and
+ * shown on the page of the pairings.
+ */
+@Slf4j
+@Service
+public class PeerSyncService {
+    /** The access to the git servlet of the other instance; replaced in tests. */
+    @FunctionalInterface
+    public interface TransportFactory {
+        AlbumSynchronizer.Transport create(String baseUrl, UUID peerId, String token);
+    }
+
+    private static final int MAX_FAILURES_KEPT = 50;
+    private static final int MAX_MESSAGE_LENGTH = 300;
+
+    private final PeerService peerService;
+    private final PeerCipher cipher;
+    private final PeerAlbumsClient albumsClient;
+    private final AlbumList albumList;
+    private final Path repositoryRoot;
+    private final CoordinatorProperties.Sync settings;
+    private final MeterRegistry meterRegistry;
+    private final TransportFactory transportFactory;
+    private final Clock clock;
+    private final TransferLease lease = new TransferLease();
+    private final Map<String, AtomicInteger> albumGauges = new ConcurrentHashMap<>();
+    private final Map<String, AtomicLong> successGauges = new ConcurrentHashMap<>();
+
+    public PeerSyncService(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient albumsClient,
+            final AlbumList albumList, final Properties properties, final CoordinatorProperties coordinatorProperties,
+            final MeterRegistry meterRegistry) {
+        this(peerService, cipher, albumsClient, albumList, properties.getRepository().toPath(),
+                coordinatorProperties.getSync(), meterRegistry, JGitTransport::new, Clock.systemUTC());
+    }
+
+    PeerSyncService(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient albumsClient,
+            final AlbumList albumList, final Path repositoryRoot, final CoordinatorProperties.Sync settings,
+            final MeterRegistry meterRegistry, final TransportFactory transportFactory, final Clock clock) {
+        this.peerService = peerService;
+        this.cipher = cipher;
+        this.albumsClient = albumsClient;
+        this.albumList = albumList;
+        this.repositoryRoot = repositoryRoot;
+        this.settings = settings;
+        this.meterRegistry = meterRegistry;
+        this.transportFactory = transportFactory;
+        this.clock = clock;
+    }
+
+    @PreDestroy
+    public void close() {
+        lease.close();
+    }
+
+    /** All pairings, one after the other. A failure of one does not stop the others. */
+    @Scheduled(initialDelayString = "PT1M", fixedDelayString = "${raoa.coordinator.sync.interval:PT10M}")
+    public void run() {
+        if (!settings.isEnabled())
+            return;
+        final List<Peer> peers = peerService.listPeers().collectList().block(Duration.ofMinutes(1));
+        if (peers == null)
+            return;
+        for (final Peer peer : peers) {
+            if (!peer.isSyncEnabled() || peer.isPaused())
+                continue;
+            try {
+                sync(peer);
+            } catch (RuntimeException e) {
+                log.warn("The synchronization with {} failed", peer.getName(), e);
+            }
+        }
+    }
+
+    /** One run with one pairing; the result is stored and returned. */
+    public PeerSyncState sync(final Peer peer) {
+        final Instant start = clock.instant();
+        final Timer.Sample sample = Timer.start(meterRegistry);
+        final PeerSyncState previous = peerService.findSyncState(peer.getId()).block(Duration.ofSeconds(30));
+        PeerSyncState state;
+        try {
+            state = doSync(peer, previous, start);
+        } catch (PeerAlbumsClient.ProblemException e) {
+            log.warn("Cannot synchronize with {}: {} ({})", peer.getName(), e.getProblem(), e.getMessage());
+            state = problem(peer, previous, start, e.getProblem());
+        } catch (RuntimeException e) {
+            log.warn("Cannot synchronize with {}", peer.getName(), e);
+            state = problem(peer, previous, start, e instanceof NotConfigured ? Problem.NOT_CONFIGURED : Problem.ERROR);
+        }
+        sample.stop(Timer.builder("raoa.sync.run").description("Duration of a run with one paired instance")
+                .tag("peer", peer.getName()).register(meterRegistry));
+        publish(peer, state);
+        return peerService.saveSyncState(state).block(Duration.ofSeconds(30));
+    }
+
+    private static class NotConfigured extends RuntimeException {
+        NotConfigured(final String message) {
+            super(message);
+        }
+    }
+
+    private PeerSyncState doSync(final Peer peer, final PeerSyncState previous, final Instant start)
+            throws PeerAlbumsClient.ProblemException {
+        if (!cipher.isConfigured())
+            throw new NotConfigured("raoa.peer.secret is not set");
+        final String token;
+        try {
+            token = cipher.decrypt(peer.getOutboundToken());
+        } catch (IllegalStateException e) {
+            throw new NotConfigured(e.getMessage());
+        }
+        final List<AlbumHead> remote = albumsClient.albums(peer.getBaseUrl(), peer.getRemoteId(), token);
+        final Map<UUID, Path> local = localAlbums();
+        final AlbumSynchronizer synchronizer = new AlbumSynchronizer(repositoryRoot,
+                transportFactory.create(peer.getBaseUrl(), peer.getRemoteId(), token),
+                "refs/raoa/peer/" + peer.getId() + "/master", lease, settings.getAttempts(), settings.getRetryPause());
+        final List<AlbumSynchronizer.KnownConflict> known = previous == null || previous.getConflicts() == null
+                ? List.of()
+                : previous.getConflicts().stream().map(
+                        c -> new AlbumSynchronizer.KnownConflict(c.getAlbumId(), c.getLocalHead(), c.getRemoteHead()))
+                        .toList();
+        final int parallel = peer.getParallelTransfers() == null ? settings.getParallelTransfers()
+                : Math.max(1, peer.getParallelTransfers());
+        final Report report = synchronizer.sync(remote, local,
+                new AlbumSynchronizer.Selection(peer.getNewAlbumLimit(), peer.getNewAlbumsSince()), known, parallel);
+        log.info("Synchronized with {}: {} in sync, {} updated, {} ahead, {} not selected, {} conflicts, {} failed",
+                peer.getName(), report.count(Outcome.IN_SYNC), report.count(Outcome.UPDATED),
+                report.count(Outcome.AHEAD), report.count(Outcome.NOT_SELECTED), report.count(Outcome.CONFLICT),
+                report.count(Outcome.FAILED));
+        if (report.count(Outcome.UPDATED) > 0) {
+            // new albums and new commits: the next read of the list (here and in the poller) looks at the disk again
+            albumList.resetCache();
+        }
+        return stateOf(peer, previous, start, report);
+    }
+
+    private Map<UUID, Path> localAlbums() {
+        final Map<UUID, Path> result = new HashMap<>();
+        albumList.listAlbums()
+                .flatMap(found -> found.getAccess().getRepository()
+                        .doOnNext(repository -> result.put(found.getAlbumId(), repository.getDirectory().toPath())))
+                .collectList().block(Duration.ofMinutes(10));
+        return result;
+    }
+
+    private PeerSyncState stateOf(final Peer peer, final PeerSyncState previous, final Instant start,
+            final Report report) {
+        final List<AlbumResult> failed = report.of(Outcome.FAILED);
+        return PeerSyncState.builder().peerId(peer.getId()).lastRun(start)
+                .lastSuccess(failed.isEmpty() ? start : previous == null ? null : previous.getLastSuccess())
+                .inSync(report.count(Outcome.IN_SYNC)).updated(report.count(Outcome.UPDATED))
+                .ahead(report.count(Outcome.AHEAD)).notSelected(report.count(Outcome.NOT_SELECTED))
+                .conflicts(report.of(Outcome.CONFLICT).stream()
+                        .map(a -> PeerSyncState.Conflict.builder().albumId(a.albumId()).path(a.path())
+                                .localHead(a.localHead()).remoteHead(a.remoteHead()).build())
+                        .toList())
+                .failures(failed.stream().limit(MAX_FAILURES_KEPT).map(a -> PeerSyncState.Failure.builder()
+                        .albumId(a.albumId()).path(a.path()).message(shorten(a.message())).build()).toList())
+                .build();
+    }
+
+    private PeerSyncState problem(final Peer peer, final PeerSyncState previous, final Instant start,
+            final Problem problem) {
+        final PeerSyncState.PeerSyncStateBuilder builder = previous == null
+                ? PeerSyncState.builder().peerId(peer.getId())
+                : previous.toBuilder();
+        return builder.lastRun(start).problem(problem).build();
+    }
+
+    private static String shorten(final String message) {
+        if (message == null)
+            return "";
+        return message.length() <= MAX_MESSAGE_LENGTH ? message : message.substring(0, MAX_MESSAGE_LENGTH);
+    }
+
+    private void publish(final Peer peer, final PeerSyncState state) {
+        final String name = peer.getName();
+        final Map<String, Integer> counts = Map.of("in-sync", state.getInSync(), "updated", state.getUpdated(), "ahead",
+                state.getAhead(), "not-selected", state.getNotSelected(), "conflict",
+                state.getConflicts() == null ? 0 : state.getConflicts().size(), "failed",
+                state.getFailures() == null ? 0 : state.getFailures().size());
+        counts.forEach((kind, value) -> albumGauges.computeIfAbsent(name + "/" + kind, key -> {
+            final AtomicInteger gauge = new AtomicInteger();
+            meterRegistry.gauge("raoa.sync.albums", Tags.of("peer", name, "state", kind), gauge);
+            return gauge;
+        }).set(value));
+        if (state.getLastSuccess() != null)
+            successGauges.computeIfAbsent(name, key -> {
+                final AtomicLong gauge = new AtomicLong();
+                meterRegistry.gauge("raoa.sync.last-success", Tags.of("peer", name), gauge);
+                return gauge;
+            }).set(state.getLastSuccess().getEpochSecond());
+        if (state.getProblem() != null)
+            Counter.builder("raoa.sync.problems").description("Runs that could not even start")
+                    .tags("peer", name, "problem", state.getProblem().name()).register(meterRegistry).increment();
+        if (state.getFailures() != null && !state.getFailures().isEmpty())
+            Counter.builder("raoa.sync.failures").description("Albums that could not be fetched").tag("peer", name)
+                    .register(meterRegistry).increment(state.getFailures().size());
+    }
+}

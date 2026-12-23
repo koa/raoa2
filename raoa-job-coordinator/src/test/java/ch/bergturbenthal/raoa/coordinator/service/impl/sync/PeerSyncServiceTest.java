@@ -1,0 +1,273 @@
+package ch.bergturbenthal.raoa.coordinator.service.impl.sync;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
+import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
+import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
+import ch.bergturbenthal.raoa.elastic.model.User;
+import ch.bergturbenthal.raoa.elastic.service.PeerService;
+import ch.bergturbenthal.raoa.elastic.service.impl.PeerCipher;
+import ch.bergturbenthal.raoa.libs.properties.Properties;
+import ch.bergturbenthal.raoa.libs.service.impl.BareAlbumList;
+import ch.bergturbenthal.raoa.libs.service.impl.ExecutorAsyncService;
+import ch.bergturbenthal.raoa.libs.sync.AlbumHead;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.transport.RefSpec;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+class PeerSyncServiceTest {
+    /** The index of this instance, in memory. */
+    static class MemoryPeers implements PeerService {
+        final Map<UUID, Peer> peers = new ConcurrentHashMap<>();
+        final Map<UUID, PeerSyncState> states = new ConcurrentHashMap<>();
+
+        @Override
+        public Flux<Peer> listPeers() {
+            return Flux.fromIterable(peers.values());
+        }
+
+        @Override
+        public Mono<Peer> findPeer(final UUID id) {
+            return Mono.justOrEmpty(peers.get(id));
+        }
+
+        @Override
+        public Mono<Peer> save(final Peer peer) {
+            peers.put(peer.getId(), peer);
+            return Mono.just(peer);
+        }
+
+        @Override
+        public Mono<Void> remove(final UUID id) {
+            peers.remove(id);
+            states.remove(id);
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<PeerSyncState> findSyncState(final UUID peerId) {
+            return Mono.justOrEmpty(states.get(peerId));
+        }
+
+        @Override
+        public Mono<PeerSyncState> saveSyncState(final PeerSyncState state) {
+            states.put(state.getPeerId(), state);
+            return Mono.just(state);
+        }
+
+        @Override
+        public Mono<User> authenticate(final UUID peerId, final String token) {
+            return Mono.empty();
+        }
+
+        @Override
+        public Mono<PairingInvitation> saveInvitation(final PairingInvitation invitation) {
+            return Mono.just(invitation);
+        }
+
+        @Override
+        public Mono<Boolean> consumeInvitation(final String secret) {
+            return Mono.just(false);
+        }
+    }
+
+    private Path base;
+    private Path localRoot;
+    private ExecutorService executor;
+    private BareAlbumList albumList;
+    private final MemoryPeers peers = new MemoryPeers();
+    private final PeerCipher cipher = new PeerCipher("test-secret");
+    private final List<AlbumHead> offered = new ArrayList<>();
+    private final Map<UUID, Path> remoteRepos = new ConcurrentHashMap<>();
+    private PeerAlbumsClient.ProblemException clientProblem;
+    private String seenUser;
+    private String seenToken;
+    private Peer peer;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        base = Files.createTempDirectory("peersync");
+        localRoot = Files.createDirectory(base.resolve("local"));
+        Git.init().setDirectory(localRoot.resolve(".meta.git").toFile()).setBare(true).call().close();
+        final Properties properties = new Properties(localRoot.toFile(), new File(base.toFile(), "thumbnails"),
+                new File(base.toFile(), "import"));
+        executor = Executors.newFixedThreadPool(4);
+        final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        albumList = new BareAlbumList(properties, registry, new ExecutorAsyncService(executor, Optional.of(registry)));
+        peer = Peer.builder().id(UUID.randomUUID()).name("mobil").baseUrl("https://other.example")
+                .remoteId(UUID.randomUUID()).outboundToken(cipher.encrypt("the-token")).syncEnabled(true)
+                .createdAt(Instant.now()).build();
+        peers.save(peer).block();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        executor.shutdownNow();
+        executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+        try (var files = Files.walk(base)) {
+            files.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        }
+    }
+
+    private PeerSyncService service(final PeerCipher withCipher) {
+        final CoordinatorProperties.Sync settings = new CoordinatorProperties.Sync();
+        settings.setRetryPause(Duration.ZERO);
+        settings.setAttempts(1);
+        final PeerAlbumsClient client = (baseUrl, id, token) -> {
+            seenUser = id.toString();
+            seenToken = token;
+            if (clientProblem != null)
+                throw clientProblem;
+            return offered;
+        };
+        return new PeerSyncService(peers, withCipher, client, albumList, localRoot, settings, new SimpleMeterRegistry(),
+                (baseUrl, id, token) -> (target, albumId, trackingRef) -> {
+                    try (Git git = new Git(target)) {
+                        git.fetch().setRemote(remoteRepos.get(albumId).toString())
+                                .setRefSpecs(new RefSpec("+refs/heads/master:" + trackingRef)).call();
+                    } catch (org.eclipse.jgit.api.errors.GitAPIException e) {
+                        throw new java.io.IOException(e);
+                    }
+                }, Clock.systemUTC());
+    }
+
+    private AlbumHead remoteAlbum(final String path) throws Exception {
+        final UUID id = UUID.randomUUID();
+        final Path dir = base.resolve("remote-" + id);
+        try (Git git = Git.init().setDirectory(dir.toFile()).setInitialBranch("master").call()) {
+            Files.writeString(dir.resolve("a.txt"), "a");
+            // the id of an album is the one in its metadata file; the local list finds the album by it
+            Files.writeString(dir.resolve(".raoa.json"), "{\"albumId\":\"" + id + "\"}");
+            git.add().addFilepattern("a.txt").addFilepattern(".raoa.json").call();
+            final var commit = git.commit().setMessage("a").setSign(false).setAuthor("t", "t@example.org")
+                    .setCommitter("t", "t@example.org").call();
+            remoteRepos.put(id, dir.resolve(".git"));
+            final AlbumHead head = new AlbumHead(id, path, commit.name(), Instant.now());
+            offered.add(head);
+            return head;
+        }
+    }
+
+    @Test
+    void fetchesNewAlbumsAndStoresTheResult() throws Exception {
+        remoteAlbum("2026/one");
+        remoteAlbum("2026/two");
+
+        final PeerSyncState state = service(cipher).sync(peer);
+
+        assertEquals(2, state.getUpdated(), state.toString());
+        assertNull(state.getProblem());
+        assertNotNull(state.getLastSuccess());
+        assertTrue(state.getConflicts().isEmpty());
+        assertTrue(state.getFailures().isEmpty());
+        assertTrue(Files.isDirectory(localRoot.resolve("2026/one.git")));
+        assertEquals(peer.getRemoteId().toString(), seenUser, "logs in with the id that the other side knows");
+        assertEquals("the-token", seenToken, "with the decrypted token");
+        assertEquals(state, peers.states.get(peer.getId()));
+
+        final PeerSyncState again = service(cipher).sync(peer);
+        assertEquals(0, again.getUpdated());
+        assertEquals(2, again.getInSync());
+    }
+
+    @Test
+    void reportsWhyTheOtherInstanceCannotBeReached() throws Exception {
+        remoteAlbum("2026/one");
+        service(cipher).sync(peer);
+
+        clientProblem = new PeerAlbumsClient.ProblemException(PeerSyncState.Problem.REJECTED, "401", null);
+        final PeerSyncState state = service(cipher).sync(peer);
+
+        assertEquals(PeerSyncState.Problem.REJECTED, state.getProblem());
+        assertEquals(1, peers.states.get(peer.getId()).getUpdated(), "the counts of the last good run stay");
+        assertNotNull(state.getLastSuccess());
+
+        clientProblem = null;
+        assertNull(service(cipher).sync(peer).getProblem(), "the problem is gone with the next good run");
+    }
+
+    @Test
+    void withoutTheKeyItSaysSoAndFetchesNothing() throws Exception {
+        remoteAlbum("2026/one");
+
+        final PeerSyncState state = service(new PeerCipher("")).sync(peer);
+
+        assertEquals(PeerSyncState.Problem.NOT_CONFIGURED, state.getProblem());
+        assertTrue(!Files.exists(localRoot.resolve("2026/one.git")));
+    }
+
+    @Test
+    void onlyPairingsThatAreSwitchedOnAndNotPausedRun() throws Exception {
+        remoteAlbum("2026/one");
+        final Peer off = peer.toBuilder().id(UUID.randomUUID()).name("aus").syncEnabled(false).build();
+        final Peer paused = peer.toBuilder().id(UUID.randomUUID()).name("pause").paused(true).build();
+        peers.save(off).block();
+        peers.save(paused).block();
+
+        service(cipher).run();
+
+        assertNotNull(peers.states.get(peer.getId()));
+        assertNull(peers.states.get(off.getId()));
+        assertNull(peers.states.get(paused.getId()));
+    }
+
+    @Test
+    void remembersAConflictAndTheSelectionApplies() throws Exception {
+        final AlbumHead first = remoteAlbum("2026/first");
+        service(cipher).sync(peer);
+        // both sides add a commit to the album
+        final Path local = localRoot.resolve("2026/first.git");
+        try (Git g = Git.cloneRepository().setURI(local.toString()).setDirectory(base.resolve("w").toFile()).call()) {
+            Files.writeString(base.resolve("w/here.txt"), "h");
+            g.add().addFilepattern("here.txt").call();
+            g.commit().setMessage("here").setSign(false).setAuthor("t", "t@example.org")
+                    .setCommitter("t", "t@example.org").call();
+            g.push().setRemote("origin").add("master").call();
+        }
+        final Path remotePath = remoteRepos.get(first.id());
+        try (Git g = Git.open(remotePath.getParent().toFile())) {
+            Files.writeString(remotePath.getParent().resolve("there.txt"), "t");
+            g.add().addFilepattern("there.txt").call();
+            final var commit = g.commit().setMessage("there").setSign(false).setAuthor("t", "t@example.org")
+                    .setCommitter("t", "t@example.org").call();
+            offered.set(offered.indexOf(first), new AlbumHead(first.id(), first.path(), commit.name(), Instant.now()));
+        }
+        remoteAlbum("2026/second");
+        remoteAlbum("2026/third");
+        peers.save(peer = peer.toBuilder().newAlbumLimit(1).build()).block();
+
+        final PeerSyncState state = service(cipher).sync(peer);
+
+        assertEquals(1, state.getConflicts().size());
+        assertEquals("2026/first", state.getConflicts().get(0).getPath());
+        assertEquals(1, state.getUpdated(), "one of the two new albums fits the limit");
+        assertEquals(1, state.getNotSelected());
+        assertNotNull(state.getConflicts().get(0).getLocalHead());
+        assertNotNull(state.getConflicts().get(0).getRemoteHead());
+    }
+}
