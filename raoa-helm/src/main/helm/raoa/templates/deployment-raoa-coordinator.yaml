@@ -31,7 +31,7 @@ spec:
       initContainers:
         {{ if .Values.data.repository.cleanRepos}}
         - name: clean-repos
-          image: library/busybox:1.32.0
+          image: {{ .Values.image.busybox }}
           volumeMounts:
             - mountPath: /data
               name: data
@@ -42,7 +42,7 @@ spec:
         {{ end }}
         {{ if .Values.data.repository.initStorage}}
         - name: fix-permissions
-          image: library/busybox:1.32.0
+          image: {{ .Values.image.busybox }}
           volumeMounts:
             - mountPath: /data
               name: data
@@ -50,13 +50,20 @@ spec:
               name: shared-import
             - mountPath: /cache
               name: shared-cache
+          # the recursive chown needs minutes on a big repository and ran at every start: only when something in the
+          # first levels (the albums are three deep) is not owned by the application yet
           command:
-            - chown
-            - -R
-            - 1000:1000
-            - /data
-            - /import
-            - /cache
+            - sh
+            - -c
+            - |
+              for d in /data /import /cache; do
+                if [ -n "$(find "$d" -maxdepth 3 -not -user 1000 | head -n 1)" ]; then
+                  echo "changing the owner of $d"
+                  chown -R 1000:1000 "$d"
+                else
+                  echo "$d belongs to the application already"
+                fi
+              done
         {{ end }}
         - name: import-ca-certs
           image: {{ .Values.image.caImporter }}

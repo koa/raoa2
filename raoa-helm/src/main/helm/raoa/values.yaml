@@ -13,6 +13,8 @@ image:
   # init container that puts the CA of Elasticsearch into a truststore (needs bash, keytool and the java home /opt/java/openjdk of
   # temurin); a mirror of the image is fine, e.g. when Docker Hub limits the pulls
   caImporter: eclipse-temurin:25-jre
+  # init containers that clean or chown the volumes (initStorage, cleanRepos); a mirror is fine like for the others
+  busybox: library/busybox:1.32.0
   pullPolicy: IfNotPresent
 timeZone: "Europe/Zurich"
 priorityClass:
