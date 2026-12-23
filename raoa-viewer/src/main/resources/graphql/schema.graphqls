@@ -53,6 +53,8 @@ type Mutation{
     acceptPairingCode(code: String!, baseUrl: String!): PairingResult!
     removePeer(id: ID!): Boolean!
     setPeerPaused(id: ID!, paused: Boolean!): Peer
+    "Switches the synchronization with the instance on or off and sets which new albums it takes"
+    setPeerSync(id: ID!, enabled: Boolean!, newAlbumLimit: Int, newAlbumsSince: DateTime, parallelTransfers: Int): Peer
 }
 
 "Another instance that this one is paired with"
@@ -64,6 +66,56 @@ type Peer {
     paused: Boolean!
     "Asks the other instance (slow when it does not answer)"
     status: PeerStatus!
+    "The fetching of the albums of the other instance (done by the coordinator)"
+    sync: PeerSync!
+}
+
+type PeerSync {
+    "Off for a new pairing"
+    enabled: Boolean!
+    "Of the albums that this instance does not have yet only the newest n are taken (null = all)"
+    newAlbumLimit: Int
+    "Albums that this instance does not have yet are taken only when their last commit is not older (null = any)"
+    newAlbumsSince: DateTime
+    "Albums fetched at the same time (null = the setting of the coordinator)"
+    parallelTransfers: Int
+    lastRun: DateTime
+    "The last run in which no album failed"
+    lastSuccess: DateTime
+    "Why the last run could not even start"
+    problem: SyncProblem
+    inSync: Int!
+    updated: Int!
+    "Albums that are further on here: the other instance fetches them"
+    ahead: Int!
+    notSelected: Int!
+    "Albums that both instances changed: nothing is merged, somebody has to do it by hand"
+    conflicts: [SyncConflict!]!
+    failures: [SyncFailure!]!
+}
+
+type SyncConflict {
+    albumId: ID!
+    path: String!
+    localHead: String
+    remoteHead: String
+}
+
+type SyncFailure {
+    albumId: ID!
+    path: String!
+    message: String
+}
+
+enum SyncProblem {
+    "the other instance does not answer"
+    UNREACHABLE
+    "the other instance refuses the login (disconnected there?)"
+    REJECTED
+    "raoa.peer.secret is missing or was changed"
+    NOT_CONFIGURED
+    "anything else, see the log of the coordinator"
+    ERROR
 }
 
 type PeerStatus {

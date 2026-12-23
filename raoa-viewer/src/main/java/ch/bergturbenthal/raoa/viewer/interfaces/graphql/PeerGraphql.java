@@ -1,13 +1,16 @@
 package ch.bergturbenthal.raoa.viewer.interfaces.graphql;
 
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingException;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingService;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.graphql.data.method.annotation.Argument;
@@ -28,6 +31,28 @@ public class PeerGraphql {
         static PeerReference of(final Peer peer) {
             return new PeerReference(peer.getId(), peer.getName(), peer.getBaseUrl(),
                     peer.getCreatedAt() == null ? null : peer.getCreatedAt().atOffset(ZoneOffset.UTC), peer.isPaused());
+        }
+    }
+
+    /** The settings of the pairing and how the last run of the coordinator went (none yet: all zero). */
+    public record PeerSyncResult(boolean enabled, Integer newAlbumLimit, OffsetDateTime newAlbumsSince,
+            Integer parallelTransfers, OffsetDateTime lastRun, OffsetDateTime lastSuccess,
+            PeerSyncState.Problem problem, int inSync, int updated, int ahead, int notSelected,
+            List<PeerSyncState.Conflict> conflicts, List<PeerSyncState.Failure> failures) {
+        private static OffsetDateTime time(final Instant instant) {
+            return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+        }
+
+        static PeerSyncResult of(final Peer peer, final PeerSyncState state) {
+            final OffsetDateTime since = time(peer.getNewAlbumsSince());
+            if (state == null)
+                return new PeerSyncResult(peer.isSyncEnabled(), peer.getNewAlbumLimit(), since,
+                        peer.getParallelTransfers(), null, null, null, 0, 0, 0, 0, List.of(), List.of());
+            return new PeerSyncResult(peer.isSyncEnabled(), peer.getNewAlbumLimit(), since, peer.getParallelTransfers(),
+                    time(state.getLastRun()), time(state.getLastSuccess()), state.getProblem(), state.getInSync(),
+                    state.getUpdated(), state.getAhead(), state.getNotSelected(),
+                    state.getConflicts() == null ? List.of() : state.getConflicts(),
+                    state.getFailures() == null ? List.of() : state.getFailures());
         }
     }
 
@@ -71,6 +96,13 @@ public class PeerGraphql {
                 .defaultIfEmpty(new PeerStatusResult(false, null, PairingException.Failure.REJECTED));
     }
 
+    @SchemaMapping(typeName = TYPE_NAME)
+    public Mono<PeerSyncResult> sync(final PeerReference reference) {
+        return manager().flatMap(context -> peerService.findPeer(reference.id()))
+                .flatMap(peer -> peerService.findSyncState(peer.getId()).map(state -> PeerSyncResult.of(peer, state))
+                        .defaultIfEmpty(PeerSyncResult.of(peer, null)));
+    }
+
     @MutationMapping
     public Mono<PairingCodeResult> createPairingCode(@Argument final String baseUrl) {
         return manager()
@@ -104,5 +136,19 @@ public class PeerGraphql {
     public Mono<PeerReference> setPeerPaused(@Argument final UUID id, @Argument final boolean paused) {
         return manager().flatMap(context -> peerService.findPeer(id))
                 .flatMap(peer -> peerService.save(peer.toBuilder().paused(paused).build())).map(PeerReference::of);
+    }
+
+    @MutationMapping
+    public Mono<PeerReference> setPeerSync(@Argument final UUID id, @Argument final boolean enabled,
+            @Argument final Integer newAlbumLimit, @Argument final OffsetDateTime newAlbumsSince,
+            @Argument final Integer parallelTransfers) {
+        return manager().flatMap(context -> peerService.findPeer(id))
+                .flatMap(peer -> peerService.save(peer.toBuilder().syncEnabled(enabled)
+                        .newAlbumLimit(newAlbumLimit == null ? null : Math.max(0, newAlbumLimit))
+                        .newAlbumsSince(newAlbumsSince == null ? null : newAlbumsSince.toInstant())
+                        .parallelTransfers(
+                                parallelTransfers == null ? null : Math.min(8, Math.max(1, parallelTransfers)))
+                        .build()))
+                .map(PeerReference::of);
     }
 }
