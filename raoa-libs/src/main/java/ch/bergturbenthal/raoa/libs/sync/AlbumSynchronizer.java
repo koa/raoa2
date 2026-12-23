@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -33,11 +34,11 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
  * the other one when that is further on, the albums it lacks are taken as far as the selection allows. This side only
  * fetches; the other instance does the same with this one's albums.
  * <p>
- * Nothing is merged and nothing is removed. When both instances have commits that the other one lacks (a
- * {@link Outcome#CONFLICT}), the album is left alone and reported until somebody has merged it by hand (clone, pull the
- * other side, merge, push back): the album then contains the commit of the other instance and is {@link Outcome#AHEAD}.
- * The commit of the other instance is fetched into a ref of its own ({@code trackingRef}) first, so that the objects
- * are kept and the decision needs no further transfer.
+ * Nothing is removed, and nothing is merged except the data of external sources ({@link ResultFileMerge}). When both
+ * instances have commits that the other one lacks (a {@link Outcome#CONFLICT}), the album is left alone and reported
+ * until somebody has merged it by hand (clone, pull the other side, merge, push back): the album then contains the
+ * commit of the other instance and is {@link Outcome#AHEAD}. The commit of the other instance is fetched into a ref of
+ * its own ({@code trackingRef}) first, so that the objects are kept and the decision needs no further transfer.
  */
 @Slf4j
 public class AlbumSynchronizer {
@@ -241,20 +242,32 @@ public class AlbumSynchronizer {
                 if (walk.isMergedInto(walk.parseCommit(remote), walk.parseCommit(local)))
                     return result(album, Outcome.AHEAD, localHead);
                 if (!walk.isMergedInto(walk.parseCommit(local), walk.parseCommit(remote))) {
-                    log.info("Album {} ({}) has diverged: here {}, there {}", album.path(), album.id(), localHead,
-                            album.head());
-                    return result(album, Outcome.CONFLICT, localHead);
+                    final Optional<ObjectId> merged = ResultFileMerge.merge(repository, local, remote);
+                    if (merged.isEmpty()) {
+                        log.info("Album {} ({}) has diverged: here {}, there {}", album.path(), album.id(), localHead,
+                                album.head());
+                        return result(album, Outcome.CONFLICT, localHead);
+                    }
+                    log.info("Album {} ({}) has diverged and was merged: here {}, there {}, merged {}", album.path(),
+                            album.id(), localHead, album.head(), merged.get().name());
+                    moveMaster(repository, local, merged.get(), "sync: merge with " + album.head());
+                    return result(album, Outcome.UPDATED, localHead);
                 }
             }
         }
+        moveMaster(repository, local, remote, "sync: fast-forward to " + album.head());
+        return result(album, Outcome.UPDATED, localHead);
+    }
+
+    private static void moveMaster(final Repository repository, final ObjectId old, final ObjectId target,
+            final String message) throws IOException {
         final RefUpdate update = repository.updateRef(MASTER);
-        update.setNewObjectId(remote);
-        update.setExpectedOldObjectId(local == null ? ObjectId.zeroId() : local);
-        update.setRefLogMessage("sync: fast-forward to " + album.head(), false);
+        update.setNewObjectId(target);
+        update.setExpectedOldObjectId(old == null ? ObjectId.zeroId() : old);
+        update.setRefLogMessage(message, false);
         final RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD)
             throw new IOException("The album changed during the update (" + result + ")");
-        return result(album, Outcome.UPDATED, localHead);
     }
 
     /** A new album: fetched into a directory next to the final one, which is moved into place when it is complete. */

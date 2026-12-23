@@ -201,6 +201,43 @@ class AlbumSynchronizerTest {
     }
 
     @Test
+    void divergedPolledDataIsMergedAndTheOtherSideCatchesUp() throws Exception {
+        final UUID id = UUID.randomUUID();
+        final Git remote = remoteAlbum(id, "p");
+        final Path dir = localCopy(id, "x/polled");
+        Files.writeString(remote.getRepository().getWorkTree().toPath().resolve(".fnch.json"),
+                "{\"riders\":[1,2],\"fetchedAt\":\"2026-12-01T11:00:00Z\"}");
+        remote.add().addFilepattern(".fnch.json").call();
+        remote.commit().setMessage("poll there").setSign(false).setAuthor("t", "t@example.org")
+                .setCommitter("t", "t@example.org").call();
+        try (Git g = Git.cloneRepository().setURI(dir.toString()).setDirectory(base.resolve("w").toFile()).call()) {
+            Files.writeString(base.resolve("w/.fnch.json"), "{\"riders\":[1],\"fetchedAt\":\"2026-12-01T10:00:00Z\"}");
+            g.add().addFilepattern(".fnch.json").call();
+            g.commit().setMessage("poll here").setSign(false).setAuthor("t", "t@example.org")
+                    .setCommitter("t", "t@example.org").call();
+            commit(g, "p-photo.txt");
+            g.push().setRemote("origin").add("master").call();
+        }
+        final AlbumHead offered = head(id, "x/polled", remote, 0);
+
+        final Report report = synchronizer(1).sync(List.of(offered), local, Selection.ALL, List.of(), 1);
+
+        assertEquals(Outcome.UPDATED, only(report, id).outcome());
+        final String merged = masterOf(dir);
+        assertFalse(merged.equals(offered.head()));
+        // the other instance merges the same two commits to the same commit: here it is nothing to fetch any more
+        final AlbumHead again = new AlbumHead(id, "x/polled", offered.head(), offered.headTime());
+        assertEquals(Outcome.AHEAD,
+                only(synchronizer(1).sync(List.of(again), local, Selection.ALL, List.of(), 1), id).outcome());
+        try (Git g = Git.open(dir.toFile())) {
+            final var tree = org.eclipse.jgit.treewalk.TreeWalk.forPath(g.getRepository(), ".fnch.json",
+                    new org.eclipse.jgit.revwalk.RevWalk(g.getRepository())
+                            .parseCommit(g.getRepository().resolve("master")).getTree());
+            assertTrue(new String(g.getRepository().open(tree.getObjectId(0)).getBytes()).contains("[1,2]"));
+        }
+    }
+
+    @Test
     void aConflictBecomesAheadWhenTheOtherCommitIsMergedIn() throws Exception {
         final UUID id = UUID.randomUUID();
         final Git remote = remoteAlbum(id, "m");
