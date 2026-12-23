@@ -526,7 +526,7 @@ impl Component for PeerList {
                         </FlexItem>
                         <FlexItem><Button variant={ButtonVariant::DangerSecondary} size={ButtonSize::Small} onclick={remove} label="Trennen"/></FlexItem>
                     </Flex>
-                    <PeerSyncSection id={peer.id.clone()} name={peer.name.clone()} base_url={peer.base_url.clone()}
+                    <PeerSyncSection id={peer.id.clone()} name={peer.name.clone()}
                         sync={peer.sync.clone()} on_done={on_sync_done.clone()}/>
                 </ListItem>
             }

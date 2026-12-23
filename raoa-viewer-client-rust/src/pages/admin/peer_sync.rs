@@ -8,9 +8,13 @@
 use crate::{
     components::admin::AdminContext,
     data::{
-        server_api::graphql::model::{admin_set_peer_sync, admin_sync_peer_now, AdminSetPeerSync, AdminSyncPeerNow},
-        DataAccessError,
+        server_api::graphql::model::{
+            admin_current_user_id, admin_set_peer_sync, admin_sync_peer_now, sync_create_password, AdminCurrentUserId,
+            AdminSetPeerSync, AdminSyncPeerNow, SyncCreatePassword,
+        },
+        DataAccess, DataAccessError,
     },
+    pages::sync::script::base_url,
     utils::locale::date_time,
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -18,7 +22,10 @@ use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonType, ButtonVariant, Checkbox, CheckboxState, Clipboard, ClipboardVariant,
     ExpandableSection, Form, FormGroup, Stack, TextInput, TextInputType,
 };
-use std::fmt::{self, Display};
+use std::{
+    collections::HashMap,
+    fmt::{self, Display},
+};
 use yew::{html, Callback, Component, Context, Html, Properties, SubmitEvent};
 
 /// Why the last run could not even start.
@@ -166,8 +173,6 @@ struct FormValues {
 pub struct SyncProps {
     pub id: Box<str>,
     pub name: Box<str>,
-    /// the address of the other instance, as the pairing has it
-    pub base_url: Box<str>,
     pub sync: SyncInfo,
     /// told when the settings were saved or the save failed
     pub on_done: Callback<SyncNotice>,
@@ -181,6 +186,45 @@ pub struct PeerSyncSection {
     since: String,
     parallel: String,
     busy: bool,
+    /// per album with a conflict: the access that the person asked for to solve it
+    grants: HashMap<Box<str>, Grant>,
+}
+
+/// A temporary access to one album of this instance, to clone it and push the merge.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grant {
+    url: Box<str>,
+    /// milliseconds
+    valid_until: i64,
+}
+
+/// How long the access for solving a conflict is valid (seconds).
+const GRANT_SECONDS: i64 = 8 * 3600;
+
+/// A temporary password of the person, and the address of the album with it.
+async fn create_grant(access: &DataAccess, album_id: &str, path: &str) -> Result<Grant, DataAccessError> {
+    let password = access
+        .graphql::<SyncCreatePassword>(sync_create_password::Variables {
+            duration: Some(GRANT_SECONDS),
+            title: format!("Konflikt {path}"),
+        })
+        .await?
+        .create_temporary_password
+        .ok_or(DataAccessError::NoSyncPassword)?;
+    let user = access
+        .graphql::<AdminCurrentUserId>(admin_current_user_id::Variables {})
+        .await?
+        .current_user
+        .ok_or(DataAccessError::NotSignedIn)?
+        .id;
+    let origin = web_sys::window()
+        .and_then(|w| w.location().origin().ok())
+        .ok_or(DataAccessError::UnknownOrigin)?;
+    let base = base_url(&origin, &user, &password.password).map_err(DataAccessError::Address)?;
+    Ok(Grant {
+        url: format!("{base}/{album_id}").into(),
+        valid_until: password.valid_until.as_ref().timestamp_millis(),
+    })
 }
 
 pub enum SyncMessage {
@@ -193,6 +237,9 @@ pub enum SyncMessage {
     /// "Jetzt synchronisieren"
     SyncNow,
     SyncRequested(Result<(), DataAccessError>),
+    /// the person wants to solve the conflict of the album (id, path)
+    Grant(Box<str>, Box<str>),
+    Granted(Box<str>, Result<Grant, DataAccessError>),
 }
 
 impl PeerSyncSection {
@@ -231,6 +278,7 @@ impl Component for PeerSyncSection {
             since: String::new(),
             parallel: String::new(),
             busy: false,
+            grants: HashMap::new(),
         };
         this.reset(&ctx.props().sync);
         this
@@ -280,6 +328,25 @@ impl Component for PeerSyncSection {
                     )
                 });
             }
+            SyncMessage::Grant(album_id, path) => {
+                let Some(access) = self.context.access() else {
+                    return false;
+                };
+                self.busy = true;
+                ctx.link().send_future(async move {
+                    let grant = create_grant(&access, &album_id, &path).await;
+                    SyncMessage::Granted(album_id, grant)
+                });
+            }
+            SyncMessage::Granted(album_id, result) => {
+                self.busy = false;
+                match result {
+                    Ok(grant) => {
+                        self.grants.insert(album_id, grant);
+                    }
+                    Err(error) => ctx.props().on_done.emit(SyncNotice::Failed(error)),
+                }
+            }
             SyncMessage::SyncRequested(result) => {
                 self.busy = false;
                 ctx.props().on_done.emit(match result {
@@ -302,12 +369,31 @@ impl Component for PeerSyncSection {
         let link = ctx.link();
         let props = ctx.props();
         let sync = &props.sync;
-        let own = web_sys::window()
-            .and_then(|w| w.location().origin().ok())
-            .unwrap_or_default();
         let conflicts = sync.conflicts.iter().map(|conflict| {
-            let here = format!("{own}/git/{}", conflict.album_id);
-            let there = format!("{}/git/{}", props.base_url, conflict.album_id);
+            let album_id = conflict.album_id.clone();
+            let path = conflict.path.clone();
+            let ask = link.callback(move |_| SyncMessage::Grant(album_id.clone(), path.clone()));
+            let access = match self.grants.get(&conflict.album_id) {
+                None => html! {
+                    <div>
+                        <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={ask}
+                            disabled={self.busy} label="Zugang zum Lösen erzeugen"/>
+                        {format!(" Gilt {} Stunden und nur für dich.", GRANT_SECONDS / 3600)}
+                    </div>
+                },
+                Some(grant) => {
+                    let commands = format!(
+                        "git clone {} konflikt && cd konflikt\ngit fetch origin +refs/raoa/peer/{}/master:refs/remotes/andere/master\ngit merge refs/remotes/andere/master\n# Konflikte beheben und festschreiben, dann:\ngit push origin HEAD:master",
+                        grant.url, props.id
+                    );
+                    html! {
+                        <Stack gutter=true>
+                            <div>{format!("Der Zugang gilt bis {}. Der Stand der anderen Instanz liegt hier schon bereit, die Befehle holen ihn von dieser Instanz:", date_time(grant.valid_until))}</div>
+                            <Clipboard readonly=true code=true variant={ClipboardVariant::Expanded} value={commands}/>
+                        </Stack>
+                    }
+                }
+            };
             html! {
                 <Stack gutter=true>
                     <div>
@@ -318,8 +404,7 @@ impl Component for PeerSyncSection {
                             short(conflict.remote_head.as_deref())
                         )}
                     </div>
-                    <div>{"Diese Instanz (klonen, am Ende zurückschieben)"}<Clipboard readonly=true code=true variant={ClipboardVariant::Inline} value={here}/></div>
-                    <div>{"Die andere Instanz (dazuholen)"}<Clipboard readonly=true code=true variant={ClipboardVariant::Inline} value={there}/></div>
+                    {access}
                 </Stack>
             }
         });

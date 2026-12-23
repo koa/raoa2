@@ -1,0 +1,5 @@
+query AdminCurrentUserId {
+    currentUser {
+        id
+    }
+}
