@@ -66,7 +66,7 @@ public class Peer {
      * new pairing does not start to copy hundreds of albums to an instance that has little room.
      */
     @Field(type = FieldType.Boolean)
-    boolean syncEnabled;
+    Boolean syncEnabled;
 
     /**
      * How many of the albums that this instance does not have yet are taken, the newest first (by the time of their
@@ -82,6 +82,14 @@ public class Peer {
     /** How many albums are fetched from this instance at the same time; null = the setting of the coordinator. */
     @Field(type = FieldType.Integer)
     Integer parallelTransfers;
+
+    /**
+     * A wrapper, not a primitive: a pairing that was stored before the sync existed has no such field, and Spring Data
+     * refuses to build the object with null for a primitive.
+     */
+    public boolean isSyncEnabled() {
+        return Boolean.TRUE.equals(syncEnabled);
+    }
 
     /** @return a long random token: letters and digits, 40 of them */
     public static String newToken() {

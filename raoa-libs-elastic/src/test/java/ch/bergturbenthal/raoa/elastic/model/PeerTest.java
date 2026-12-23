@@ -53,4 +53,28 @@ class PeerTest {
         assertFalse(new ObjectMapper().writeValueAsString(normal).contains("readAll"));
         assertTrue(new ObjectMapper().writeValueAsString(peer.asUser()).contains("\"readAll\":true"));
     }
+
+    @Test
+    void aPeerStoredBeforeTheSyncExistedCanBeRead() {
+        final var context = new org.springframework.data.elasticsearch.core.mapping.SimpleElasticsearchMappingContext();
+        final var conversions = new org.springframework.data.elasticsearch.core.convert.ElasticsearchCustomConversions(
+                java.util.List.of());
+        context.setSimpleTypeHolder(conversions.getSimpleTypeHolder());
+        context.setInitialEntitySet(java.util.Set.of(Peer.class));
+        context.afterPropertiesSet();
+        final var converter = new org.springframework.data.elasticsearch.core.convert.MappingElasticsearchConverter(
+                context);
+        converter.setConversions(conversions);
+        converter.afterPropertiesSet();
+        final UUID id = UUID.randomUUID();
+        // the fields of the first version: nothing about the sync
+        final var stored = org.springframework.data.elasticsearch.core.document.Document.from(java.util.Map.of("id",
+                id.toString(), "name", "mobil", "baseUrl", "https://x.example", "paused", false));
+
+        final Peer read = converter.read(Peer.class, stored);
+
+        assertEquals(id, read.getId());
+        assertFalse(read.isSyncEnabled(), "off, as for a new pairing");
+        assertEquals(null, read.getNewAlbumLimit());
+    }
 }
