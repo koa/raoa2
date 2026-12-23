@@ -1,0 +1,7 @@
+mutation AdminCreatePairingCode($baseUrl: String!) {
+    createPairingCode(baseUrl: $baseUrl) {
+        code
+        validUntil
+        error
+    }
+}

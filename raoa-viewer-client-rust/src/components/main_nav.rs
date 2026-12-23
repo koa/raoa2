@@ -297,6 +297,7 @@ impl Component for SideNav {
                         requests,
                         item(AppRoute::Admin { page: AdminRoute::Users }, "Nutzer"),
                         item(AppRoute::Admin { page: AdminRoute::Groups }, "Gruppen"),
+                        item(AppRoute::Admin { page: AdminRoute::Peers }, "Gegenstellen"),
                         item(AppRoute::Sync, "Alben sichern"),
                     ]}
                 </NavGroup>

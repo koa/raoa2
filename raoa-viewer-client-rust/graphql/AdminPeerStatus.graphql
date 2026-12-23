@@ -1,0 +1,10 @@
+query AdminPeerStatus {
+    peers {
+        id
+        status {
+            reachable
+            albums
+            problem
+        }
+    }
+}

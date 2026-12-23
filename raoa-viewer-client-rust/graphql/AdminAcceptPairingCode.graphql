@@ -1,0 +1,9 @@
+mutation AdminAcceptPairingCode($code: String!, $baseUrl: String!) {
+    acceptPairingCode(code: $code, baseUrl: $baseUrl) {
+        error
+        peer {
+            id
+            name
+        }
+    }
+}

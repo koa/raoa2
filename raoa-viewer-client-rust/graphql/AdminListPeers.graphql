@@ -1,0 +1,8 @@
+query AdminListPeers {
+    peers {
+        id
+        name
+        baseUrl
+        createdAt
+    }
+}

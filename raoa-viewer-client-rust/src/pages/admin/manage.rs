@@ -153,6 +153,7 @@ impl Component for Manage {
                             {for [
                                 link(AppRoute::Import, "Fotos importieren", None),
                                 link(AppRoute::Sync, "Alben sichern (Sync-Skript)", None),
+                                link(AppRoute::Admin { page: AdminRoute::Peers }, "Gegenstellen (andere Instanzen)", None),
                             ]}
                         </List>
                     </CardBody>

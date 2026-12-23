@@ -12,6 +12,7 @@ use crate::{
             groups::{GroupEdit, GroupList},
             manage::Manage,
             overview::Overview,
+            peers::PeerList,
             requests::Requests,
             users::{UserEdit, UserList},
         },
@@ -138,6 +139,8 @@ pub enum AdminRoute {
     Group {
         id: String,
     },
+    /// the paired instances
+    Peers,
 }
 
 impl AppRoute {
@@ -212,9 +215,11 @@ impl AppRoute {
             }),
             AppRoute::Admin { page } => match page {
                 AdminRoute::Overview => None,
-                AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups => Some(AppRoute::Admin {
-                    page: AdminRoute::Overview,
-                }),
+                AdminRoute::Requests | AdminRoute::Users | AdminRoute::Groups | AdminRoute::Peers => {
+                    Some(AppRoute::Admin {
+                        page: AdminRoute::Overview,
+                    })
+                }
                 AdminRoute::User { .. } => Some(AppRoute::Admin {
                     page: AdminRoute::Users,
                 }),
@@ -266,6 +271,7 @@ impl AppRoute {
                 AdminRoute::User { id } => html! {<UserEdit {id}/>},
                 AdminRoute::Groups => html! {<GroupList/>},
                 AdminRoute::Group { id } => html! {<GroupEdit {id}/>},
+                AdminRoute::Peers => html! {<PeerList/>},
                 AdminRoute::Overview => html! {<Manage/>},
             },
             AppRoute::Import => html! {<Import/>},
@@ -310,6 +316,8 @@ impl AppRoute {
                 AdminRoute::User { id } => format!("/manage-users/user/{id}"),
                 AdminRoute::Groups => "/manage-teams".to_string(),
                 AdminRoute::Group { id } => format!("/manage-teams/{id}"),
+                // the classic client has no page for it
+                AdminRoute::Peers => "/welcome".to_string(),
             },
             AppRoute::Import => "/import".to_string(),
             AppRoute::Sync => "/sync".to_string(),
@@ -366,6 +374,7 @@ impl AppRoute {
                 AdminRoute::User { .. } => html! {"Benutzer bearbeiten"},
                 AdminRoute::Groups => html! {"Gruppen"},
                 AdminRoute::Group { .. } => html! {"Gruppe bearbeiten"},
+                AdminRoute::Peers => html! {"Gegenstellen"},
             },
             AppRoute::Import => html! {"Import"},
             AppRoute::Sync => html! {"Sync"},
@@ -575,6 +584,12 @@ mod test {
                 "/admin/groups/g1",
                 AppRoute::Admin {
                     page: AdminRoute::Group { id: "g1".into() },
+                },
+            ),
+            (
+                "/admin/peers",
+                AppRoute::Admin {
+                    page: AdminRoute::Peers,
                 },
             ),
         ] {
