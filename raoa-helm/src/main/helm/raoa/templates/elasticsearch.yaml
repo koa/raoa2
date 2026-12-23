@@ -15,8 +15,11 @@ spec:
         xpack.ml.enabled: false
       podTemplate:
         spec:
+          {{- if .Values.data.elasticsearch.oneNodePerServer }}
           # Required instead of ECK's preferred default: a pod of a rebooting node waits for that
           # node instead of doubling up elsewhere and staying there afterwards.
+          # With fewer servers than nodes (nodeCount) the surplus pods stay pending and the cluster has no quorum:
+          # set oneNodePerServer: false there.
           affinity:
             podAntiAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
@@ -24,6 +27,7 @@ spec:
                     matchLabels:
                       elasticsearch.k8s.elastic.co/cluster-name: {{ include "raoa.fullname" . }}
                   topologyKey: kubernetes.io/hostname
+          {{- end }}
           {{ if .Values.data.elasticsearch.setSysctl}}
           initContainers:
             - name: sysctl

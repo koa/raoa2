@@ -162,6 +162,8 @@ data:
     size: 2Gi
   elasticsearch:
     nodeCount: 1
+    # true: every Elasticsearch pod needs a server of its own (required anti-affinity); false for one server with several pods
+    oneNodePerServer: true
     volumesOverride: false
     setSysctl: false
     nodeSetName: default
