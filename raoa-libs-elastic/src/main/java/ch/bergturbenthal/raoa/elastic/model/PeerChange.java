@@ -28,4 +28,14 @@ public class PeerChange {
     /** how many albums the last call named (for the log, the run looks at all albums) */
     @Field(type = FieldType.Integer)
     int albums;
+    /**
+     * Somebody asked for the run on the page ("Jetzt synchronisieren"): no waiting for the gap between two runs. A
+     * wrapper, so that a note without the field can be read.
+     */
+    @Field(type = FieldType.Boolean)
+    Boolean immediately;
+
+    public boolean isImmediately() {
+        return Boolean.TRUE.equals(immediately);
+    }
 }

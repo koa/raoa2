@@ -265,7 +265,24 @@ pub struct PeerList {
     /// an action is running
     busy: bool,
     message: Option<PeerNotice>,
+    /// a run that was asked for: the page loads the list again until the pairing shows a new run
+    waiting: Option<Waiting>,
+    timer: Option<gloo::timers::callback::Timeout>,
 }
+
+/// The run of a pairing that "Jetzt synchronisieren" asked for.
+struct Waiting {
+    id: Box<str>,
+    name: Box<str>,
+    /// the last run before the request (milliseconds)
+    last_run: Option<i64>,
+    tries: u32,
+}
+
+/// Looks this often for the result of a run that was asked for ...
+const WAIT_TRIES: u32 = 15;
+/// ... every so many milliseconds (the coordinator picks the request up within 10 s and the run takes its time).
+const WAIT_STEP_MS: u32 = 4000;
 
 pub enum PeerListMessage {
     Loaded(u32, Result<Vec<PeerInfo>, DataAccessError>),
@@ -278,9 +295,46 @@ pub enum PeerListMessage {
     Remove(Box<str>, Box<str>),
     Removed(Box<str>, Result<bool, DataAccessError>),
     SyncDone(SyncNotice),
+    /// look for the result of the run that was asked for
+    Poll,
 }
 
 impl PeerList {
+    fn last_run_of(&self, id: &str) -> Option<i64> {
+        match &self.peers {
+            Some(Ok(peers)) => peers
+                .iter()
+                .find(|peer| &*peer.id == id)
+                .and_then(|peer| peer.sync.last_run),
+            _ => None,
+        }
+    }
+
+    fn schedule_poll(&mut self, ctx: &Context<Self>) {
+        let link = ctx.link().clone();
+        self.timer = Some(gloo::timers::callback::Timeout::new(WAIT_STEP_MS, move || {
+            link.send_message(PeerListMessage::Poll)
+        }));
+    }
+
+    /// After a load: has the run that was asked for finished? Otherwise look again, a few times.
+    fn check_waiting(&mut self, ctx: &Context<Self>) {
+        let Some(waiting) = self.waiting.take() else {
+            return;
+        };
+        if self.last_run_of(&waiting.id) != waiting.last_run {
+            self.message = Some(PeerNotice::Sync(SyncNotice::Finished(waiting.name)));
+        } else if waiting.tries + 1 >= WAIT_TRIES {
+            self.message = Some(PeerNotice::Sync(SyncNotice::NotFinished(waiting.name)));
+        } else {
+            self.waiting = Some(Waiting {
+                tries: waiting.tries + 1,
+                ..waiting
+            });
+            self.schedule_poll(ctx);
+        }
+    }
+
     fn load(&mut self, ctx: &Context<Self>) {
         self.generation += 1;
         self.status = None;
@@ -308,6 +362,8 @@ impl Component for PeerList {
             code_input: String::new(),
             busy: false,
             message: None,
+            waiting: None,
+            timer: None,
         };
         this.load(ctx);
         this
@@ -321,6 +377,7 @@ impl Component for PeerList {
                 }
                 let any = matches!(&result, Ok(peers) if !peers.is_empty());
                 self.peers = Some(result);
+                self.check_waiting(ctx);
                 if any {
                     if let Some(access) = self.context.access() {
                         ctx.link().send_future(async move {
@@ -392,8 +449,26 @@ impl Component for PeerList {
                 return false;
             }
             PeerListMessage::SyncDone(notice) => {
-                self.message = Some(PeerNotice::Sync(notice));
-                self.load(ctx);
+                if let SyncNotice::Requested(id, name) = &notice {
+                    let last_run = self.last_run_of(id);
+                    self.waiting = Some(Waiting {
+                        id: id.clone(),
+                        name: name.clone(),
+                        last_run,
+                        tries: 0,
+                    });
+                    self.schedule_poll(ctx);
+                    self.message = Some(PeerNotice::Sync(notice));
+                } else {
+                    self.message = Some(PeerNotice::Sync(notice));
+                    self.load(ctx);
+                }
+            }
+            PeerListMessage::Poll => {
+                self.timer = None;
+                if self.waiting.is_some() {
+                    self.load(ctx);
+                }
             }
             PeerListMessage::Removed(name, result) => {
                 self.message = Some(match result {

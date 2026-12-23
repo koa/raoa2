@@ -83,8 +83,11 @@ class PeerSyncServiceTest {
         }
 
         @Override
-        public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums) {
-            final PeerChange change = PeerChange.builder().peerId(peerId).time(time).albums(albums).build();
+        public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums,
+                final boolean immediately) {
+            final PeerChange asked = changes.get(peerId);
+            final PeerChange change = PeerChange.builder().peerId(peerId).time(time).albums(albums)
+                    .immediately(immediately || asked != null && asked.isImmediately()).build();
             changes.put(peerId, change);
             return Mono.just(change);
         }
@@ -320,7 +323,7 @@ class PeerSyncServiceTest {
     @Test
     void newsStartsARunWithThatInstanceAndIsHandled() throws Exception {
         remoteAlbum("2026/one");
-        peers.recordChange(peer.getId(), Instant.now(), 1).block();
+        peers.recordChange(peer.getId(), Instant.now(), 1, false).block();
 
         service(cipher).runChanged();
 
@@ -332,7 +335,7 @@ class PeerSyncServiceTest {
     void newsOfAnInstanceThatIsNotFetchedFromIsDropped() throws Exception {
         remoteAlbum("2026/one");
         peers.save(peer.toBuilder().syncEnabled(false).build()).block();
-        peers.recordChange(peer.getId(), Instant.now(), 1).block();
+        peers.recordChange(peer.getId(), Instant.now(), 1, false).block();
 
         service(cipher).runChanged();
 
@@ -343,9 +346,9 @@ class PeerSyncServiceTest {
     @Test
     void newsThatArrivesDuringTheRunStaysForTheNextOne() throws Exception {
         remoteAlbum("2026/one");
-        peers.recordChange(peer.getId(), Instant.parse("2026-12-23T10:00:00Z"), 1).block();
+        peers.recordChange(peer.getId(), Instant.parse("2026-12-23T10:00:00Z"), 1, false).block();
         // the other instance calls again while this one reads its albums: the run may have missed that commit
-        whileAsking = () -> peers.recordChange(peer.getId(), Instant.parse("2026-12-23T10:00:05Z"), 1).block();
+        whileAsking = () -> peers.recordChange(peer.getId(), Instant.parse("2026-12-23T10:00:05Z"), 1, false).block();
 
         service(cipher).runChanged();
 
@@ -357,15 +360,33 @@ class PeerSyncServiceTest {
         minGap = Duration.ofHours(1);
         remoteAlbum("2026/one");
         final PeerSyncService service = service(cipher);
-        peers.recordChange(peer.getId(), Instant.now(), 1).block();
+        peers.recordChange(peer.getId(), Instant.now(), 1, false).block();
         service.runChanged();
         final Instant first = peers.states.get(peer.getId()).getLastRun();
 
-        peers.recordChange(peer.getId(), Instant.now().plusSeconds(1), 1).block();
+        peers.recordChange(peer.getId(), Instant.now().plusSeconds(1), 1, false).block();
         service.runChanged();
 
         assertEquals(first, peers.states.get(peer.getId()).getLastRun(), "no second run within the gap");
         assertEquals(1, peers.changes.size(), "the news stays until it can be handled");
+    }
+
+    @Test
+    void aRunThatWasAskedForDoesNotWaitForTheGap() throws Exception {
+        minGap = Duration.ofHours(1);
+        remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        peers.recordChange(peer.getId(), Instant.now(), 1, false).block();
+        service.runChanged();
+        final Instant first = peers.states.get(peer.getId()).getLastRun();
+
+        peers.recordChange(peer.getId(), Instant.now().plusSeconds(1), 0, true).block();
+        // news from the other instance in the meantime does not take the request back
+        peers.recordChange(peer.getId(), Instant.now().plusSeconds(2), 3, false).block();
+        service.runChanged();
+
+        assertTrue(peers.states.get(peer.getId()).getLastRun().isAfter(first), "ran again within the gap");
+        assertTrue(peers.changes.isEmpty());
     }
 
     private PeerChangeNotifier notifier(final PeerSyncService service) {

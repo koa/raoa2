@@ -348,7 +348,7 @@ class MediaEndpointSecurityTest {
         final Peer peer = Peer.builder().id(USER_ID).name("mobil").inboundTokenHash(Peer.hashToken("peer-token"))
                 .build();
         when(PEERS.authenticate(USER_ID, "peer-token")).thenReturn(Mono.just(peer.asUser()));
-        when(PEERS.recordChange(any(), any(), anyInt())).thenReturn(Mono.empty());
+        when(PEERS.recordChange(any(), any(), anyInt(), eq(false))).thenReturn(Mono.empty());
         final String ok = "Basic "
                 + Base64.getEncoder().encodeToString((USER_ID + ":peer-token").getBytes(StandardCharsets.UTF_8));
         final String wrong = "Basic "
@@ -357,7 +357,7 @@ class MediaEndpointSecurityTest {
         // a post without a csrf token: it is a login of another instance, not a page
         assertEquals(202, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("Authorization", ok)));
-        org.mockito.Mockito.verify(PEERS).recordChange(eq(USER_ID), any(), eq(1));
+        org.mockito.Mockito.verify(PEERS).recordChange(eq(USER_ID), any(), eq(1), eq(false));
 
         assertEquals(401, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("Authorization", wrong)));
@@ -366,7 +366,7 @@ class MediaEndpointSecurityTest {
         indexKnows(user(Set.of(ALBUM), true));
         assertEquals(403, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("Authorization", "Bearer " + validToken())));
-        org.mockito.Mockito.verify(PEERS, org.mockito.Mockito.times(1)).recordChange(any(), any(), anyInt());
+        org.mockito.Mockito.verify(PEERS, org.mockito.Mockito.times(1)).recordChange(any(), any(), anyInt(), eq(false));
     }
 
     // --------------------------------------------------------------------------------- with a signature

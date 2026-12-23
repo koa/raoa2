@@ -72,8 +72,11 @@ public class ElasticPeerService implements PeerService {
     }
 
     @Override
-    public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums) {
-        return changeRepository.save(PeerChange.builder().peerId(peerId).time(time).albums(albums).build());
+    public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums,
+            final boolean immediately) {
+        return changeRepository.findById(peerId).map(PeerChange::isImmediately).defaultIfEmpty(false)
+                .flatMap(asked -> changeRepository.save(PeerChange.builder().peerId(peerId).time(time).albums(albums)
+                        .immediately(asked || immediately).build()));
     }
 
     @Override

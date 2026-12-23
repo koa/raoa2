@@ -150,10 +150,12 @@ public class PeerSyncService {
             return;
         }
         final Instant previousStart = lastStart.get(peer.getId());
-        if (previousStart != null && previousStart.plus(settings.getMinGap()).isAfter(clock.instant()))
+        if (!change.isImmediately() && previousStart != null
+                && previousStart.plus(settings.getMinGap()).isAfter(clock.instant()))
             return;
         try {
-            log.info("{} has news ({} albums named)", peer.getName(), change.getAlbums());
+            log.info("{} {} ({} albums named)", peer.getName(), change.isImmediately() ? "is asked for" : "has news",
+                    change.getAlbums());
             if (trySync(peer).isPresent())
                 peerService.clearChange(change).block(Duration.ofSeconds(30));
         } catch (RuntimeException e) {

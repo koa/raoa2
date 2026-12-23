@@ -8,7 +8,7 @@
 use crate::{
     components::admin::AdminContext,
     data::{
-        server_api::graphql::model::{admin_set_peer_sync, AdminSetPeerSync},
+        server_api::graphql::model::{admin_set_peer_sync, admin_sync_peer_now, AdminSetPeerSync, AdminSyncPeerNow},
         DataAccessError,
     },
     utils::locale::date_time,
@@ -81,6 +81,12 @@ pub struct SyncInfo {
 #[derive(Clone, Debug)]
 pub enum SyncNotice {
     Saved(Box<str>),
+    /// a run was asked for: the id of the pairing and its name
+    Requested(Box<str>, Box<str>),
+    /// the run asked for has finished
+    Finished(Box<str>),
+    /// the coordinator did not answer in the time that the page waits
+    NotFinished(Box<str>),
     Failed(DataAccessError),
 }
 
@@ -88,6 +94,12 @@ impl Display for SyncNotice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SyncNotice::Saved(name) => write!(f, "Synchronisation mit {name} gespeichert"),
+            SyncNotice::Requested(_, name) => write!(f, "Synchronisation mit {name} angefordert, das Ergebnis erscheint gleich"),
+            SyncNotice::Finished(name) => write!(f, "Synchronisation mit {name} abgeschlossen"),
+            SyncNotice::NotFinished(name) => write!(
+                f,
+                "Der Coordinator hat die Synchronisation mit {name} noch nicht abgeschlossen. Das Ergebnis erscheint, sobald die Seite neu geladen wird."
+            ),
             SyncNotice::Failed(error) => write!(f, "{error}"),
         }
     }
@@ -178,6 +190,9 @@ pub enum SyncMessage {
     Parallel(String),
     Save,
     Saved(Result<(), DataAccessError>),
+    /// "Jetzt synchronisieren"
+    SyncNow,
+    SyncRequested(Result<(), DataAccessError>),
 }
 
 impl PeerSyncSection {
@@ -250,6 +265,28 @@ impl Component for PeerSyncSection {
                     SyncMessage::Saved(access.graphql::<AdminSetPeerSync>(variables).await.map(|_| ()))
                 });
             }
+            SyncMessage::SyncNow => {
+                let Some(access) = self.context.access() else {
+                    return false;
+                };
+                self.busy = true;
+                let id = ctx.props().id.to_string();
+                ctx.link().send_future(async move {
+                    SyncMessage::SyncRequested(
+                        access
+                            .graphql::<AdminSyncPeerNow>(admin_sync_peer_now::Variables { id })
+                            .await
+                            .map(|_| ()),
+                    )
+                });
+            }
+            SyncMessage::SyncRequested(result) => {
+                self.busy = false;
+                ctx.props().on_done.emit(match result {
+                    Ok(()) => SyncNotice::Requested(ctx.props().id.clone(), ctx.props().name.clone()),
+                    Err(error) => SyncNotice::Failed(error),
+                });
+            }
             SyncMessage::Saved(result) => {
                 self.busy = false;
                 ctx.props().on_done.emit(match result {
@@ -309,6 +346,14 @@ impl Component for PeerSyncSection {
                             1 => "1 Album konnte nicht geholt werden, der nächste Lauf versucht es wieder.".to_string(),
                             n => format!("{n} Alben konnten nicht geholt werden, der nächste Lauf versucht es wieder."),
                         }}
+                    }
+                </div>
+                <div>
+                    <Button variant={ButtonVariant::Secondary} size={ButtonSize::Small}
+                        onclick={link.callback(|_| SyncMessage::SyncNow)}
+                        disabled={self.busy || !sync.enabled} label="Jetzt synchronisieren"/>
+                    if !sync.enabled {
+                        {" Zuerst unter «Einstellungen ändern» einschalten und speichern."}
                     }
                 </div>
                 {for conflicts}

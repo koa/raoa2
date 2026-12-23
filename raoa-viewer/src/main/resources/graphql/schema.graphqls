@@ -55,6 +55,8 @@ type Mutation{
     setPeerPaused(id: ID!, paused: Boolean!): Peer
     "Switches the synchronization with the instance on or off and sets which new albums it takes"
     setPeerSync(id: ID!, enabled: Boolean!, newAlbumLimit: Int, newAlbumsSince: DateTime, parallelTransfers: Int): Peer
+    "Asks the coordinator for a run with this instance now, without waiting for the round. Nothing happens if the synchronization is off or the pairing is paused."
+    syncPeerNow(id: ID!): Peer
 }
 
 "Another instance that this one is paired with"

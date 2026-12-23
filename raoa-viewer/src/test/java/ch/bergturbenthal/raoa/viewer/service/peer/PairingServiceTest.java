@@ -73,7 +73,8 @@ class PairingServiceTest {
         }
 
         @Override
-        public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums) {
+        public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums,
+                final boolean immediately) {
             return Mono.empty();
         }
 

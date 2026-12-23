@@ -1,0 +1,5 @@
+mutation AdminSyncPeerNow($id: ID!) {
+    syncPeerNow(id: $id) {
+        id
+    }
+}

@@ -26,8 +26,14 @@ public interface PeerService {
 
     Mono<PeerSyncState> saveSyncState(PeerSyncState state);
 
-    /** A paired instance has news: remembers it for the coordinator (a second call only moves the time). */
-    Mono<PeerChange> recordChange(UUID peerId, Instant time, int albums);
+    /**
+     * A paired instance has news, or somebody asks for a run: remembers it for the coordinator (a second call only
+     * moves the time; a request for an immediate run is kept until the note is handled).
+     *
+     * @param immediately
+     *            asked for on the page: no waiting for the gap between two runs
+     */
+    Mono<PeerChange> recordChange(UUID peerId, Instant time, int albums, boolean immediately);
 
     /** The news of paired instances that nobody handled yet. */
     Flux<PeerChange> findChanges();

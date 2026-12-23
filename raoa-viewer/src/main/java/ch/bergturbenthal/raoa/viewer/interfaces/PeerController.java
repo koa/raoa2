@@ -98,7 +98,8 @@ public class PeerController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         if (!user.isReadAll())
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        peerService.recordChange(user.getId(), Instant.now(), notice.albums().size()).block(Duration.ofSeconds(30));
+        peerService.recordChange(user.getId(), Instant.now(), notice.albums().size(), false)
+                .block(Duration.ofSeconds(30));
         return ResponseEntity.accepted().build();
     }
 }

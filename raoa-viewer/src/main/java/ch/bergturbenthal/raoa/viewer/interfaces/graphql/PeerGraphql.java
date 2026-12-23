@@ -151,4 +151,14 @@ public class PeerGraphql {
                         .build()))
                 .map(PeerReference::of);
     }
+
+    @MutationMapping
+    public Mono<PeerReference> syncPeerNow(@Argument final UUID id) {
+        return manager().flatMap(context -> peerService.findPeer(id))
+                .flatMap(peer -> peer.isSyncEnabled() && !peer.isPaused()
+                        // the coordinator reads the note within seconds; a run in progress finishes first
+                        ? peerService.recordChange(peer.getId(), Instant.now(), 0, true).thenReturn(peer)
+                        : Mono.just(peer))
+                .map(PeerReference::of);
+    }
 }
