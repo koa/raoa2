@@ -41,6 +41,12 @@ public class CoordinatorProperties {
         private int attempts = 3;
         /** Pause before the second attempt (then fourfold). */
         private Duration retryPause = Duration.ofSeconds(15);
+        /** Time between two looks for news from paired instances (and for new commits of this instance). */
+        private Duration changeCheck = Duration.ofSeconds(10);
+        /** At least this long between the start of two runs with one pairing that news starts. */
+        private Duration minGap = Duration.ofSeconds(30);
+        /** Time between two looks at the albums of this instance, to tell paired instances about a new state. */
+        private Duration notifyCheck = Duration.ofSeconds(30);
     }
 
     @Data

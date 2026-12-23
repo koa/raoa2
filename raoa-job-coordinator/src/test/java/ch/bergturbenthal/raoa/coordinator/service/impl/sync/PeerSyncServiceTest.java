@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
 import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerChange;
 import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
@@ -45,6 +46,7 @@ class PeerSyncServiceTest {
     static class MemoryPeers implements PeerService {
         final Map<UUID, Peer> peers = new ConcurrentHashMap<>();
         final Map<UUID, PeerSyncState> states = new ConcurrentHashMap<>();
+        final Map<UUID, PeerChange> changes = new ConcurrentHashMap<>();
 
         @Override
         public Flux<Peer> listPeers() {
@@ -81,6 +83,25 @@ class PeerSyncServiceTest {
         }
 
         @Override
+        public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums) {
+            final PeerChange change = PeerChange.builder().peerId(peerId).time(time).albums(albums).build();
+            changes.put(peerId, change);
+            return Mono.just(change);
+        }
+
+        @Override
+        public Flux<PeerChange> findChanges() {
+            return Flux.fromIterable(changes.values());
+        }
+
+        @Override
+        public Mono<Void> clearChange(final PeerChange handled) {
+            // as the index does: only if the instance has not called again
+            changes.remove(handled.getPeerId(), handled);
+            return Mono.empty();
+        }
+
+        @Override
         public Mono<User> authenticate(final UUID peerId, final String token) {
             return Mono.empty();
         }
@@ -107,6 +128,11 @@ class PeerSyncServiceTest {
     private PeerAlbumsClient.ProblemException clientProblem;
     private String seenUser;
     private String seenToken;
+    private Duration minGap = Duration.ZERO;
+    /** called when the other instance is asked for its albums (news can arrive then) */
+    private Runnable whileAsking = () -> {
+    };
+    private final List<List<UUID>> notices = new ArrayList<>();
     private Peer peer;
 
     @BeforeEach
@@ -138,12 +164,23 @@ class PeerSyncServiceTest {
         final CoordinatorProperties.Sync settings = new CoordinatorProperties.Sync();
         settings.setRetryPause(Duration.ZERO);
         settings.setAttempts(1);
-        final PeerAlbumsClient client = (baseUrl, id, token) -> {
-            seenUser = id.toString();
-            seenToken = token;
-            if (clientProblem != null)
-                throw clientProblem;
-            return offered;
+        settings.setMinGap(minGap);
+        final PeerAlbumsClient client = new PeerAlbumsClient() {
+            @Override
+            public List<AlbumHead> albums(final String baseUrl, final UUID id, final String token)
+                    throws ProblemException {
+                seenUser = id.toString();
+                seenToken = token;
+                whileAsking.run();
+                if (clientProblem != null)
+                    throw clientProblem;
+                return List.copyOf(offered);
+            }
+
+            @Override
+            public void notifyChange(final String baseUrl, final UUID id, final String token, final List<UUID> albums) {
+                notices.add(albums);
+            }
         };
         return new PeerSyncService(peers, withCipher, client, albumList, localRoot, settings, new SimpleMeterRegistry(),
                 (baseUrl, id, token) -> (target, albumId, trackingRef) -> {
@@ -278,5 +315,134 @@ class PeerSyncServiceTest {
                 .filter(c -> c.isAnnotationPresent(org.springframework.beans.factory.annotation.Autowired.class))
                 .count();
         assertEquals(1, marked);
+    }
+
+    @Test
+    void newsStartsARunWithThatInstanceAndIsHandled() throws Exception {
+        remoteAlbum("2026/one");
+        peers.recordChange(peer.getId(), Instant.now(), 1).block();
+
+        service(cipher).runChanged();
+
+        assertEquals(1, peers.states.get(peer.getId()).getUpdated(), "fetched without waiting for the round");
+        assertTrue(peers.changes.isEmpty(), "the news is handled");
+    }
+
+    @Test
+    void newsOfAnInstanceThatIsNotFetchedFromIsDropped() throws Exception {
+        remoteAlbum("2026/one");
+        peers.save(peer.toBuilder().syncEnabled(false).build()).block();
+        peers.recordChange(peer.getId(), Instant.now(), 1).block();
+
+        service(cipher).runChanged();
+
+        assertNull(peers.states.get(peer.getId()), "nothing was fetched");
+        assertTrue(peers.changes.isEmpty());
+    }
+
+    @Test
+    void newsThatArrivesDuringTheRunStaysForTheNextOne() throws Exception {
+        remoteAlbum("2026/one");
+        peers.recordChange(peer.getId(), Instant.parse("2026-12-23T10:00:00Z"), 1).block();
+        // the other instance calls again while this one reads its albums: the run may have missed that commit
+        whileAsking = () -> peers.recordChange(peer.getId(), Instant.parse("2026-12-23T10:00:05Z"), 1).block();
+
+        service(cipher).runChanged();
+
+        assertEquals(Instant.parse("2026-12-23T10:00:05Z"), peers.changes.get(peer.getId()).getTime());
+    }
+
+    @Test
+    void newsWaitsForTheGapBetweenTwoRuns() throws Exception {
+        minGap = Duration.ofHours(1);
+        remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        peers.recordChange(peer.getId(), Instant.now(), 1).block();
+        service.runChanged();
+        final Instant first = peers.states.get(peer.getId()).getLastRun();
+
+        peers.recordChange(peer.getId(), Instant.now().plusSeconds(1), 1).block();
+        service.runChanged();
+
+        assertEquals(first, peers.states.get(peer.getId()).getLastRun(), "no second run within the gap");
+        assertEquals(1, peers.changes.size(), "the news stays until it can be handled");
+    }
+
+    private PeerChangeNotifier notifier(final PeerSyncService service) {
+        final CoordinatorProperties properties = new CoordinatorProperties();
+        final PeerAlbumsClient client = new PeerAlbumsClient() {
+            @Override
+            public List<AlbumHead> albums(final String baseUrl, final UUID id, final String token) {
+                return List.copyOf(offered);
+            }
+
+            @Override
+            public void notifyChange(final String baseUrl, final UUID id, final String token, final List<UUID> albums) {
+                notices.add(albums);
+            }
+        };
+        return new PeerChangeNotifier(peers, cipher, client, albumList, service, properties, new SimpleMeterRegistry());
+    }
+
+    /** a new commit with the tree of the last one, as an import or a push makes it */
+    private void localCommit(final String path) throws Exception {
+        try (org.eclipse.jgit.lib.Repository repository = new org.eclipse.jgit.storage.file.FileRepositoryBuilder()
+                .setGitDir(localRoot.resolve(path + ".git").toFile()).build();
+                org.eclipse.jgit.lib.ObjectInserter inserter = repository.newObjectInserter()) {
+            final org.eclipse.jgit.lib.ObjectId head = repository.resolve("refs/heads/master");
+            final var commit = new org.eclipse.jgit.lib.CommitBuilder();
+            commit.setTreeId(repository.resolve("refs/heads/master^{tree}"));
+            commit.setParentId(head);
+            final var who = new org.eclipse.jgit.lib.PersonIdent("t", "t@example.org");
+            commit.setAuthor(who);
+            commit.setCommitter(who);
+            commit.setMessage("new state");
+            final org.eclipse.jgit.lib.ObjectId id = inserter.insert(commit);
+            inserter.flush();
+            final var update = repository.updateRef("refs/heads/master");
+            update.setNewObjectId(id);
+            update.setForceUpdate(true);
+            update.update();
+        }
+    }
+
+    @Test
+    void tellsTheOtherInstanceAboutANewStateOfAnAlbum() throws Exception {
+        final AlbumHead one = remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        service.sync(peer);
+        final PeerChangeNotifier notifier = notifier(service);
+        assertEquals(0, notifier.notifyPeers(), "the first look is only the starting point");
+
+        assertEquals(0, notifier.notifyPeers());
+        assertTrue(notices.isEmpty(), "nothing changed");
+
+        localCommit("2026/one");
+        assertEquals(1, notifier.notifyPeers());
+
+        assertEquals(List.of(List.of(one.id())), notices);
+        assertEquals(0, notifier.notifyPeers(), "told once");
+        assertEquals(1, notices.size());
+    }
+
+    @Test
+    void doesNotTellTheOtherInstanceWhatItGaveUsJustNow() throws Exception {
+        final PeerSyncService service = service(cipher);
+        final PeerChangeNotifier notifier = notifier(service);
+        notifier.notifyPeers();
+        remoteAlbum("2026/one");
+        service.sync(peer);
+
+        assertEquals(1, notifier.notifyPeers(), "a new album is news for this instance");
+
+        assertTrue(notices.isEmpty(), "but not for the instance that it came from");
+    }
+
+    @Test
+    void doesNotTellAnyoneWhenNobodyIsPaired() throws Exception {
+        peers.remove(peer.getId()).block();
+        final PeerChangeNotifier notifier = notifier(service(cipher));
+        assertEquals(0, notifier.notifyPeers());
+        assertTrue(notices.isEmpty());
     }
 }

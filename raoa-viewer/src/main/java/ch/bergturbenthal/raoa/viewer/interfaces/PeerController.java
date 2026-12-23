@@ -2,12 +2,15 @@ package ch.bergturbenthal.raoa.viewer.interfaces;
 
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
+import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import ch.bergturbenthal.raoa.libs.sync.AlbumHead;
+import ch.bergturbenthal.raoa.libs.sync.ChangeNotice;
 import ch.bergturbenthal.raoa.viewer.service.AuthorizationManager;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingException;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingService;
 import ch.bergturbenthal.raoa.viewer.service.peer.PeerTransport;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -25,9 +28,11 @@ public class PeerController {
     private final PairingService pairingService;
     private final AuthorizationManager authorizationManager;
     private final AlbumList albumList;
+    private final PeerService peerService;
 
     public PeerController(final PairingService pairingService, final AuthorizationManager authorizationManager,
-            final AlbumList albumList) {
+            final AlbumList albumList, final PeerService peerService) {
+        this.peerService = peerService;
         this.pairingService = pairingService;
         this.authorizationManager = authorizationManager;
         this.albumList = albumList;
@@ -78,5 +83,22 @@ public class PeerController {
         if (!user.isReadAll())
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         return ResponseEntity.ok(AlbumHead.Reader.read(albumList).collectList().block(Duration.ofMinutes(2)));
+    }
+
+    /**
+     * A paired instance says that albums have a new state. Only remembered (in Elasticsearch, so that the coordinator
+     * finds it whichever pod took the call): the coordinator then fetches from that instance without waiting for its
+     * next round. Only for a paired instance.
+     */
+    @PostMapping("/rest/peer/changed")
+    public ResponseEntity<Void> changed(@RequestBody final ChangeNotice notice) {
+        final User user = authorizationManager.currentUser(SecurityContextHolder.getContext())
+                .block(Duration.ofSeconds(10));
+        if (user == null)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (!user.isReadAll())
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        peerService.recordChange(user.getId(), Instant.now(), notice.albums().size()).block(Duration.ofSeconds(30));
+        return ResponseEntity.accepted().build();
     }
 }

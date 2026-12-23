@@ -2,6 +2,7 @@ package ch.bergturbenthal.raoa.coordinator.service.impl.sync;
 
 import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerChange;
 import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.PeerSyncState.Problem;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
@@ -27,6 +28,8 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,6 +69,11 @@ public class PeerSyncService {
     private final TransferLease lease = new TransferLease();
     private final Map<String, AtomicInteger> albumGauges = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> successGauges = new ConcurrentHashMap<>();
+    /** pairings with a run in progress: a second run (news arrives while the round is running) waits */
+    private final Set<UUID> running = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Instant> lastStart = new ConcurrentHashMap<>();
+    /** per pairing: the commit that this instance fetched from it for an album, so that it does not tell it back */
+    private final Map<UUID, Map<UUID, String>> fetchedFrom = new ConcurrentHashMap<>();
 
     @Autowired
     public PeerSyncService(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient albumsClient,
@@ -106,11 +114,69 @@ public class PeerSyncService {
             if (!peer.isSyncEnabled() || peer.isPaused())
                 continue;
             try {
-                sync(peer);
+                if (trySync(peer).isEmpty())
+                    log.info("The synchronization with {} is running already", peer.getName());
             } catch (RuntimeException e) {
                 log.warn("The synchronization with {} failed", peer.getName(), e);
             }
         }
+    }
+
+    /**
+     * Paired instances told this one that they have news: a run with each of them, without waiting for the round. At
+     * most one run per {@code minGap} and pairing (the news stays until it has been handled), and never beside a run
+     * with the same pairing (that one may have read the albums before the news).
+     */
+    @Scheduled(initialDelayString = "PT30S", fixedDelayString = "${raoa.coordinator.sync.change-check:PT10S}")
+    public void runChanged() {
+        if (!settings.isEnabled())
+            return;
+        try {
+            final List<PeerChange> changes = peerService.findChanges().collectList().block(Duration.ofSeconds(30));
+            if (changes == null)
+                return;
+            for (final PeerChange change : changes)
+                handleChange(change);
+        } catch (RuntimeException e) {
+            log.warn("Cannot handle the news of paired instances", e);
+        }
+    }
+
+    private void handleChange(final PeerChange change) {
+        final Peer peer = peerService.findPeer(change.getPeerId()).block(Duration.ofSeconds(30));
+        if (peer == null || !peer.isSyncEnabled() || peer.isPaused()) {
+            // nothing to fetch from this one: the news is of no use
+            peerService.clearChange(change).block(Duration.ofSeconds(30));
+            return;
+        }
+        final Instant previousStart = lastStart.get(peer.getId());
+        if (previousStart != null && previousStart.plus(settings.getMinGap()).isAfter(clock.instant()))
+            return;
+        try {
+            log.info("{} has news ({} albums named)", peer.getName(), change.getAlbums());
+            if (trySync(peer).isPresent())
+                peerService.clearChange(change).block(Duration.ofSeconds(30));
+        } catch (RuntimeException e) {
+            log.warn("The synchronization with {} failed", peer.getName(), e);
+        }
+    }
+
+    /** @return the result, empty if a run with this pairing is in progress */
+    private Optional<PeerSyncState> trySync(final Peer peer) {
+        if (!running.add(peer.getId()))
+            return Optional.empty();
+        try {
+            lastStart.put(peer.getId(), clock.instant());
+            return Optional.of(sync(peer));
+        } finally {
+            running.remove(peer.getId());
+        }
+    }
+
+    /** @return true if the last run with this pairing fetched exactly this commit of the album: it has it */
+    public boolean hasFetched(final UUID peerId, final UUID albumId, final String head) {
+        final Map<UUID, String> fetched = fetchedFrom.get(peerId);
+        return fetched != null && head != null && head.equals(fetched.get(albumId));
     }
 
     /** One run with one pairing; the result is stored and returned. */
@@ -168,6 +234,10 @@ public class PeerSyncService {
                 peer.getName(), report.count(Outcome.IN_SYNC), report.count(Outcome.UPDATED),
                 report.count(Outcome.AHEAD), report.count(Outcome.NOT_SELECTED), report.count(Outcome.CONFLICT),
                 report.count(Outcome.FAILED));
+        final Map<UUID, String> fetched = fetchedFrom.computeIfAbsent(peer.getId(), id -> new ConcurrentHashMap<>());
+        for (final AlbumResult album : report.albums())
+            if (album.outcome() == Outcome.UPDATED || album.outcome() == Outcome.IN_SYNC)
+                fetched.put(album.albumId(), album.remoteHead());
         if (report.count(Outcome.UPDATED) > 0) {
             // new albums and new commits: the next read of the list (here and in the poller) looks at the disk again
             albumList.resetCache();

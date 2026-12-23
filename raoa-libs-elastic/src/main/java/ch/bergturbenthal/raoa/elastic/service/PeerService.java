@@ -2,8 +2,10 @@ package ch.bergturbenthal.raoa.elastic.service;
 
 import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerChange;
 import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.User;
+import java.time.Instant;
 import java.util.UUID;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -23,6 +25,18 @@ public interface PeerService {
     Mono<PeerSyncState> findSyncState(UUID peerId);
 
     Mono<PeerSyncState> saveSyncState(PeerSyncState state);
+
+    /** A paired instance has news: remembers it for the coordinator (a second call only moves the time). */
+    Mono<PeerChange> recordChange(UUID peerId, Instant time, int albums);
+
+    /** The news of paired instances that nobody handled yet. */
+    Flux<PeerChange> findChanges();
+
+    /**
+     * The news was handled: deletes it, unless the instance called again in the meantime (then the time is another one
+     * and the news stays for the next run).
+     */
+    Mono<Void> clearChange(PeerChange handled);
 
     /**
      * Checks the login of another instance.

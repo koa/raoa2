@@ -58,9 +58,10 @@ public class ResourceServerConfig {
                 // the zip of the originals is posted by a form without a login: the ticket in its body is the proof
                 // (and unknown to a
                 // foreign page), so a csrf token would add nothing; the code of a pairing is posted by another
-                // instance, its secret is the proof
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/git/**", "/rest/album-download/**",
-                        "/rest/pairing/redeem"))
+                // instance, its secret is the proof; the same for the news of a paired instance (basic login of the
+                // pairing)
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/git/**", "/rest/album-download/**", "/rest/pairing/redeem",
+                        "/rest/peer/changed"))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .oauth2ResourceServer(
                         resourceServer -> resourceServer.jwt(Customizer.withDefaults()).bearerTokenResolver(request -> {

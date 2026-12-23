@@ -2,6 +2,7 @@ package ch.bergturbenthal.raoa.coordinator.service.impl.sync;
 
 import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.libs.sync.AlbumHead;
+import ch.bergturbenthal.raoa.libs.sync.ChangeNotice;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,4 +31,12 @@ public interface PeerAlbumsClient {
      *            the password
      */
     List<AlbumHead> albums(String baseUrl, UUID peerId, String token) throws ProblemException;
+
+    /**
+     * Tells the other instance that albums have a new state; it then fetches without waiting for its next round.
+     *
+     * @param albums
+     *            the albums that changed (at most {@link ChangeNotice#MAX_ALBUMS})
+     */
+    void notifyChange(String baseUrl, UUID peerId, String token, List<UUID> albums) throws ProblemException;
 }

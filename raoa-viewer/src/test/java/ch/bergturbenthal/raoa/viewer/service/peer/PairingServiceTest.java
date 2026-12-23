@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.bergturbenthal.raoa.elastic.model.PairingInvitation;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
+import ch.bergturbenthal.raoa.elastic.model.PeerChange;
 import ch.bergturbenthal.raoa.elastic.model.PeerSyncState;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
@@ -69,6 +70,21 @@ class PairingServiceTest {
         public Mono<PeerSyncState> saveSyncState(final PeerSyncState state) {
             states.put(state.getPeerId(), state);
             return Mono.just(state);
+        }
+
+        @Override
+        public Mono<PeerChange> recordChange(final UUID peerId, final Instant time, final int albums) {
+            return Mono.empty();
+        }
+
+        @Override
+        public Flux<PeerChange> findChanges() {
+            return Flux.empty();
+        }
+
+        @Override
+        public Mono<Void> clearChange(final PeerChange handled) {
+            return Mono.empty();
         }
 
         @Override

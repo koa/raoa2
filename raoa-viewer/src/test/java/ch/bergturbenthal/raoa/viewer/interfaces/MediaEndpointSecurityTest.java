@@ -145,6 +145,12 @@ class MediaEndpointSecurityTest {
         }
 
         @Bean
+        PeerController peerController(final AuthorizationManager authorizationManager) {
+            return new PeerController(mock(ch.bergturbenthal.raoa.viewer.service.peer.PairingService.class),
+                    authorizationManager, ALBUMS, PEERS);
+        }
+
+        @Bean
         AlbumListController albumListController(final AuthorizationManager authorizationManager) {
             return new AlbumListController(ALBUMS, new ViewerProperties(), THUMBNAILS, authorizationManager, SIGNER,
                     (MeterRegistry) new SimpleMeterRegistry());
@@ -335,6 +341,32 @@ class MediaEndpointSecurityTest {
         // it owns no album and is no superuser, and still reads (the album that it asks for is not in its list)
         assertEquals(200, status(photo("").header("Authorization", ok)));
         assertEquals(401, status(photo("").header("Authorization", wrong)));
+    }
+
+    @Test
+    void aPairedInstanceTellsAboutNewAlbumsAndNobodyElseCan() throws Exception {
+        final Peer peer = Peer.builder().id(USER_ID).name("mobil").inboundTokenHash(Peer.hashToken("peer-token"))
+                .build();
+        when(PEERS.authenticate(USER_ID, "peer-token")).thenReturn(Mono.just(peer.asUser()));
+        when(PEERS.recordChange(any(), any(), anyInt())).thenReturn(Mono.empty());
+        final String ok = "Basic "
+                + Base64.getEncoder().encodeToString((USER_ID + ":peer-token").getBytes(StandardCharsets.UTF_8));
+        final String wrong = "Basic "
+                + Base64.getEncoder().encodeToString((USER_ID + ":other").getBytes(StandardCharsets.UTF_8));
+        final String body = "{\"albums\":[\"" + ALBUM + "\"]}";
+        // a post without a csrf token: it is a login of another instance, not a page
+        assertEquals(202, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("Authorization", ok)));
+        org.mockito.Mockito.verify(PEERS).recordChange(eq(USER_ID), any(), eq(1));
+
+        assertEquals(401, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("Authorization", wrong)));
+        assertEquals(401, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)));
+        // a user with a normal login is no instance
+        indexKnows(user(Set.of(ALBUM), true));
+        assertEquals(403, status(post("/rest/peer/changed").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("Authorization", "Bearer " + validToken())));
+        org.mockito.Mockito.verify(PEERS, org.mockito.Mockito.times(1)).recordChange(any(), any(), anyInt());
     }
 
     // --------------------------------------------------------------------------------- with a signature
