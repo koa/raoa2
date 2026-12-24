@@ -409,12 +409,15 @@ pub struct AlbumEntry {
     pub content_type: Option<Box<str>>,
 }
 
+/// Whether a MIME type of the server is a video. Matroska is not `video/…` for the server (Tika says
+/// `application/x-matroska`), but plays as a video.
+pub fn is_video_type(content_type: &str) -> bool {
+    content_type.starts_with("video/") || content_type == "application/x-matroska"
+}
+
 impl AlbumEntry {
     pub fn is_video(&self) -> bool {
-        // Matroska is not `video/…` for the server (Tika says `application/x-matroska`), but plays as a video
-        self.content_type
-            .as_deref()
-            .is_some_and(|t| t.starts_with("video/") || t == "application/x-matroska")
+        self.content_type.as_deref().is_some_and(is_video_type)
     }
     pub fn album_id(&self) -> &str {
         &self.album_id

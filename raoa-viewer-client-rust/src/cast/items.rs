@@ -4,6 +4,7 @@ use super::api::{CastError, CastItem};
 use crate::{
     data::{
         server_api::graphql::model::{cast_entry, CastEntry},
+        storage::is_video_type,
         DataAccess,
     },
     utils::host,
@@ -50,7 +51,7 @@ async fn resolve_one(access: &DataAccess, album: &str, entry: &str) -> Result<Op
     let Some(found) = data.album_by_id.and_then(|a| a.album_entry) else {
         return Ok(None);
     };
-    let video = found.content_type.as_deref().is_some_and(|t| t.starts_with("video/"));
+    let video = found.content_type.as_deref().is_some_and(is_video_type);
     let (uri, content_type) = if video {
         (found.video_stream_uri, "video/mp4")
     } else {
@@ -79,5 +80,8 @@ pub async fn resolve(access: &DataAccess, entries: &[(Box<str>, Box<str>)]) -> R
             }
         }
     }
-    Ok(Resolved { items: items.into_boxed_slice(), missing })
+    Ok(Resolved {
+        items: items.into_boxed_slice(),
+        missing,
+    })
 }
