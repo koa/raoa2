@@ -1,0 +1,35 @@
+package ch.bergturbenthal.raoa.processor.media.service.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+class VideoScaleTest {
+    @Test
+    void aVideoIsNeverScaledUpBeyondItsSource() {
+        assertEquals("1920:1080", DefaultProcessor.videoScale(3200, Optional.of(1920), Optional.of(1080)));
+        assertEquals("1600:900", DefaultProcessor.videoScale(1600, Optional.of(1920), Optional.of(1080)));
+        assertEquals("1080:1920", DefaultProcessor.videoScale(3200, Optional.of(1080), Optional.of(1920)));
+    }
+
+    @Test
+    void withoutASizeTheTargetWidthIsUsed() {
+        assertEquals("800:-1", DefaultProcessor.videoScale(800, Optional.empty(), Optional.empty()));
+    }
+
+    @Test
+    void probesTheSizeOfAVideoWhenFfprobeIsInstalled() throws Exception {
+        final var dir = java.nio.file.Files.createTempDirectory("probe");
+        final var file = dir.resolve("t.mp4").toFile();
+        final Process p = new ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:d=1",
+                file.getAbsolutePath()).redirectErrorStream(true).start();
+        p.getInputStream().readAllBytes();
+        org.junit.jupiter.api.Assumptions.assumeTrue(p.waitFor() == 0, "no ffmpeg");
+        final var size = DefaultProcessor.probeVideoSize(file).orElseThrow();
+        assertEquals(320, size[0]);
+        assertEquals(180, size[1]);
+        file.delete();
+        dir.toFile().delete();
+    }
+}

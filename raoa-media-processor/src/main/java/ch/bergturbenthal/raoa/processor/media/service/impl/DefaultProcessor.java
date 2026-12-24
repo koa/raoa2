@@ -56,6 +56,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.time.Duration;
@@ -65,6 +66,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -415,6 +417,49 @@ public class DefaultProcessor implements Processor {
         return true;
     }
 
+    /** Size of a video for the target size: never larger than the source; without a size the width is the target. */
+    static String videoScale(final int size, final Optional<Integer> width, final Optional<Integer> height) {
+        return width.flatMap(w -> height.map(h -> {
+            int targetLength = Math.min(size, Math.max(w, h));
+            int adjustedLength = targetLength - targetLength % 2;
+            if (w > h) {
+                int targetHeight = targetLength * h / w;
+                return adjustedLength + ":" + (targetHeight - targetHeight % 2);
+            } else {
+                int targetWidth = targetLength * w / h;
+                return (targetWidth - targetWidth % 2) + ":" + adjustedLength;
+            }
+        })).orElse(size + ":-1");
+    }
+
+    /** Width and height of the first video stream as ffprobe sees it (empty if it cannot be read). */
+    static Optional<int[]> probeVideoSize(final File file) {
+        try {
+            final Process process = new ProcessBuilder("ffprobe", "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file.getAbsolutePath())
+                            .redirectErrorStream(false).start();
+            process.getOutputStream().close();
+            process.getErrorStream().close();
+            final String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return Optional.empty();
+            }
+            final String[] parts = output.lines().findFirst().orElse("").split("x");
+            if (process.exitValue() != 0 || parts.length != 2)
+                return Optional.empty();
+            final int w = Integer.parseInt(parts[0].trim());
+            final int h = Integer.parseInt(parts[1].trim());
+            return w > 0 && h > 0 ? Optional.of(new int[] { w, h }) : Optional.empty();
+        } catch (IOException | NumberFormatException ex) {
+            log.warn("Cannot probe the size of " + file, ex);
+            return Optional.empty();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
+    }
+
     private Mono<Boolean> createVideoThumbnails(final String filename, final File file, final Metadata metadata,
             final List<ThumbnailFilenameService.FileAndScale> missingOutputs) {
         for (final String name : metadata.names()) {
@@ -428,22 +473,23 @@ public class DefaultProcessor implements Processor {
             return numberInstance.format(thumbnailPosNumber);
         });
 
-        final Optional<Integer> width = TikaUtil.extractTargetWidth(metadata);
-        final Optional<Integer> height = TikaUtil.extractTargetHeight(metadata);
+        // Tika does not know the size of every container (seen with mkv): without it a 1080p video was scaled up to
+        // 3200 pixels and took hours, so ask ffprobe before giving up
+        Optional<Integer> width = TikaUtil.extractTargetWidth(metadata);
+        Optional<Integer> height = TikaUtil.extractTargetHeight(metadata);
+        if (width.isEmpty() || height.isEmpty()) {
+            final Optional<int[]> probed = probeVideoSize(file);
+            if (probed.isPresent()) {
+                width = Optional.of(probed.get()[0]);
+                height = Optional.of(probed.get()[1]);
+            }
+        }
         log.info("Video size: " + width + "x" + height);
+        final Optional<Integer> videoWidth = width;
+        final Optional<Integer> videoHeight = height;
 
         return Flux.fromIterable(missingOutputs).flatMap(fileAndScale -> {
-            final String scale = width.flatMap(w -> height.map(h -> {
-                int targetLength = Math.min(fileAndScale.getSize(), Math.max(w, h));
-                int adjustedLength = targetLength - targetLength % 2;
-                if (w > h) {
-                    int targetHeight = targetLength * h / w;
-                    return adjustedLength + ":" + (targetHeight - targetHeight % 2);
-                } else {
-                    int targetWidth = targetLength * w / h;
-                    return (targetWidth - targetWidth % 2) + ":" + adjustedLength;
-                }
-            })).orElse(fileAndScale.getSize() + ":-1");
+            final String scale = videoScale(fileAndScale.getSize(), videoWidth, videoHeight);
 
             final File imgTargetFile = fileAndScale.getFile();
 
