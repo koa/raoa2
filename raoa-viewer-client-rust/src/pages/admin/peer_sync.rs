@@ -15,12 +15,12 @@ use crate::{
         DataAccess, DataAccessError,
     },
     pages::sync::script::base_url,
-    utils::locale::date_time,
+    utils::locale::{date_time, time},
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use patternfly_yew::prelude::{
     Button, ButtonSize, ButtonType, ButtonVariant, Checkbox, CheckboxState, Clipboard, ClipboardVariant,
-    ExpandableSection, Form, FormGroup, Stack, TextInput, TextInputType,
+    Color as LabelColor, ExpandableSection, Form, FormGroup, Label, Stack, TextInput, TextInputType,
 };
 use std::{
     collections::HashMap,
@@ -64,6 +64,103 @@ pub struct SyncFailure {
     pub message: Option<Box<str>>,
 }
 
+/// The run that the coordinator is doing now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SyncRun {
+    /// milliseconds
+    pub since: i64,
+    /// the last sign of life of the coordinator (milliseconds)
+    pub last_seen: i64,
+    /// false: no sign of life for minutes, the coordinator was stopped during the run
+    pub alive: bool,
+    pub done: i64,
+    /// `None` while it still asks the other instance for its albums
+    pub total: Option<i64>,
+}
+
+/// How long something has been going on, for "seit …".
+fn elapsed(since: i64, now: i64) -> String {
+    let minutes = (now - since).max(0) / 60_000;
+    match minutes {
+        0 => "weniger als einer Minute".to_string(),
+        1 => "1 Minute".to_string(),
+        2..=59 => format!("{minutes} Minuten"),
+        _ => {
+            let (hours, minutes) = (minutes / 60, minutes % 60);
+            let hours = if hours == 1 {
+                "1 Stunde".to_string()
+            } else {
+                format!("{hours} Stunden")
+            };
+            if minutes == 0 {
+                hours
+            } else {
+                format!("{hours} {minutes} Min.")
+            }
+        }
+    }
+}
+
+/// Whether a run is going on.
+#[derive(Debug, PartialEq)]
+enum RunState<'a> {
+    Running(&'a SyncRun),
+    /// the coordinator stopped giving signs of life during the run
+    Interrupted(&'a SyncRun),
+    Idle,
+    Off,
+}
+
+impl RunState<'_> {
+    fn of(sync: &SyncInfo) -> RunState<'_> {
+        match &sync.running {
+            Some(run) if run.alive => RunState::Running(run),
+            Some(run) => RunState::Interrupted(run),
+            None if sync.enabled => RunState::Idle,
+            None => RunState::Off,
+        }
+    }
+
+    fn label(&self) -> (&'static str, LabelColor) {
+        match self {
+            RunState::Running(_) => ("Läuft", LabelColor::Blue),
+            RunState::Interrupted(_) => ("Unterbrochen", LabelColor::Orange),
+            RunState::Idle | RunState::Off => ("Läuft nicht", LabelColor::Grey),
+        }
+    }
+
+    /// The sentence under the label (`now` in milliseconds; formats times in the browser's language).
+    fn text(&self, now: i64) -> String {
+        match self {
+            RunState::Running(run) => {
+                // the time alone is not clear for a run that started on another day
+                let since = if now - run.since < 12 * 3600 * 1000 {
+                    time(run.since)
+                } else {
+                    date_time(run.since)
+                };
+                format!("Seit {since} ({}), {}.", elapsed(run.since, now), progress(run))
+            }
+            RunState::Interrupted(run) => format!(
+                "Der Lauf von {} meldet sich seit {} nicht mehr (der Coordinator wurde wohl neu gestartet). Der nächste Lauf beginnt von vorn.",
+                date_time(run.since),
+                time(run.last_seen)
+            ),
+            RunState::Idle => "Der nächste Lauf beginnt etwa 10 Minuten nach dem Ende des letzten, oder sobald die andere Instanz Neues meldet.".to_string(),
+            // the summary says so already
+            RunState::Off => String::new(),
+        }
+    }
+}
+
+/// How far a run is.
+fn progress(run: &SyncRun) -> String {
+    match run.total {
+        None => "fragt die andere Instanz nach ihren Alben".to_string(),
+        Some(total) => format!("{} von {total} Alben erledigt", run.done),
+    }
+}
+
 /// The settings of the synchronization and the result of the last run.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct SyncInfo {
@@ -83,6 +180,7 @@ pub struct SyncInfo {
     pub repacking: i64,
     pub conflicts: Box<[SyncConflict]>,
     pub failures: Box<[SyncFailure]>,
+    pub running: Option<SyncRun>,
 }
 
 /// What the page tells after saving.
@@ -93,8 +191,8 @@ pub enum SyncNotice {
     Requested(Box<str>, Box<str>),
     /// the run asked for has finished
     Finished(Box<str>),
-    /// the coordinator did not answer in the time that the page waits
-    NotFinished(Box<str>),
+    /// the run asked for has not started in the time that the page waits
+    NotStarted(Box<str>),
     Failed(DataAccessError),
 }
 
@@ -104,9 +202,9 @@ impl Display for SyncNotice {
             SyncNotice::Saved(name) => write!(f, "Synchronisation mit {name} gespeichert"),
             SyncNotice::Requested(_, name) => write!(f, "Synchronisation mit {name} angefordert, das Ergebnis erscheint gleich"),
             SyncNotice::Finished(name) => write!(f, "Synchronisation mit {name} abgeschlossen"),
-            SyncNotice::NotFinished(name) => write!(
+            SyncNotice::NotStarted(name) => write!(
                 f,
-                "Der Coordinator hat die Synchronisation mit {name} noch nicht abgeschlossen. Das Ergebnis erscheint, sobald die Seite neu geladen wird."
+                "Der Coordinator hat die Synchronisation mit {name} nach einer Minute noch nicht begonnen. Ob sie läuft, zeigt die Gegenstelle, sobald die Seite neu geladen wird."
             ),
             SyncNotice::Failed(error) => write!(f, "{error}"),
         }
@@ -426,10 +524,16 @@ impl Component for PeerSyncSection {
             SyncMessage::Save
         });
         let valid = self.values().is_some();
+        let run_state = RunState::of(sync);
+        let (state, color) = run_state.label();
+        let state_text = run_state.text(js_sys::Date::now() as i64);
         html! {
             <Stack gutter=true>
                 <div>
-                    <strong>{"Synchronisation"}</strong><br/>
+                    <strong>{"Synchronisation"}</strong>{" "}<Label label={state} color={color} compact=true/><br/>
+                    if !state_text.is_empty() {
+                        {state_text}<br/>
+                    }
                     {summary(sync)}
                     if let Some(problem) = sync.problem {
                         <br/>{format!("Der letzte Lauf konnte nicht starten. {problem}")}
@@ -507,6 +611,56 @@ mod tests {
         assert_eq!(short(Some("0123456789abcdef")), "01234567");
         assert_eq!(short(Some("abc")), "abc");
         assert_eq!(short(None), "-");
+    }
+
+    #[test]
+    fn elapsed_times() {
+        let minute = 60_000;
+        assert_eq!(elapsed(0, 30_000), "weniger als einer Minute");
+        assert_eq!(elapsed(0, minute), "1 Minute");
+        assert_eq!(elapsed(0, 59 * minute), "59 Minuten");
+        assert_eq!(elapsed(0, 60 * minute), "1 Stunde");
+        assert_eq!(elapsed(0, 125 * minute), "2 Stunden 5 Min.");
+        assert_eq!(elapsed(minute, 0), "weniger als einer Minute", "a clock that is behind");
+    }
+
+    #[test]
+    fn state_of_a_run() {
+        let run = SyncRun {
+            since: 0,
+            last_seen: 0,
+            alive: true,
+            done: 3,
+            total: Some(120),
+        };
+        let running = SyncInfo {
+            enabled: true,
+            running: Some(run.clone()),
+            ..SyncInfo::default()
+        };
+        assert_eq!(RunState::of(&running), RunState::Running(&run));
+        assert_eq!(RunState::of(&running).label().0, "Läuft");
+        assert_eq!(progress(&run), "3 von 120 Alben erledigt");
+        assert_eq!(
+            progress(&SyncRun {
+                total: None,
+                ..run.clone()
+            }),
+            "fragt die andere Instanz nach ihren Alben"
+        );
+        let dead = SyncRun { alive: false, ..run };
+        let interrupted = SyncInfo {
+            running: Some(dead.clone()),
+            ..running.clone()
+        };
+        assert_eq!(RunState::of(&interrupted), RunState::Interrupted(&dead));
+        assert_eq!(RunState::of(&interrupted).label().0, "Unterbrochen");
+        let idle = SyncInfo {
+            running: None,
+            ..running
+        };
+        assert_eq!(RunState::of(&idle), RunState::Idle);
+        assert_eq!(RunState::of(&SyncInfo::default()), RunState::Off);
     }
 
     #[test]

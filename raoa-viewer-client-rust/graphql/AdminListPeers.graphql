@@ -28,6 +28,13 @@ query AdminListPeers {
                 path
                 message
             }
+            running {
+                since
+                lastSeen
+                alive
+                done
+                total
+            }
         }
     }
 }

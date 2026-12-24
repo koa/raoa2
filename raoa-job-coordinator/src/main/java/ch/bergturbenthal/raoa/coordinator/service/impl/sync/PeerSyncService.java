@@ -74,6 +74,20 @@ public class PeerSyncService {
     private final Map<UUID, Instant> lastStart = new ConcurrentHashMap<>();
     /** per pairing: the commit that this instance fetched from it for an album, so that it does not tell it back */
     private final Map<UUID, Map<UUID, String>> fetchedFrom = new ConcurrentHashMap<>();
+    /** the runs going on now, for the sign of life ({@link PeerSyncState#getRunningSeen()}) */
+    private final Map<UUID, RunProgress> active = new ConcurrentHashMap<>();
+    /** a sign of life and the result of the same run are never written at the same time */
+    private final Object stateWrite = new Object();
+
+    private static final class RunProgress {
+        final Instant since;
+        final AtomicInteger done = new AtomicInteger();
+        volatile Integer total;
+
+        RunProgress(final Instant since) {
+            this.since = since;
+        }
+    }
 
     @Autowired
     public PeerSyncService(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient albumsClient,
@@ -181,25 +195,76 @@ public class PeerSyncService {
         return fetched != null && head != null && head.equals(fetched.get(albumId));
     }
 
+    /**
+     * Writes the sign of life of every run going on (the page of the pairings tells a running run from one whose
+     * coordinator died by it).
+     */
+    @Scheduled(initialDelay = 30, fixedDelay = PeerSyncState.ALIVE_INTERVAL_SECONDS, timeUnit = java.util.concurrent.TimeUnit.SECONDS)
+    public void tellRunning() {
+        for (final UUID peerId : active.keySet())
+            try {
+                synchronized (stateWrite) {
+                    final RunProgress run = active.get(peerId);
+                    if (run == null)
+                        continue;
+                    final PeerSyncState current = peerService.findSyncState(peerId).block(Duration.ofSeconds(30));
+                    final PeerSyncState.PeerSyncStateBuilder builder = current == null
+                            ? PeerSyncState.builder().peerId(peerId)
+                            : current.toBuilder();
+                    peerService.saveSyncState(running(builder, run)).block(Duration.ofSeconds(30));
+                }
+            } catch (RuntimeException e) {
+                log.warn("Cannot tell that the synchronization with {} is running", peerId, e);
+            }
+    }
+
+    private PeerSyncState running(final PeerSyncState.PeerSyncStateBuilder builder, final RunProgress run) {
+        return builder.runningSince(run.since).runningSeen(clock.instant()).runningDone(run.done.get())
+                .runningTotal(run.total).build();
+    }
+
     /** One run with one pairing; the result is stored and returned. */
     public PeerSyncState sync(final Peer peer) {
         final Instant start = clock.instant();
         final Timer.Sample sample = Timer.start(meterRegistry);
-        final PeerSyncState previous = peerService.findSyncState(peer.getId()).block(Duration.ofSeconds(30));
-        PeerSyncState state;
+        final PeerSyncState previous = Optional
+                .ofNullable(peerService.findSyncState(peer.getId()).block(Duration.ofSeconds(30)))
+                .map(PeerSyncState::finished).orElse(null);
+        final RunProgress run = new RunProgress(start);
         try {
-            state = doSync(peer, previous, start);
-        } catch (PeerAlbumsClient.ProblemException e) {
-            log.warn("Cannot synchronize with {}: {} ({})", peer.getName(), e.getProblem(), e.getMessage());
-            state = problem(peer, previous, start, e.getProblem());
+            synchronized (stateWrite) {
+                peerService.saveSyncState(running(
+                        previous == null ? PeerSyncState.builder().peerId(peer.getId()) : previous.toBuilder(), run))
+                        .block(Duration.ofSeconds(30));
+                active.put(peer.getId(), run);
+            }
         } catch (RuntimeException e) {
-            log.warn("Cannot synchronize with {}", peer.getName(), e);
-            state = problem(peer, previous, start, e instanceof NotConfigured ? Problem.NOT_CONFIGURED : Problem.ERROR);
+            // only the display suffers
+            log.warn("Cannot tell that the synchronization with {} started", peer.getName(), e);
         }
-        sample.stop(Timer.builder("raoa.sync.run").description("Duration of a run with one paired instance")
-                .tag("peer", peer.getName()).register(meterRegistry));
-        publish(peer, state);
-        return peerService.saveSyncState(state).block(Duration.ofSeconds(30));
+        try {
+            PeerSyncState state;
+            try {
+                state = doSync(peer, previous, start, run);
+            } catch (PeerAlbumsClient.ProblemException e) {
+                log.warn("Cannot synchronize with {}: {} ({})", peer.getName(), e.getProblem(), e.getMessage());
+                state = problem(peer, previous, start, e.getProblem());
+            } catch (RuntimeException e) {
+                log.warn("Cannot synchronize with {}", peer.getName(), e);
+                state = problem(peer, previous, start,
+                        e instanceof NotConfigured ? Problem.NOT_CONFIGURED : Problem.ERROR);
+            }
+            sample.stop(Timer.builder("raoa.sync.run").description("Duration of a run with one paired instance")
+                    .tag("peer", peer.getName()).register(meterRegistry));
+            publish(peer, state);
+            synchronized (stateWrite) {
+                active.remove(peer.getId());
+                return peerService.saveSyncState(state.finished()).block(Duration.ofSeconds(30));
+            }
+        } finally {
+            // also when the run ends with an error that is not caught: the sign of life must stop
+            active.remove(peer.getId());
+        }
     }
 
     private static class NotConfigured extends RuntimeException {
@@ -208,8 +273,8 @@ public class PeerSyncService {
         }
     }
 
-    private PeerSyncState doSync(final Peer peer, final PeerSyncState previous, final Instant start)
-            throws PeerAlbumsClient.ProblemException {
+    private PeerSyncState doSync(final Peer peer, final PeerSyncState previous, final Instant start,
+            final RunProgress run) throws PeerAlbumsClient.ProblemException {
         if (!cipher.isConfigured())
             throw new NotConfigured("raoa.peer.secret is not set");
         final String token;
@@ -231,7 +296,18 @@ public class PeerSyncService {
         final int parallel = peer.getParallelTransfers() == null ? settings.getParallelTransfers()
                 : Math.max(1, peer.getParallelTransfers());
         final Report report = synchronizer.sync(remote, local,
-                new AlbumSynchronizer.Selection(peer.getNewAlbumLimit(), peer.getNewAlbumsSince()), known, parallel);
+                new AlbumSynchronizer.Selection(peer.getNewAlbumLimit(), peer.getNewAlbumsSince()), known, parallel,
+                new AlbumSynchronizer.Progress() {
+                    @Override
+                    public void planned(final int albums) {
+                        run.total = albums;
+                    }
+
+                    @Override
+                    public void done(final AlbumResult result) {
+                        run.done.incrementAndGet();
+                    }
+                });
         log.info(
                 "Synchronized with {}: {} in sync, {} updated, {} ahead, {} not selected, {} repacking there, {} conflicts, {} failed",
                 peer.getName(), report.count(Outcome.IN_SYNC), report.count(Outcome.UPDATED),

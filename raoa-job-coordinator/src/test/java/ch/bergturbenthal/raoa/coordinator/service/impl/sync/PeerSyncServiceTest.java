@@ -135,6 +135,9 @@ class PeerSyncServiceTest {
     /** called when the other instance is asked for its albums (news can arrive then) */
     private Runnable whileAsking = () -> {
     };
+    /** called before an album is fetched */
+    private Runnable whileFetching = () -> {
+    };
     private final List<List<UUID>> notices = new ArrayList<>();
     private Peer peer;
 
@@ -187,6 +190,7 @@ class PeerSyncServiceTest {
         };
         return new PeerSyncService(peers, withCipher, client, albumList, localRoot, settings, new SimpleMeterRegistry(),
                 (baseUrl, id, token) -> (target, albumId, trackingRef) -> {
+                    whileFetching.run();
                     try (Git git = new Git(target)) {
                         git.fetch().setRemote(remoteRepos.get(albumId).toString())
                                 .setRefSpecs(new RefSpec("+refs/heads/master:" + trackingRef)).call();
@@ -233,6 +237,56 @@ class PeerSyncServiceTest {
         final PeerSyncState again = service(cipher).sync(peer);
         assertEquals(0, again.getUpdated());
         assertEquals(2, again.getInSync());
+    }
+
+    @Test
+    void showsTheRunWhileItGoesOnAndRemovesItWithTheResult() throws Exception {
+        remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        final List<PeerSyncState> seen = new ArrayList<>();
+        whileAsking = () -> seen.add(peers.states.get(peer.getId()));
+        whileFetching = () -> {
+            service.tellRunning();
+            seen.add(peers.states.get(peer.getId()));
+        };
+
+        final PeerSyncState result = service.sync(peer);
+
+        assertEquals(2, seen.size(), seen.toString());
+        final PeerSyncState asking = seen.get(0);
+        assertNotNull(asking.getRunningSince(), "the start is written before the other instance is asked");
+        assertNull(asking.getRunningTotal(), "nothing to count yet");
+        assertTrue(asking.isAlive(Instant.now()));
+        final PeerSyncState fetching = seen.get(1);
+        assertEquals(asking.getRunningSince(), fetching.getRunningSince());
+        assertNotNull(fetching.getRunningSeen());
+        assertEquals(1, fetching.getRunningTotal(), "the new album");
+        assertEquals(0, fetching.getRunningDone(), "told before it is fetched");
+        assertNull(result.getRunningSince());
+        assertNull(peers.states.get(peer.getId()).getRunningSince(), "the result has no run");
+        assertEquals(1, result.getUpdated());
+
+        // no run: the sign of life writes nothing
+        peers.states.clear();
+        service.tellRunning();
+        assertTrue(peers.states.isEmpty());
+    }
+
+    @Test
+    void aRunOfADeadCoordinatorIsShownAsSuchAndGoneWithTheNextRun() throws Exception {
+        final Instant old = Instant.now().minus(Duration.ofHours(2));
+        final PeerSyncState left = PeerSyncState.builder().peerId(peer.getId()).lastRun(old).inSync(4).runningSince(old)
+                .runningSeen(old.plusSeconds(60)).runningDone(1).runningTotal(5).build();
+        peers.states.put(peer.getId(), left);
+        assertTrue(!left.isAlive(Instant.now()), "no sign of life for more than three minutes");
+
+        clientProblem = new PeerAlbumsClient.ProblemException(PeerSyncState.Problem.UNREACHABLE, "down", null);
+        final PeerSyncState state = service(cipher).sync(peer);
+
+        assertEquals(PeerSyncState.Problem.UNREACHABLE, state.getProblem());
+        assertEquals(4, state.getInSync(), "the counts of the last run stay");
+        assertNull(state.getRunningSince(), "the dead run is not carried over");
+        assertNull(state.getRunningSeen());
     }
 
     @Test

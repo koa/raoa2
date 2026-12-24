@@ -38,7 +38,7 @@ public class PeerGraphql {
     public record PeerSyncResult(boolean enabled, Integer newAlbumLimit, OffsetDateTime newAlbumsSince,
             Integer parallelTransfers, OffsetDateTime lastRun, OffsetDateTime lastSuccess,
             PeerSyncState.Problem problem, int inSync, int updated, int ahead, int notSelected, int repacking,
-            List<PeerSyncState.Conflict> conflicts, List<PeerSyncState.Failure> failures) {
+            List<PeerSyncState.Conflict> conflicts, List<PeerSyncState.Failure> failures, SyncRun running) {
         private static OffsetDateTime time(final Instant instant) {
             return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
         }
@@ -47,13 +47,25 @@ public class PeerGraphql {
             final OffsetDateTime since = time(peer.getNewAlbumsSince());
             if (state == null)
                 return new PeerSyncResult(peer.isSyncEnabled(), peer.getNewAlbumLimit(), since,
-                        peer.getParallelTransfers(), null, null, null, 0, 0, 0, 0, 0, List.of(), List.of());
+                        peer.getParallelTransfers(), null, null, null, 0, 0, 0, 0, 0, List.of(), List.of(), null);
             return new PeerSyncResult(peer.isSyncEnabled(), peer.getNewAlbumLimit(), since, peer.getParallelTransfers(),
                     time(state.getLastRun()), time(state.getLastSuccess()), state.getProblem(), state.getInSync(),
                     state.getUpdated(), state.getAhead(), state.getNotSelected(),
                     state.getRepacking() == null ? 0 : state.getRepacking(),
                     state.getConflicts() == null ? List.of() : state.getConflicts(),
-                    state.getFailures() == null ? List.of() : state.getFailures());
+                    state.getFailures() == null ? List.of() : state.getFailures(), SyncRun.of(state, Instant.now()));
+        }
+    }
+
+    /** A run going on (or one whose coordinator died: {@code alive} false). */
+    public record SyncRun(OffsetDateTime since, OffsetDateTime lastSeen, boolean alive, int done, Integer total) {
+        static SyncRun of(final PeerSyncState state, final Instant now) {
+            if (state.getRunningSince() == null)
+                return null;
+            final Instant seen = state.getRunningSeen() == null ? state.getRunningSince() : state.getRunningSeen();
+            return new SyncRun(state.getRunningSince().atOffset(ZoneOffset.UTC), seen.atOffset(ZoneOffset.UTC),
+                    state.isAlive(now), state.getRunningDone() == null ? 0 : state.getRunningDone(),
+                    state.getRunningTotal());
         }
     }
 

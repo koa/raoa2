@@ -170,6 +170,38 @@ class AlbumSynchronizerTest {
     }
 
     @Test
+    void tellsHowManyAlbumsItLooksAtAndEachThatIsDone() throws Exception {
+        final UUID same = UUID.randomUUID();
+        final Git sameGit = remoteAlbum(same, "s");
+        localCopy(same, "2026/same");
+        final UUID fresh = UUID.randomUUID();
+        final Git freshGit = remoteAlbum(fresh, "n");
+        final UUID old = UUID.randomUUID();
+        final Git oldGit = remoteAlbum(old, "o");
+        final java.util.concurrent.atomic.AtomicInteger planned = new java.util.concurrent.atomic.AtomicInteger(-1);
+        final List<UUID> done = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+        synchronizer(1).sync(
+                List.of(head(same, "2026/same", sameGit, 2), head(fresh, "2026/fresh", freshGit, 1),
+                        head(old, "2026/old", oldGit, 3)),
+                local, new Selection(1, null), List.of(), 2, new AlbumSynchronizer.Progress() {
+                    @Override
+                    public void planned(final int albums) {
+                        planned.set(albums);
+                    }
+
+                    @Override
+                    public void done(final AlbumSynchronizer.AlbumResult result) {
+                        done.add(result.albumId());
+                    }
+                });
+
+        assertEquals(2, planned.get(), "the held album and one new one (limit 1), not the one left out");
+        assertEquals(2, done.size(), done.toString());
+        assertTrue(done.contains(same));
+    }
+
+    @Test
     void aFailedTransferWithoutThatNoticeStaysAFailure() throws Exception {
         final UUID id = UUID.randomUUID();
         final Git git = remoteAlbum(id, "f");

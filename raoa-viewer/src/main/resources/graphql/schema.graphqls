@@ -77,7 +77,7 @@ type PeerSync {
     enabled: Boolean!
     "Of the albums that this instance does not have yet only the newest n are taken (null = all)"
     newAlbumLimit: Int
-    "Albums that this instance does not have yet are taken only when their last commit is not older (null = any)"
+    "Albums that this instance does not have yet are taken only when their timestamp (the one the album list sorts by) is not older (null = any)"
     newAlbumsSince: DateTime
     "Albums fetched at the same time (null = the setting of the coordinator)"
     parallelTransfers: Int
@@ -96,6 +96,20 @@ type PeerSync {
     "Albums that both instances changed: nothing is merged, somebody has to do it by hand"
     conflicts: [SyncConflict!]!
     failures: [SyncFailure!]!
+    "The run going on now (null = none); also one whose coordinator stopped giving signs of life (alive = false)"
+    running: SyncRun
+}
+
+type SyncRun {
+    since: DateTime!
+    "The last sign of life of the coordinator (every 30 s while the run lasts)"
+    lastSeen: DateTime!
+    "False: no sign of life for 3 minutes, the coordinator was stopped during the run; the next run starts afresh"
+    alive: Boolean!
+    "Albums finished"
+    done: Int!
+    "Albums the run looks at (null while it still asks the other instance)"
+    total: Int
 }
 
 type SyncConflict {

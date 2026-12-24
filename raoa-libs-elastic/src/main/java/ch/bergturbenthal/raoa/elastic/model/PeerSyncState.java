@@ -59,6 +59,11 @@ public class PeerSyncState {
         String message;
     }
 
+    /** how often a running run writes its sign of life ({@link #runningSeen}) */
+    public static final long ALIVE_INTERVAL_SECONDS = 30;
+    /** a run without a sign of life for this long has died with its coordinator */
+    public static final java.time.Duration DEAD_AFTER = java.time.Duration.ofMinutes(3);
+
     /** same as {@link Peer#getId()} */
     @Id
     @Field(type = FieldType.Keyword)
@@ -102,4 +107,34 @@ public class PeerSyncState {
 
     @Field(type = FieldType.Object)
     List<Failure> failures;
+
+    /**
+     * Set while a run is going on: when it started (null = no run). The coordinator writes it at the start, refreshes
+     * {@link #runningSeen} while the run lasts and removes all four with the result. A run whose coordinator died
+     * leaves them behind: {@link #runningSeen} then stops moving.
+     */
+    @Field(type = FieldType.Double)
+    Instant runningSince;
+
+    /** the last sign of life of the run in {@link #runningSince} */
+    @Field(type = FieldType.Double)
+    Instant runningSeen;
+
+    /** albums the run is finished with */
+    @Field(type = FieldType.Integer)
+    Integer runningDone;
+
+    /** albums the run looks at (null while it still asks the other instance for its albums) */
+    @Field(type = FieldType.Integer)
+    Integer runningTotal;
+
+    /** @return true if a run is going on and gave a sign of life lately */
+    public boolean isAlive(final Instant now) {
+        return runningSince != null && runningSeen != null && runningSeen.plus(DEAD_AFTER).isAfter(now);
+    }
+
+    /** The same without the fields of a running run. */
+    public PeerSyncState finished() {
+        return toBuilder().runningSince(null).runningSeen(null).runningDone(null).runningTotal(null).build();
+    }
 }

@@ -13,7 +13,7 @@ use crate::{
         },
         DataAccess, DataAccessError,
     },
-    pages::admin::peer_sync::{PeerSyncSection, SyncConflict, SyncFailure, SyncInfo, SyncNotice, SyncProblem},
+    pages::admin::peer_sync::{PeerSyncSection, SyncConflict, SyncFailure, SyncInfo, SyncNotice, SyncProblem, SyncRun},
     utils::locale::date_time,
 };
 use patternfly_yew::prelude::{
@@ -196,6 +196,13 @@ async fn load_peers(access: &DataAccess) -> Result<Vec<PeerInfo>, DataAccessErro
                         message: f.message.map(Into::into),
                     })
                     .collect(),
+                running: p.sync.running.map(|r| SyncRun {
+                    since: r.since.as_ref().timestamp_millis(),
+                    last_seen: r.last_seen.as_ref().timestamp_millis(),
+                    alive: r.alive,
+                    done: r.done,
+                    total: r.total,
+                }),
             },
         })
         .collect();
@@ -258,6 +265,8 @@ pub struct PeerList {
     context: AdminContext,
     /// number of the last load; an answer of an older load is dropped
     generation: u32,
+    /// the same for the status of the other instances (a refresh of the list keeps it)
+    status_generation: u32,
     peers: Option<Result<Vec<PeerInfo>, DataAccessError>>,
     /// per id of a pairing; missing while the question is on its way
     status: Option<Result<HashMap<Box<str>, Status>, DataAccessError>>,
@@ -284,9 +293,12 @@ struct Waiting {
 const WAIT_TRIES: u32 = 15;
 /// ... every so many milliseconds (the coordinator picks the request up within 10 s and the run takes its time).
 const WAIT_STEP_MS: u32 = 4000;
+/// While a run is going on, the list is read again this often (its progress, and the result at its end).
+const RUNNING_STEP_MS: u32 = 10_000;
 
 pub enum PeerListMessage {
-    Loaded(u32, Result<Vec<PeerInfo>, DataAccessError>),
+    /// the number of the load, whether the status of the other instances is to be asked too, the list
+    Loaded(u32, bool, Result<Vec<PeerInfo>, DataAccessError>),
     StatusLoaded(u32, Result<HashMap<Box<str>, Status>, DataAccessError>),
     Issue,
     Issued(Result<Result<IssuedCode, Problem>, DataAccessError>),
@@ -311,9 +323,18 @@ impl PeerList {
         }
     }
 
-    fn schedule_poll(&mut self, ctx: &Context<Self>) {
+    /// Some pairing has a run going on (one that still gives signs of life).
+    fn any_running(&self) -> bool {
+        matches!(&self.peers, Some(Ok(peers)) if peers.iter().any(|peer| peer.sync.running.as_ref().is_some_and(|run| run.alive)))
+    }
+
+    fn running_of(&self, id: &str) -> bool {
+        matches!(&self.peers, Some(Ok(peers)) if peers.iter().any(|peer| &*peer.id == id && peer.sync.running.as_ref().is_some_and(|run| run.alive)))
+    }
+
+    fn schedule_poll(&mut self, ctx: &Context<Self>, millis: u32) {
         let link = ctx.link().clone();
-        self.timer = Some(gloo::timers::callback::Timeout::new(WAIT_STEP_MS, move || {
+        self.timer = Some(gloo::timers::callback::Timeout::new(millis, move || {
             link.send_message(PeerListMessage::Poll)
         }));
     }
@@ -325,25 +346,39 @@ impl PeerList {
         };
         if self.last_run_of(&waiting.id) != waiting.last_run {
             self.message = Some(PeerNotice::Sync(SyncNotice::Finished(waiting.name)));
+        } else if self.running_of(&waiting.id) {
+            // it has started: wait for its end as long as it takes (the page shows its progress)
+            self.waiting = Some(Waiting { tries: 0, ..waiting });
         } else if waiting.tries + 1 >= WAIT_TRIES {
-            self.message = Some(PeerNotice::Sync(SyncNotice::NotFinished(waiting.name)));
+            self.message = Some(PeerNotice::Sync(SyncNotice::NotStarted(waiting.name)));
         } else {
             self.waiting = Some(Waiting {
                 tries: waiting.tries + 1,
                 ..waiting
             });
-            self.schedule_poll(ctx);
+            self.schedule_poll(ctx, WAIT_STEP_MS);
         }
     }
 
+    /// Reads the list and asks the other instances for their status.
     fn load(&mut self, ctx: &Context<Self>) {
-        self.generation += 1;
+        self.status_generation += 1;
         self.status = None;
+        self.read_list(ctx, true);
+    }
+
+    /// Reads the list again and keeps the status (asking the other instances can take seconds per instance).
+    fn refresh(&mut self, ctx: &Context<Self>) {
+        self.read_list(ctx, false);
+    }
+
+    fn read_list(&mut self, ctx: &Context<Self>, with_status: bool) {
+        self.generation += 1;
         let generation = self.generation;
         if let Some(access) = self.context.access() {
             ctx.link().send_future(async move {
                 let peers = load_peers(&access).await;
-                PeerListMessage::Loaded(generation, peers)
+                PeerListMessage::Loaded(generation, with_status, peers)
             });
         }
     }
@@ -357,6 +392,7 @@ impl Component for PeerList {
         let mut this = Self {
             context: AdminContext::new(ctx.link()),
             generation: 0,
+            status_generation: 0,
             peers: None,
             status: None,
             issued: None,
@@ -372,23 +408,27 @@ impl Component for PeerList {
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
-            PeerListMessage::Loaded(generation, result) => {
+            PeerListMessage::Loaded(generation, with_status, result) => {
                 if generation != self.generation {
                     return false;
                 }
                 let any = matches!(&result, Ok(peers) if !peers.is_empty());
                 self.peers = Some(result);
                 self.check_waiting(ctx);
-                if any {
+                if self.timer.is_none() && self.any_running() {
+                    self.schedule_poll(ctx, RUNNING_STEP_MS);
+                }
+                if any && with_status {
+                    let status_generation = self.status_generation;
                     if let Some(access) = self.context.access() {
                         ctx.link().send_future(async move {
-                            PeerListMessage::StatusLoaded(generation, load_status(&access).await)
+                            PeerListMessage::StatusLoaded(status_generation, load_status(&access).await)
                         });
                     }
                 }
             }
             PeerListMessage::StatusLoaded(generation, result) => {
-                if generation != self.generation {
+                if generation != self.status_generation {
                     return false;
                 }
                 self.status = Some(result);
@@ -458,7 +498,7 @@ impl Component for PeerList {
                         last_run,
                         tries: 0,
                     });
-                    self.schedule_poll(ctx);
+                    self.schedule_poll(ctx, WAIT_STEP_MS);
                     self.message = Some(PeerNotice::Sync(notice));
                 } else {
                     self.message = Some(PeerNotice::Sync(notice));
@@ -467,8 +507,8 @@ impl Component for PeerList {
             }
             PeerListMessage::Poll => {
                 self.timer = None;
-                if self.waiting.is_some() {
-                    self.load(ctx);
+                if self.waiting.is_some() || self.any_running() {
+                    self.refresh(ctx);
                 }
             }
             PeerListMessage::Removed(name, result) => {

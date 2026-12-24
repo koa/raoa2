@@ -137,6 +137,31 @@ public class AlbumSynchronizer {
      */
     public Report sync(final Collection<AlbumHead> remote, final Map<UUID, Path> local, final Selection selection,
             final Collection<KnownConflict> known, final int parallel) {
+        return sync(remote, local, selection, known, parallel, Progress.NONE);
+    }
+
+    /** Told while a run goes on, from the threads of the run. */
+    public interface Progress {
+        Progress NONE = new Progress() {
+            @Override
+            public void planned(final int albums) {
+            }
+
+            @Override
+            public void done(final AlbumResult result) {
+            }
+        };
+
+        /** the number of albums that the run looks at (held ones and the selected new ones) */
+        void planned(int albums);
+
+        /** one of them is finished */
+        void done(AlbumResult result);
+    }
+
+    /** As {@link #sync(Collection, Map, Selection, Collection, int)}, telling the progress. */
+    public Report sync(final Collection<AlbumHead> remote, final Map<UUID, Path> local, final Selection selection,
+            final Collection<KnownConflict> known, final int parallel, final Progress progress) {
         final List<AlbumHead> offered = remote.stream().filter(r -> r.head() != null).toList();
         final List<AlbumResult> results = new ArrayList<>();
         final List<AlbumHead> existing = new ArrayList<>();
@@ -153,6 +178,7 @@ public class AlbumSynchronizer {
                 Comparator.reverseOrder()));
         final Map<UUID, KnownConflict> knownById = new HashMap<>();
         known.forEach(k -> knownById.put(k.albumId(), k));
+        progress.planned(work.size());
 
         final ExecutorService executor = Executors.newFixedThreadPool(Math.max(1, parallel), runnable -> {
             final Thread thread = new Thread(runnable, "album-sync");
@@ -163,10 +189,11 @@ public class AlbumSynchronizer {
             final List<AlbumHead> first = work.stream().filter(a -> META_PATH.equals(a.path())).toList();
             final List<AlbumHead> others = work.stream().filter(a -> !META_PATH.equals(a.path())).toList();
             for (final AlbumHead album : first)
-                results.add(syncOne(album, local.get(album.id()), knownById.get(album.id())));
+                results.add(told(progress, syncOne(album, local.get(album.id()), knownById.get(album.id()))));
             final List<Future<AlbumResult>> futures = new ArrayList<>();
             for (final AlbumHead album : others)
-                futures.add(executor.submit(() -> syncOne(album, local.get(album.id()), knownById.get(album.id()))));
+                futures.add(executor.submit(
+                        () -> told(progress, syncOne(album, local.get(album.id()), knownById.get(album.id())))));
             for (int i = 0; i < futures.size(); i++) {
                 try {
                     results.add(futures.get(i).get());
@@ -175,7 +202,7 @@ public class AlbumSynchronizer {
                     throw new IllegalStateException("interrupted", e);
                 } catch (ExecutionException e) {
                     final AlbumHead album = others.get(i);
-                    results.add(failed(album, e.getCause()));
+                    results.add(told(progress, failed(album, e.getCause())));
                 }
             }
         } finally {
@@ -185,6 +212,15 @@ public class AlbumSynchronizer {
             if (!selected.contains(album))
                 results.add(new AlbumResult(album.id(), album.path(), Outcome.NOT_SELECTED, null, album.head(), null));
         return new Report(results);
+    }
+
+    private static AlbumResult told(final Progress progress, final AlbumResult result) {
+        try {
+            progress.done(result);
+        } catch (RuntimeException e) {
+            log.warn("Cannot tell the progress", e);
+        }
+        return result;
     }
 
     /**
