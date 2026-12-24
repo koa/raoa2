@@ -16,6 +16,7 @@ query AdminListPeers {
             updated
             ahead
             notSelected
+            repacking
             conflicts {
                 albumId
                 path

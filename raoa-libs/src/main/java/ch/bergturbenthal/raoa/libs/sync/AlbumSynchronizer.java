@@ -61,7 +61,9 @@ public class AlbumSynchronizer {
         /** both sides have commits that the other lacks */
         CONFLICT,
         /** could not be fetched, tried again at the next run */
-        FAILED
+        FAILED,
+        /** needs a transfer, but the other instance said that it repacks the album now: tried again at the next run */
+        REPACKING
     }
 
     /** The transfer of one album from the other instance. */
@@ -208,9 +210,19 @@ public class AlbumSynchronizer {
         return new AlbumResult(album.id(), album.path(), Outcome.FAILED, null, album.head(), message);
     }
 
+    /** The other instance told that it repacks the album: nothing was transferred. */
+    private static final class RemoteRepackingException extends IOException {
+        RemoteRepackingException(final AlbumHead album) {
+            super("The other instance is repacking " + album.path() + "; tried again at the next run");
+        }
+    }
+
     private AlbumResult syncOne(final AlbumHead album, final Path directory, final KnownConflict known) {
         try {
             return directory == null ? takeNew(album) : update(album, directory, known);
+        } catch (RemoteRepackingException e) {
+            log.info("{}", e.getMessage());
+            return new AlbumResult(album.id(), album.path(), Outcome.REPACKING, null, album.head(), e.getMessage());
         } catch (RuntimeException | IOException e) {
             return failed(album, e);
         }
@@ -226,8 +238,11 @@ public class AlbumSynchronizer {
             if (known != null && album.head().equals(known.remoteHead()) && localHead != null
                     && localHead.equals(known.localHead()))
                 return result(album, Outcome.CONFLICT, localHead);
-            if (!repository.getObjectDatabase().has(ObjectId.fromString(album.head())))
+            if (!repository.getObjectDatabase().has(ObjectId.fromString(album.head()))) {
+                if (album.beingRepacked())
+                    throw new RemoteRepackingException(album);
                 fetch(repository, directory, album);
+            }
             return classify(album, repository, local);
         }
     }
@@ -272,6 +287,8 @@ public class AlbumSynchronizer {
 
     /** A new album: fetched into a directory next to the final one, which is moved into place when it is complete. */
     private AlbumResult takeNew(final AlbumHead album) throws IOException {
+        if (album.beingRepacked())
+            throw new RemoteRepackingException(album);
         final Path target = targetOf(album.path());
         final Path partial = target.resolveSibling(target.getFileName() + "-partial");
         if (Files.exists(target)) {

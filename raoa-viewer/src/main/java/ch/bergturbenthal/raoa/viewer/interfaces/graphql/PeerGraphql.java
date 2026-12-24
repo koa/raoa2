@@ -37,7 +37,7 @@ public class PeerGraphql {
     /** The settings of the pairing and how the last run of the coordinator went (none yet: all zero). */
     public record PeerSyncResult(boolean enabled, Integer newAlbumLimit, OffsetDateTime newAlbumsSince,
             Integer parallelTransfers, OffsetDateTime lastRun, OffsetDateTime lastSuccess,
-            PeerSyncState.Problem problem, int inSync, int updated, int ahead, int notSelected,
+            PeerSyncState.Problem problem, int inSync, int updated, int ahead, int notSelected, int repacking,
             List<PeerSyncState.Conflict> conflicts, List<PeerSyncState.Failure> failures) {
         private static OffsetDateTime time(final Instant instant) {
             return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
@@ -47,10 +47,11 @@ public class PeerGraphql {
             final OffsetDateTime since = time(peer.getNewAlbumsSince());
             if (state == null)
                 return new PeerSyncResult(peer.isSyncEnabled(), peer.getNewAlbumLimit(), since,
-                        peer.getParallelTransfers(), null, null, null, 0, 0, 0, 0, List.of(), List.of());
+                        peer.getParallelTransfers(), null, null, null, 0, 0, 0, 0, 0, List.of(), List.of());
             return new PeerSyncResult(peer.isSyncEnabled(), peer.getNewAlbumLimit(), since, peer.getParallelTransfers(),
                     time(state.getLastRun()), time(state.getLastSuccess()), state.getProblem(), state.getInSync(),
                     state.getUpdated(), state.getAhead(), state.getNotSelected(),
+                    state.getRepacking() == null ? 0 : state.getRepacking(),
                     state.getConflicts() == null ? List.of() : state.getConflicts(),
                     state.getFailures() == null ? List.of() : state.getFailures());
         }

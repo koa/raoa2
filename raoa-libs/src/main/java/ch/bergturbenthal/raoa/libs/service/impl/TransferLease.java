@@ -88,7 +88,8 @@ public class TransferLease implements AutoCloseable {
         return repository.resolve(LEASE_PREFIX + owner + LEASE_SUFFIX);
     }
 
-    private boolean repackRunning(final Path repository, final Instant now) {
+    /** The repack job works on the repository (its lock was touched within {@link #STALE}). */
+    public static boolean repackRunning(final Path repository, final Instant now) {
         try {
             final Path lock = repository.resolve(REPACK_LOCK);
             return Files.exists(lock) && Files.getLastModifiedTime(lock).toInstant().isAfter(now.minus(STALE));

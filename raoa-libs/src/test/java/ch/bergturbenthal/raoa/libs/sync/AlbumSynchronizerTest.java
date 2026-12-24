@@ -122,6 +122,67 @@ class AlbumSynchronizerTest {
         return report.albums().stream().filter(a -> a.albumId().equals(id)).findFirst().orElseThrow();
     }
 
+    private static AlbumHead repacking(final AlbumHead head) {
+        return new AlbumHead(head.id(), head.path(), head.head(), head.headTime(), true);
+    }
+
+    @Test
+    void anAlbumThatTheOtherInstanceRepacksIsNotFetchedAndNotAFailure() throws Exception {
+        final UUID fresh = UUID.randomUUID();
+        final Git freshGit = remoteAlbum(fresh, "n");
+        final UUID behind = UUID.randomUUID();
+        final Git behindGit = remoteAlbum(behind, "b");
+        final Path behindDir = localCopy(behind, "2026/behind");
+        final String before = masterOf(behindDir);
+        commit(behindGit, "b-2.txt");
+
+        final Report report = synchronizer(3).sync(List.of(repacking(head(fresh, "2026/fresh", freshGit, 1)),
+                repacking(head(behind, "2026/behind", behindGit, 1))), local, Selection.ALL, List.of(), 2);
+
+        assertEquals(Outcome.REPACKING, only(report, fresh).outcome());
+        assertEquals(Outcome.REPACKING, only(report, behind).outcome());
+        assertEquals(0, report.count(Outcome.FAILED));
+        // told, so nothing was asked of the other side: no transfer and no attempts
+        assertEquals(0, fetches.get());
+        assertFalse(Files.exists(localRoot.resolve("2026/fresh.git")));
+        assertFalse(Files.exists(localRoot.resolve("2026/fresh.git-partial")));
+        assertEquals(before, masterOf(behindDir));
+
+        // the next run, when the repack is over
+        final Report next = synchronizer(3).sync(
+                List.of(head(fresh, "2026/fresh", freshGit, 1), head(behind, "2026/behind", behindGit, 1)), local,
+                Selection.ALL, List.of(), 2);
+        assertEquals(Outcome.UPDATED, only(next, fresh).outcome());
+        assertEquals(Outcome.UPDATED, only(next, behind).outcome());
+    }
+
+    @Test
+    void anAlbumThatNeedsNoTransferIsInSyncWhileTheOtherInstanceRepacksIt() throws Exception {
+        final UUID id = UUID.randomUUID();
+        final Git git = remoteAlbum(id, "s");
+        localCopy(id, "2026/same");
+
+        final Report report = synchronizer(1).sync(List.of(repacking(head(id, "2026/same", git, 1))), local,
+                Selection.ALL, List.of(), 1);
+
+        assertEquals(Outcome.IN_SYNC, only(report, id).outcome());
+        assertEquals(0, fetches.get());
+    }
+
+    @Test
+    void aFailedTransferWithoutThatNoticeStaysAFailure() throws Exception {
+        final UUID id = UUID.randomUUID();
+        final Git git = remoteAlbum(id, "f");
+        failuresLeft.set(3);
+
+        final Report report = synchronizer(3).sync(List.of(head(id, "2026/failing", git, 1)), local, Selection.ALL,
+                List.of(), 1);
+
+        // a refused transfer (e.g. a 503) is only known to have failed, not why
+        assertEquals(Outcome.FAILED, only(report, id).outcome());
+        assertEquals(3, fetches.get());
+    }
+
     @Test
     void takesANewAlbumAndLeavesNoPartialDirectory() throws Exception {
         final UUID id = UUID.randomUUID();

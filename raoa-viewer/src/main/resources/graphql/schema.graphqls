@@ -91,6 +91,8 @@ type PeerSync {
     "Albums that are further on here: the other instance fetches them"
     ahead: Int!
     notSelected: Int!
+    "Albums that need a transfer while the other instance repacks them (it said so): tried again at the next run"
+    repacking: Int!
     "Albums that both instances changed: nothing is merged, somebody has to do it by hand"
     conflicts: [SyncConflict!]!
     failures: [SyncFailure!]!

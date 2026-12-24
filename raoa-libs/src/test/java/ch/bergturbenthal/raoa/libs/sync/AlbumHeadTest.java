@@ -93,4 +93,30 @@ class AlbumHeadTest {
         assertEquals(".meta",
                 heads.values().stream().map(AlbumHead::path).filter(p -> p.startsWith(".")).findFirst().orElse(null));
     }
+
+    @Test
+    void tellsWhichAlbumTheRepackJobWorksOn() throws Exception {
+        final UUID busy = albumList.createAlbum(List.of("2024", "busy")).block(Duration.ofSeconds(30));
+        final UUID idle = albumList.createAlbum(List.of("2024", "idle")).block(Duration.ofSeconds(30));
+        final Path lock = root.resolve("2024/busy.git")
+                .resolve(ch.bergturbenthal.raoa.libs.service.impl.TransferLease.REPACK_LOCK);
+        Files.writeString(lock, "");
+        Map<UUID, AlbumHead> heads = AlbumHead.Reader.read(albumList).collectList().block(Duration.ofSeconds(30))
+                .stream().collect(Collectors.toMap(AlbumHead::id, h -> h));
+        assertEquals(true, heads.get(busy).beingRepacked());
+        assertEquals(false, heads.get(idle).beingRepacked());
+
+        // a lock that nobody touches any more is the leftover of a job that is gone
+        Files.setLastModifiedTime(lock, java.nio.file.attribute.FileTime.from(java.time.Instant.now()
+                .minus(ch.bergturbenthal.raoa.libs.service.impl.TransferLease.STALE).minusSeconds(60)));
+        heads = AlbumHead.Reader.read(albumList).collectList().block(Duration.ofSeconds(30)).stream()
+                .collect(Collectors.toMap(AlbumHead::id, h -> h));
+        assertEquals(false, heads.get(busy).beingRepacked());
+    }
+
+    @Test
+    void anInstanceThatDoesNotTellCountsAsNotRepacking() {
+        assertEquals(false, new AlbumHead(UUID.randomUUID(), "a", "b", java.time.Instant.now()).beingRepacked());
+        assertEquals(true, new AlbumHead(UUID.randomUUID(), "a", "b", java.time.Instant.now(), true).beingRepacked());
+    }
 }

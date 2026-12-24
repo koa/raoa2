@@ -175,6 +175,7 @@ async fn load_peers(access: &DataAccess) -> Result<Vec<PeerInfo>, DataAccessErro
                 updated: p.sync.updated,
                 ahead: p.sync.ahead,
                 not_selected: p.sync.not_selected,
+                repacking: p.sync.repacking,
                 conflicts: p
                     .sync
                     .conflicts

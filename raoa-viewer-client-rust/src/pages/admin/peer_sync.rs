@@ -80,6 +80,7 @@ pub struct SyncInfo {
     pub updated: i64,
     pub ahead: i64,
     pub not_selected: i64,
+    pub repacking: i64,
     pub conflicts: Box<[SyncConflict]>,
     pub failures: Box<[SyncFailure]>,
 }
@@ -156,6 +157,13 @@ fn summary(sync: &SyncInfo) -> String {
         sync.ahead,
         sync.not_selected
     );
+    if sync.repacking > 0 {
+        // told by the other instance itself, not concluded from an error
+        text.push_str(&format!(
+            ", {} nicht geholt, weil die andere Seite sie gerade neu packt (nächster Lauf)",
+            sync.repacking
+        ));
+    }
     if !sync.enabled {
         text.push_str(". Zurzeit ausgeschaltet");
     }

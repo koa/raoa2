@@ -232,10 +232,11 @@ public class PeerSyncService {
                 : Math.max(1, peer.getParallelTransfers());
         final Report report = synchronizer.sync(remote, local,
                 new AlbumSynchronizer.Selection(peer.getNewAlbumLimit(), peer.getNewAlbumsSince()), known, parallel);
-        log.info("Synchronized with {}: {} in sync, {} updated, {} ahead, {} not selected, {} conflicts, {} failed",
+        log.info(
+                "Synchronized with {}: {} in sync, {} updated, {} ahead, {} not selected, {} repacking there, {} conflicts, {} failed",
                 peer.getName(), report.count(Outcome.IN_SYNC), report.count(Outcome.UPDATED),
-                report.count(Outcome.AHEAD), report.count(Outcome.NOT_SELECTED), report.count(Outcome.CONFLICT),
-                report.count(Outcome.FAILED));
+                report.count(Outcome.AHEAD), report.count(Outcome.NOT_SELECTED), report.count(Outcome.REPACKING),
+                report.count(Outcome.CONFLICT), report.count(Outcome.FAILED));
         final Map<UUID, String> fetched = fetchedFrom.computeIfAbsent(peer.getId(), id -> new ConcurrentHashMap<>());
         for (final AlbumResult album : report.albums())
             if (album.outcome() == Outcome.UPDATED || album.outcome() == Outcome.IN_SYNC)
@@ -263,6 +264,7 @@ public class PeerSyncService {
                 .lastSuccess(failed.isEmpty() ? start : previous == null ? null : previous.getLastSuccess())
                 .inSync(report.count(Outcome.IN_SYNC)).updated(report.count(Outcome.UPDATED))
                 .ahead(report.count(Outcome.AHEAD)).notSelected(report.count(Outcome.NOT_SELECTED))
+                .repacking(report.count(Outcome.REPACKING))
                 .conflicts(report.of(Outcome.CONFLICT).stream()
                         .map(a -> PeerSyncState.Conflict.builder().albumId(a.albumId()).path(a.path())
                                 .localHead(a.localHead()).remoteHead(a.remoteHead()).build())
@@ -289,7 +291,8 @@ public class PeerSyncService {
     private void publish(final Peer peer, final PeerSyncState state) {
         final String name = peer.getName();
         final Map<String, Integer> counts = Map.of("in-sync", state.getInSync(), "updated", state.getUpdated(), "ahead",
-                state.getAhead(), "not-selected", state.getNotSelected(), "conflict",
+                state.getAhead(), "not-selected", state.getNotSelected(), "repacking",
+                state.getRepacking() == null ? 0 : state.getRepacking(), "conflict",
                 state.getConflicts() == null ? 0 : state.getConflicts().size(), "failed",
                 state.getFailures() == null ? 0 : state.getFailures().size());
         counts.forEach((kind, value) -> albumGauges.computeIfAbsent(name + "/" + kind, key -> {
