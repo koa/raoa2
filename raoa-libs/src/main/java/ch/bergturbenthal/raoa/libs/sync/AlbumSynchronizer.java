@@ -62,7 +62,10 @@ public class AlbumSynchronizer {
         CONFLICT,
         /** could not be fetched, tried again at the next run */
         FAILED,
-        /** needs a transfer, but the other instance said that it repacks the album now: tried again at the next run */
+        /**
+         * needs a transfer, but the album is being repacked now, there (the other instance said so) or here (the lock
+         * of the repack job): tried again at the next run
+         */
         REPACKING
     }
 
@@ -248,17 +251,27 @@ public class AlbumSynchronizer {
         return new AlbumResult(album.id(), album.path(), Outcome.FAILED, null, album.head(), message);
     }
 
-    /** The other instance told that it repacks the album: nothing was transferred. */
-    private static final class RemoteRepackingException extends IOException {
-        RemoteRepackingException(final AlbumHead album) {
-            super("The other instance is repacking " + album.path() + "; tried again at the next run");
+    /** The album is being repacked there or here: nothing was transferred. */
+    private static final class RepackingException extends IOException {
+        RepackingException(final String message) {
+            super(message);
+        }
+
+        static RepackingException there(final AlbumHead album) {
+            return new RepackingException(
+                    "The other instance is repacking " + album.path() + "; tried again at the next run");
+        }
+
+        static RepackingException here(final AlbumHead album) {
+            return new RepackingException(
+                    "The repack job works on " + album.path() + " here; tried again at the next run");
         }
     }
 
     private AlbumResult syncOne(final AlbumHead album, final Path directory, final KnownConflict known) {
         try {
             return directory == null ? takeNew(album) : update(album, directory, known);
-        } catch (RemoteRepackingException e) {
+        } catch (RepackingException e) {
             log.info("{}", e.getMessage());
             return new AlbumResult(album.id(), album.path(), Outcome.REPACKING, null, album.head(), e.getMessage());
         } catch (RuntimeException | IOException e) {
@@ -278,7 +291,7 @@ public class AlbumSynchronizer {
                 return result(album, Outcome.CONFLICT, localHead);
             if (!repository.getObjectDatabase().has(ObjectId.fromString(album.head()))) {
                 if (album.beingRepacked())
-                    throw new RemoteRepackingException(album);
+                    throw RepackingException.there(album);
                 fetch(repository, directory, album);
             }
             return classify(album, repository, local);
@@ -326,7 +339,7 @@ public class AlbumSynchronizer {
     /** A new album: fetched into a directory next to the final one, which is moved into place when it is complete. */
     private AlbumResult takeNew(final AlbumHead album) throws IOException {
         if (album.beingRepacked())
-            throw new RemoteRepackingException(album);
+            throw RepackingException.there(album);
         final Path target = targetOf(album.path());
         final Path partial = target.resolveSibling(target.getFileName() + "-partial");
         if (Files.exists(target)) {
@@ -372,7 +385,8 @@ public class AlbumSynchronizer {
                 transport.fetch(repository, album.id(), trackingRef);
                 return;
             } catch (TransferLease.RepackRunningException e) {
-                last = new IOException("The repository is being repacked", e);
+                // takes minutes to hours: no use trying again within this run
+                throw RepackingException.here(album);
             } catch (IOException | RuntimeException e) {
                 last = e instanceof IOException io ? io : new IOException(e);
             }

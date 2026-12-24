@@ -256,9 +256,9 @@ fn summary(sync: &SyncInfo) -> String {
         sync.not_selected
     );
     if sync.repacking > 0 {
-        // told by the other instance itself, not concluded from an error
+        // told by the other instance itself or by the lock of the repack job here, not concluded from an error
         text.push_str(&format!(
-            ", {} nicht geholt, weil die andere Seite sie gerade neu packt (nächster Lauf)",
+            ", {} nicht geholt, weil sie gerade neu gepackt werden (nächster Lauf)",
             sync.repacking
         ));
     }

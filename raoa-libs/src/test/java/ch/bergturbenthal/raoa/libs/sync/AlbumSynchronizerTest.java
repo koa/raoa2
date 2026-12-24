@@ -517,7 +517,8 @@ class AlbumSynchronizerTest {
         final Report report = synchronizer(2).sync(List.of(head(id, "x/packed", remote, 0)), local, Selection.ALL,
                 List.of(), 1);
 
-        assertEquals(Outcome.FAILED, only(report, id).outcome());
+        // a known cause that takes far longer than a run: no attempts, no failure, the next run tries again
+        assertEquals(Outcome.REPACKING, only(report, id).outcome());
         assertEquals(0, fetches.get());
         assertNotNull(only(report, id).message());
         assertNull(only(report, id).localHead());

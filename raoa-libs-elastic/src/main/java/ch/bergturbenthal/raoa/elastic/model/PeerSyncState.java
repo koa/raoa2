@@ -96,8 +96,9 @@ public class PeerSyncState {
     int notSelected;
 
     /**
-     * albums that need a transfer while the other instance repacks them (it said so itself); tried again at the next
-     * run. A wrapper: a document of an earlier version has no such field.
+     * albums that need a transfer while they are being repacked, by the other instance (it said so itself) or here (the
+     * lock of the repack job); tried again at the next run. A wrapper: a document of an earlier version has no such
+     * field.
      */
     @Field(type = FieldType.Integer)
     Integer repacking;
