@@ -57,7 +57,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.file.Path;
-import java.text.NumberFormat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -418,6 +417,15 @@ public class DefaultProcessor implements Processor {
     }
 
     /** Size of a video for the target size: never larger than the source; without a size the width is the target. */
+    /**
+     * Where the still image of a video is taken: at a third of it, in seconds as ffmpeg reads them ({@code -ss}). Not
+     * through {@code NumberFormat}: that writes a decimal comma in German and a thousands separator from 1000 s on
+     * ("1,821.000"), and ffmpeg refuses both, so the still image of every video longer than 50 minutes failed.
+     */
+    static String thumbnailPosition(final Duration duration) {
+        return String.format(java.util.Locale.ROOT, "%.3f", duration.toMillis() / 3000.0);
+    }
+
     static String videoScale(final int size, final Optional<Integer> width, final Optional<Integer> height) {
         return width.flatMap(w -> height.map(h -> {
             int targetLength = Math.min(size, Math.max(w, h));
@@ -437,13 +445,8 @@ public class DefaultProcessor implements Processor {
         for (final String name : metadata.names()) {
             log.info(name + ": " + metadata.get(name));
         }
-        final Optional<String> thumbnailPos = TikaUtil.extractVideoDuration(metadata).map(duration -> {
-            final double thumbnailPosNumber = duration.toSeconds() / 3.0;
-            final NumberFormat numberInstance = NumberFormat.getNumberInstance();
-            numberInstance.setMaximumFractionDigits(3);
-            numberInstance.setMinimumFractionDigits(3);
-            return numberInstance.format(thumbnailPosNumber);
-        });
+        final Optional<String> thumbnailPos = TikaUtil.extractVideoDuration(metadata)
+                .map(DefaultProcessor::thumbnailPosition);
 
         // Tika does not know the size of every container (mkv): VideoProbe has filled it in from ffprobe, otherwise a
         // 1080p video was scaled up to 3200 pixels and took hours

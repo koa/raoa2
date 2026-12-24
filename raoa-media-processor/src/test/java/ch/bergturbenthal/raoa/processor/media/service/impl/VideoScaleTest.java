@@ -14,6 +14,22 @@ class VideoScaleTest {
     }
 
     @Test
+    void theStillImageIsTakenAtAThirdInSecondsThatFfmpegReads() {
+        final java.util.Locale before = java.util.Locale.getDefault();
+        try {
+            for (final java.util.Locale locale : new java.util.Locale[] { java.util.Locale.GERMANY, java.util.Locale.US,
+                    java.util.Locale.of("de", "CH") }) {
+                java.util.Locale.setDefault(locale);
+                assertEquals("1821.000", DefaultProcessor.thumbnailPosition(java.time.Duration.ofSeconds(5463)),
+                        locale.toString());
+                assertEquals("0.500", DefaultProcessor.thumbnailPosition(java.time.Duration.ofMillis(1500)));
+            }
+        } finally {
+            java.util.Locale.setDefault(before);
+        }
+    }
+
+    @Test
     void withoutASizeTheTargetWidthIsUsed() {
         assertEquals("800:-1", DefaultProcessor.videoScale(800, Optional.empty(), Optional.empty()));
     }
