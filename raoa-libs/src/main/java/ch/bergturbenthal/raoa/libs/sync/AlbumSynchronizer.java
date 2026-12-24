@@ -299,9 +299,12 @@ public class AlbumSynchronizer {
         } catch (org.eclipse.jgit.api.errors.GitAPIException e) {
             throw new IOException(e);
         } catch (IOException | RuntimeException e) {
+            lease.forget(partial);
             deleteTree(partial);
             throw e;
         }
+        // the lease file would be moved along and stay in the album
+        lease.forget(partial);
         Files.move(partial, target, StandardCopyOption.ATOMIC_MOVE);
         return result(album, Outcome.UPDATED, null);
     }

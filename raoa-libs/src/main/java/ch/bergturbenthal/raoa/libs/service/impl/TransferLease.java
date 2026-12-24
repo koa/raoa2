@@ -152,6 +152,19 @@ public class TransferLease implements AutoCloseable {
         }
     }
 
+    /**
+     * Ends the lease of a repository at once and removes its file. For a directory that is about to be moved: the lease
+     * file would go along and stay in the repository under its new name.
+     */
+    public synchronized void forget(final Path repository) {
+        active.remove(repository);
+        try {
+            Files.deleteIfExists(leaseFile(repository));
+        } catch (IOException e) {
+            log.warn("Cannot remove the lease in {}", repository, e);
+        }
+    }
+
     /** Touches the lease of every running transfer and removes the ones that ended a while ago. */
     public synchronized void refresh() {
         final Instant now = clock.get();
@@ -159,6 +172,13 @@ public class TransferLease implements AutoCloseable {
             final Map.Entry<Path, Entry> item = it.next();
             final Entry entry = item.getValue();
             final Path file = leaseFile(item.getKey());
+            if (!Files.isDirectory(item.getKey())) {
+                // moved or deleted meanwhile (a new album is fetched into <path>.git-partial and moved when complete):
+                // touching would only fail, and a lease file made now would not be where a repack looks for it
+                log.debug("The repository {} is gone, forgetting its lease", item.getKey());
+                it.remove();
+                continue;
+            }
             try {
                 if (entry.running > 0 || entry.idleSince.isAfter(now.minus(GRACE)))
                     touch(file, now);

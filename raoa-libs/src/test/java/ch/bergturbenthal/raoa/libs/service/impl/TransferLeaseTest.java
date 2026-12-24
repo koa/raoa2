@@ -43,6 +43,29 @@ class TransferLeaseTest {
     }
 
     @Test
+    void aRepositoryThatWasMovedAwayIsForgottenQuietly() throws Exception {
+        final Path moved = Files.createDirectory(repository.resolve("album.git-partial"));
+        final TransferLease.Handle handle = lease.acquire(moved);
+        handle.close();
+        Files.move(moved, repository.resolve("album.git"));
+        lease.refresh();
+        // nothing is created at the old place and the entry is gone: the next refresh has nothing to do
+        assertEquals(false, Files.exists(moved));
+        lease.refresh();
+        assertEquals(false, Files.exists(moved));
+    }
+
+    @Test
+    void forgetRemovesTheLeaseFile() throws Exception {
+        lease.acquire(repository).close();
+        assertEquals(1, leases().size());
+        lease.forget(repository);
+        assertEquals(0, leases().size());
+        lease.refresh();
+        assertEquals(0, leases().size());
+    }
+
+    @Test
     void writesALeaseWhileATransferRuns() throws Exception {
         final TransferLease.Handle handle = lease.acquire(repository);
         assertEquals(1, leases().size());
