@@ -189,16 +189,18 @@ public class AlbumSynchronizer {
 
     /**
      * The missing albums that are taken: the metadata repository always, the others when they belong to the newest ones
-     * of everything the other instance offers (by last commit, not older than the date, at most as many as the limit).
-     * The ranking covers all offered albums, so an old album that was removed here is not fetched again.
+     * of everything the other instance offers (by {@link AlbumHead#age()}: the timestamp the album is sorted by, not
+     * the time of its last commit; not older than the date, at most as many as the limit). The ranking covers all
+     * offered albums, so an old album that was removed here is not fetched again, and an old album that somebody
+     * changed lately (a cover, tags, fetched results) is still old.
      */
     static List<AlbumHead> select(final List<AlbumHead> offered, final java.util.Set<UUID> held,
             final Selection selection) {
         final List<AlbumHead> selected = new ArrayList<>(
                 offered.stream().filter(a -> META_PATH.equals(a.path()) && !held.contains(a.id())).toList());
         offered.stream().filter(a -> !META_PATH.equals(a.path()))
-                .filter(a -> selection.newAlbumsSince() == null || !a.headTime().isBefore(selection.newAlbumsSince()))
-                .sorted(Comparator.comparing(AlbumHead::headTime).reversed())
+                .filter(a -> selection.newAlbumsSince() == null || !a.age().isBefore(selection.newAlbumsSince()))
+                .sorted(Comparator.comparing(AlbumHead::age).reversed())
                 .limit(selection.newAlbumLimit() == null ? Long.MAX_VALUE : Math.max(0, selection.newAlbumLimit()))
                 .filter(a -> !held.contains(a.id())).forEach(selected::add);
         return selected;

@@ -24,10 +24,28 @@ import reactor.core.publisher.Mono;
  * @param repacking
  *            the repack job of that instance works on the album at the moment, so a transfer would be refused (503);
  *            null from an instance that does not tell (older version): it counts as not repacking
+ * @param albumTime
+ *            the timestamp by which the album is sorted (the average time of its photos, {@code AlbumData.createTime}
+ *            in the index of that instance), which a later change (cover, tags, fetched results, a merge) does not
+ *            move, unlike {@link #headTime}; an instance offers only the albums of its index, so it is null only for an
+ *            album without photos, the metadata repository, or from an instance of an older version: {@link #age()}
+ *            then falls back to the time of the last commit
  */
-public record AlbumHead(UUID id, String path, String head, Instant headTime, Boolean repacking) {
+public record AlbumHead(UUID id, String path, String head, Instant headTime, Boolean repacking, Instant albumTime) {
     public AlbumHead(final UUID id, final String path, final String head, final Instant headTime) {
-        this(id, path, head, headTime, null);
+        this(id, path, head, headTime, null, null);
+    }
+
+    /**
+     * The time by which an album counts as old or new in the selection: its timestamp (the one it is sorted by), else
+     * (the other instance does not tell) the last change. Not a bean property.
+     */
+    public Instant age() {
+        return albumTime != null ? albumTime : headTime;
+    }
+
+    public AlbumHead withAlbumTime(final Instant time) {
+        return new AlbumHead(id, path, head, headTime, repacking, time);
     }
 
     /** The other instance said that it repacks the album now (not guessed from an error). Not a bean property. */
@@ -58,10 +76,10 @@ public record AlbumHead(UUID id, String path, String head, Instant headTime, Boo
                 try {
                     final ObjectId head = repository.resolve("refs/heads/master");
                     if (head == null)
-                        return new AlbumHead(found.getAlbumId(), tuple.getT1(), null, null, repacking);
+                        return new AlbumHead(found.getAlbumId(), tuple.getT1(), null, null, repacking, null);
                     try (RevWalk walk = new RevWalk(repository)) {
                         return new AlbumHead(found.getAlbumId(), tuple.getT1(), head.name(),
-                                Instant.ofEpochSecond(walk.parseCommit(head).getCommitTime()), repacking);
+                                Instant.ofEpochSecond(walk.parseCommit(head).getCommitTime()), repacking, null);
                     }
                 } catch (java.io.IOException e) {
                     throw new java.io.UncheckedIOException(e);

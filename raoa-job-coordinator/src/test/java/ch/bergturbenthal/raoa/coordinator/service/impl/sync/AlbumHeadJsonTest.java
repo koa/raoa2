@@ -49,7 +49,7 @@ class AlbumHeadJsonTest {
     @Test
     void writesOnlyTheFieldsOfTheRecord() {
         final String json = JsonMapper.builder().findAndAddModules().build().writeValueAsString(
-                new AlbumHead(UUID.randomUUID(), "a/b", "abc", Instant.parse("2026-12-01T00:00:00Z"), true));
+                new AlbumHead(UUID.randomUUID(), "a/b", "abc", Instant.parse("2026-12-01T00:00:00Z"), true, null));
         assertTrue(json.contains("\"repacking\":true"), json);
         // the helper method is not a property of its own
         assertFalse(json.contains("beingRepacked"), json);

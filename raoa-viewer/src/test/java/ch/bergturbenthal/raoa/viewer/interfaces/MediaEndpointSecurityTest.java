@@ -147,7 +147,8 @@ class MediaEndpointSecurityTest {
         @Bean
         PeerController peerController(final AuthorizationManager authorizationManager) {
             return new PeerController(mock(ch.bergturbenthal.raoa.viewer.service.peer.PairingService.class),
-                    authorizationManager, ALBUMS, PEERS);
+                    authorizationManager, ALBUMS, PEERS,
+                    mock(ch.bergturbenthal.raoa.elastic.repository.AlbumDataRepository.class));
         }
 
         @Bean

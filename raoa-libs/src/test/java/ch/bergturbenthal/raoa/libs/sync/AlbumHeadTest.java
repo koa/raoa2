@@ -90,6 +90,11 @@ class AlbumHeadTest {
         assertEquals(expectedHead, heads.get(written).head());
         assertNotNull(heads.get(written).headTime());
         assertEquals(3, heads.size(), heads.keySet().toString());
+        // the album timestamp comes from the index of the instance, not from the disk
+        assertEquals(null, heads.get(written).albumTime());
+        assertEquals(heads.get(written).headTime(), heads.get(written).age());
+        final java.time.Instant sorted = java.time.Instant.parse("2014-06-01T00:00:00Z");
+        assertEquals(sorted, heads.get(written).withAlbumTime(sorted).age());
         assertEquals(".meta",
                 heads.values().stream().map(AlbumHead::path).filter(p -> p.startsWith(".")).findFirst().orElse(null));
     }
@@ -117,6 +122,7 @@ class AlbumHeadTest {
     @Test
     void anInstanceThatDoesNotTellCountsAsNotRepacking() {
         assertEquals(false, new AlbumHead(UUID.randomUUID(), "a", "b", java.time.Instant.now()).beingRepacked());
-        assertEquals(true, new AlbumHead(UUID.randomUUID(), "a", "b", java.time.Instant.now(), true).beingRepacked());
+        assertEquals(true,
+                new AlbumHead(UUID.randomUUID(), "a", "b", java.time.Instant.now(), true, null).beingRepacked());
     }
 }

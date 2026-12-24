@@ -123,7 +123,7 @@ class AlbumSynchronizerTest {
     }
 
     private static AlbumHead repacking(final AlbumHead head) {
-        return new AlbumHead(head.id(), head.path(), head.head(), head.headTime(), true);
+        return new AlbumHead(head.id(), head.path(), head.head(), head.headTime(), true, head.albumTime());
     }
 
     @Test
@@ -347,6 +347,45 @@ class AlbumSynchronizerTest {
                 new Selection(null, Instant.parse("2026-12-01T00:00:00Z").minusSeconds(30 * 86400L)), List.of(), 2);
         assertEquals(Outcome.UPDATED, only(since, ids.get("mid")).outcome());
         assertEquals(Outcome.NOT_SELECTED, only(since, ids.get("old")).outcome());
+    }
+
+    @Test
+    void anOldAlbumThatWasChangedLatelyIsStillOld() throws Exception {
+        final Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        final UUID touched = UUID.randomUUID();
+        final Git touchedGit = remoteAlbum(touched, "t");
+        final UUID recent = UUID.randomUUID();
+        final Git recentGit = remoteAlbum(recent, "r");
+        // an album of 2014 whose last commit is from yesterday (a cover, fetched results, a merge), and one of 2026;
+        // the instance says by which timestamp the album is sorted
+        final AlbumHead old2014 = new AlbumHead(touched, "2014/touched",
+                touchedGit.getRepository().resolve("refs/heads/master").name(), now.minusSeconds(86400), null,
+                Instant.parse("2014-06-01T00:00:00Z"));
+        final AlbumHead new2026 = new AlbumHead(recent, "2026/recent",
+                recentGit.getRepository().resolve("refs/heads/master").name(), now.minusSeconds(86400), null,
+                Instant.parse("2026-11-20T00:00:00Z"));
+
+        final Report report = synchronizer(1).sync(List.of(old2014, new2026), local,
+                new Selection(null, Instant.parse("2025-01-01T00:00:00Z")), List.of(), 2);
+
+        assertEquals(Outcome.NOT_SELECTED, only(report, touched).outcome());
+        assertEquals(Outcome.UPDATED, only(report, recent).outcome());
+        assertFalse(Files.exists(localRoot.resolve("2014/touched.git")));
+
+        // the ranking by the newest ones counts by the same time (start again without the album fetched above)
+        try (var files = Files.walk(localRoot.resolve("2026"))) {
+            files.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        }
+        final Report limited = synchronizer(1).sync(List.of(old2014, new2026), new HashMap<>(), new Selection(1, null),
+                List.of(), 2);
+        assertEquals(Outcome.NOT_SELECTED, only(limited, touched).outcome());
+        assertEquals(Outcome.UPDATED, only(limited, recent).outcome());
+    }
+
+    @Test
+    void anInstanceThatDoesNotTellWhenAnAlbumWasMadeFallsBackToItsLastChange() {
+        final AlbumHead head = new AlbumHead(UUID.randomUUID(), "a", "b", Instant.parse("2026-01-01T00:00:00Z"));
+        assertEquals(Instant.parse("2026-01-01T00:00:00Z"), head.age());
     }
 
     @Test
