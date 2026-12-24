@@ -96,12 +96,14 @@ final class VideoProbe {
 
     static Info probe(final File file) {
         final String output = run(30, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                "stream=width,height:stream_tags=creation_time:format=duration:format_tags=creation_time", "-of",
-                "default=noprint_wrappers=1", file.getAbsolutePath()).orElse("");
+                "stream=width,height:stream_side_data=rotation:stream_tags=creation_time,rotate:format=duration"
+                        + ":format_tags=creation_time",
+                "-of", "default=noprint_wrappers=1", file.getAbsolutePath()).orElse("");
         Optional<Integer> width = Optional.empty();
         Optional<Integer> height = Optional.empty();
         Optional<Duration> duration = Optional.empty();
         Optional<Instant> created = Optional.empty();
+        int rotation = 0;
         for (final String line : output.split("\n")) {
             final int eq = line.indexOf('=');
             if (eq < 0)
@@ -116,10 +118,16 @@ final class VideoProbe {
                     if (created.isEmpty())
                         created = instant(value);
                 }
+                // side data of newer files, the tag of older ones; -90 and 270 turn the same way for the size
+                case "rotation", "TAG:rotate" -> rotation = positive(value.replace("-", "")).orElse(0);
                 default -> {
                 }
             }
         }
+        // ffprobe tells the size as stored; ffmpeg turns the picture before it scales, and the viewer shows it turned:
+        // a phone video held upright is 1920x1080 with a rotation of 90 and has to count as 1080x1920
+        if (rotation % 180 == 90)
+            return new Info(height, width, duration, created);
         return new Info(width, height, duration, created);
     }
 
@@ -209,24 +217,39 @@ final class VideoProbe {
         }
     }
 
-    /** Output of a program (empty if it does not exist, fails or takes longer than the limit). */
-    private static Optional<String> run(final int seconds, final String... command) {
+    /**
+     * Output of a program (empty if it does not exist, fails or takes longer than the limit). Its error output is
+     * discarded, not closed: a program that writes a warning into a closed pipe gets SIGPIPE, which ends exiftool
+     * (perl); ffmpeg ignores it. The output is read on a thread of its own, so that a program that hangs without
+     * closing it is still ended at the limit.
+     */
+    static Optional<String> run(final int seconds, final String... command) {
+        final Process process;
         try {
-            final Process process = new ProcessBuilder(command).redirectErrorStream(false).start();
+            process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             process.getOutputStream().close();
-            // nobody reads stderr: discard it so the program cannot block on a full pipe
-            process.getErrorStream().close();
-            final String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                return Optional.empty();
-            }
-            return process.exitValue() == 0 ? Optional.of(output) : Optional.empty();
         } catch (IOException e) {
             log.debug("Cannot run {}: {}", command[0], e.getMessage());
             return Optional.empty();
+        }
+        final java.util.concurrent.FutureTask<byte[]> output = new java.util.concurrent.FutureTask<>(
+                () -> process.getInputStream().readAllBytes());
+        Thread.ofVirtual().name("probe-output").start(output);
+        try {
+            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
+                log.warn("{} took longer than {} s, ended", command[0], seconds);
+                process.destroyForcibly();
+                return Optional.empty();
+            }
+            final byte[] bytes = output.get(10, TimeUnit.SECONDS);
+            return process.exitValue() == 0 ? Optional.of(new String(bytes, StandardCharsets.UTF_8)) : Optional.empty();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            process.destroyForcibly();
+            return Optional.empty();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            log.debug("Cannot read the output of {}: {}", command[0], e.getMessage());
+            process.destroyForcibly();
             return Optional.empty();
         }
     }

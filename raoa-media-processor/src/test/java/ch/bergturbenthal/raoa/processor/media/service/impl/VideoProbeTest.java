@@ -129,6 +129,43 @@ class VideoProbeTest {
     }
 
     @Test
+    void anUprightVideoCountsWithItsShownSize() throws Exception {
+        Assumptions.assumeTrue(has("ffprobe", "-version") && has("ffmpeg", "-version"), "no ffprobe or ffmpeg");
+        final File plain = dir.resolve("plain.mp4").toFile();
+        final File turned = dir.resolve("turned.mkv").toFile();
+        final Process make = new ProcessBuilder("sh", "-c",
+                "ffmpeg -v error -y -f lavfi -i testsrc=size=320x180:rate=25:duration=1 -c:v libx264 '"
+                        + plain.getAbsolutePath() + "' && ffmpeg -v error -y -display_rotation 90 -i '"
+                        + plain.getAbsolutePath() + "' -c copy '" + turned.getAbsolutePath() + "'")
+                                .redirectErrorStream(true).start();
+        make.getInputStream().readAllBytes();
+        Assumptions.assumeTrue(make.waitFor() == 0 && turned.exists(), "cannot make a turned video");
+        final Metadata metadata = new Metadata();
+        VideoProbe.complete(turned, metadata, TimeZone.getTimeZone("UTC"));
+        // stored as 320x180, shown upright: otherwise the preview would be squeezed into the wrong shape
+        assertEquals("180", metadata.get(TIFF.IMAGE_WIDTH));
+        assertEquals("320", metadata.get(TIFF.IMAGE_LENGTH));
+        assertEquals("180:320", DefaultProcessor.videoScale(1600, TikaUtil.extractTargetWidth(metadata),
+                TikaUtil.extractTargetHeight(metadata)));
+    }
+
+    @Test
+    void aProgramThatWritesWarningsStillGivesItsOutput() {
+        // with a closed error pipe the shell would die of SIGPIPE at the warning and never print the result
+        final var out = VideoProbe.run(10, "sh", "-c",
+                "for i in 1 2 3 4 5; do echo warning >&2; sleep 0.1; done; echo result");
+        assertEquals("result", out.orElseThrow().trim());
+    }
+
+    @Test
+    void aProgramThatHangsIsEndedAtTheLimit() {
+        final long start = System.nanoTime();
+        final var out = VideoProbe.run(1, "sleep", "30");
+        assertEquals(true, out.isEmpty());
+        assertEquals(true, (System.nanoTime() - start) / 1_000_000_000L < 15, "ended at the limit");
+    }
+
+    @Test
     void keepsWhatTikaFound() throws Exception {
         Assumptions.assumeTrue(has("ffprobe", "-version"), "no ffprobe");
         final Metadata metadata = new Metadata();
