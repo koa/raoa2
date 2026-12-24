@@ -186,6 +186,24 @@ class VideoProbeTest {
     }
 
     @Test
+    void theTimeOfExiftoolIsTheLocalTimeOfTheCamera() {
+        final java.time.ZoneId zurich = java.time.ZoneId.of("Europe/Zurich");
+        assertEquals(java.util.Optional.of("2025-06-01T10:00:00"), VideoProbe.localTime("2025:06:01 10:00:00", zurich));
+        // a phone that knows its zone: turned into the zone of the instance
+        assertEquals(java.util.Optional.of("2025-06-01T10:00:00"),
+                VideoProbe.localTime("2025:06:01 10:00:00+02:00", zurich));
+        assertEquals(java.util.Optional.of("2025-06-01T16:00:00"),
+                VideoProbe.localTime("2025:06:01 10:00:00-04:00", zurich));
+        assertEquals(java.util.Optional.of("2025-06-01T10:00:00"),
+                VideoProbe.localTime("2025:06:01 10:00:00.123+0000", zurich));
+        // the MDPM data of a camcorder says +00:00 whatever its clock was set to: the camera's time as it is
+        assertEquals(java.util.Optional.of("2013-05-26T14:00:26"),
+                VideoProbe.localTime("2013:05:26 14:00:26+00:00", zurich));
+        assertEquals(java.util.Optional.empty(), VideoProbe.localTime("0000:00:00 00:00:00", zurich));
+        assertEquals(java.util.Optional.empty(), VideoProbe.localTime("unknown", zurich));
+    }
+
+    @Test
     void aProgramThatWritesWarningsStillGivesItsOutput() {
         // with a closed error pipe the shell would die of SIGPIPE at the warning and never print the result
         final var out = VideoProbe.run(10, "sh", "-c",

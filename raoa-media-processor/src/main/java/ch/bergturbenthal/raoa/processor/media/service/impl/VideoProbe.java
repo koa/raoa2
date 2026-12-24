@@ -68,7 +68,7 @@ final class VideoProbe {
             // the time of the container is UTC; the stored one is read in the zone of the instance like an exif time
             Optional<String> time = info.created().map(instant -> LOCAL.format(instant.atZone(zone.toZoneId())));
             if (time.isEmpty())
-                time = Optional.ofNullable(tags.get("DateTimeOriginal"));
+                time = Optional.ofNullable(tags.get("DateTimeOriginal")).flatMap(t -> localTime(t, zone.toZoneId()));
             time.ifPresent(t -> metadata.set(TikaCoreProperties.CREATED, t));
         }
         // the camera: only what the file does not have already, under the names that TikaUtil reads
@@ -190,7 +190,7 @@ final class VideoProbe {
 
     /** The tags of exiftool in the form `-Name=value`; of a tag that comes more than once (every picture) the first. */
     private static Map<String, String> exif(final File file, final boolean embedded) {
-        final List<String> command = new ArrayList<>(List.of("exiftool", "-args", "-d", "%Y-%m-%dT%H:%M:%S"));
+        final List<String> command = new ArrayList<>(List.of("exiftool", "-args"));
         if (embedded)
             command.add("-ee3");
         command.addAll(EXIF_TAGS);
@@ -202,6 +202,38 @@ final class VideoProbe {
                 tags.putIfAbsent(line.substring(1, eq).replace("#", ""), line.substring(eq + 1).trim());
         }
         return tags;
+    }
+
+    private static final java.util.regex.Pattern EXIF_TIME = java.util.regex.Pattern
+            .compile("(\\d{4}):(\\d{2}):(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?\\s*(Z|[+-]\\d{2}:?\\d{2})?");
+
+    /**
+     * A time as exiftool writes it ({@code 2025:06:01 10:00:00}, maybe with fractions and an offset) as the local time
+     * of the camera, the way an exif time of a photo is stored. With an offset other than zero the time is turned into
+     * the zone of the instance (a phone that writes {@code +02:00} knows where it was). An offset of zero counts as
+     * none: an AVCHD camcorder writes {@code +00:00} into its MDPM data whatever zone it was set to (a JVC recorded in
+     * Switzerland in May said +00:00), so its time is the local time like before.
+     */
+    static Optional<String> localTime(final String value, final ZoneId zone) {
+        final java.util.regex.Matcher m = EXIF_TIME.matcher(value.trim());
+        if (!m.matches())
+            return Optional.empty();
+        try {
+            final java.time.LocalDateTime local = java.time.LocalDateTime.of(Integer.parseInt(m.group(1)),
+                    Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)),
+                    Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
+            final String offset = m.group(7);
+            if (offset == null || offset.equals("Z"))
+                return Optional.of(LOCAL.format(local));
+            final java.time.ZoneOffset zoneOffset = java.time.ZoneOffset
+                    .of(offset.length() == 5 ? offset.substring(0, 3) + ":" + offset.substring(3) : offset);
+            if (zoneOffset.getTotalSeconds() == 0)
+                return Optional.of(LOCAL.format(local));
+            return Optional.of(LOCAL.format(local.atOffset(zoneOffset).atZoneSameInstant(zone)));
+        } catch (java.time.DateTimeException | NumberFormatException e) {
+            // 0000:00:00 00:00:00 and the like: no time
+            return Optional.empty();
+        }
     }
 
     private static Optional<Integer> positive(final String value) {
