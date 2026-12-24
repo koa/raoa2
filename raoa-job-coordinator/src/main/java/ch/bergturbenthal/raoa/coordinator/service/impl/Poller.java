@@ -11,6 +11,7 @@ import ch.bergturbenthal.raoa.elastic.repository.CommitJobRepository;
 import ch.bergturbenthal.raoa.elastic.service.impl.AlbumStatisticsCollector;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.model.AlbumMeta;
+import ch.bergturbenthal.raoa.libs.util.TikaUtil;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.AsyncService;
 import ch.bergturbenthal.raoa.libs.service.FileImporter;
@@ -348,7 +349,7 @@ public class Poller {
             return Mono.just(false);
         final String contentType = loadedAlbumData.get().getContentType();
         final Stream<File> wantedFiles;
-        if (contentType.startsWith("video")) {
+        if (TikaUtil.isVideo(contentType)) {
             wantedFiles = Stream.concat(
                     thumbnailFilenameService.listThumbnailsOf(album.getAlbumId(), gitFileEntry.getFileId())
                             .map(ThumbnailFilenameService.FileAndScale::getFile),

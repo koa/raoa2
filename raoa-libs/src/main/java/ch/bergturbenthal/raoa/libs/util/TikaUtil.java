@@ -51,6 +51,11 @@ public class TikaUtil {
         });
     }
 
+    /** Matroska has no `video/` type from Tika (`application/x-matroska`), but is a video as well. */
+    public static boolean isVideo(final String contentType) {
+        return contentType != null && (contentType.startsWith("video") || contentType.equals("application/x-matroska"));
+    }
+
     public static Optional<Integer> extractTargetWidth(Metadata metadata) {
         if (Optional.ofNullable(metadata.get(TIFF.ORIENTATION)).map(Integer::valueOf).orElse(0) <= 4) {
             return extractWidth(metadata);

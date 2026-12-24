@@ -242,6 +242,12 @@ mod test {
         assert!(!old.is_video());
     }
     #[test]
+    fn matroska_counts_as_video() {
+        let mut mkv = entry(1, 0, false, &[]);
+        mkv.content_type = Some("application/x-matroska".into());
+        assert!(mkv.is_video());
+    }
+    #[test]
     fn keywords_and_or() {
         let both = FilterParams::default().toggle_keyword("Pferd").toggle_keyword("Start");
         assert_eq!(ids(&both.apply(&album())), ["2"]);

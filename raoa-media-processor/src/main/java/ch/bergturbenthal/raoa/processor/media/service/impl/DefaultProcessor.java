@@ -250,8 +250,7 @@ public class DefaultProcessor implements Processor {
                                                                     missingThumbnails, orientation);
                                                         });
                                                     }
-                                                } else if (contentType.startsWith("video")
-                                                        || contentType.equals("application/x-matroska")) {
+                                                } else if (TikaUtil.isVideo(contentType)) {
                                                     final List<ThumbnailFilenameService.FileAndScale> missingThumbnails = fileAndScaleStream
                                                             .filter(fas -> !fas.getFile().exists()
                                                                     || fas.hasVideo() && !fas.getVideoFile().exists())

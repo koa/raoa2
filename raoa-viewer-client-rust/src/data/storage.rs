@@ -411,7 +411,10 @@ pub struct AlbumEntry {
 
 impl AlbumEntry {
     pub fn is_video(&self) -> bool {
-        self.content_type.as_deref().is_some_and(|t| t.starts_with("video/"))
+        // Matroska is not `video/…` for the server (Tika says `application/x-matroska`), but plays as a video
+        self.content_type
+            .as_deref()
+            .is_some_and(|t| t.starts_with("video/") || t == "application/x-matroska")
     }
     pub fn album_id(&self) -> &str {
         &self.album_id
