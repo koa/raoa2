@@ -609,8 +609,11 @@ public class DefaultProcessor implements Processor {
             final Process process = Runtime.getRuntime().exec(cmdarray);
             final java.util.concurrent.atomic.AtomicLong lastOutput = new java.util.concurrent.atomic.AtomicLong(
                     System.nanoTime());
+            // ffmpeg prints nothing while it moves the moov atom to the front (+faststart): it rewrites the whole file
+            // then, which takes minutes for a big one, and that is no stall
+            final java.util.concurrent.atomic.AtomicBoolean rewriting = new java.util.concurrent.atomic.AtomicBoolean();
             if (stallTimeout != null) {
-                watchForStall(process, cmdarray, stallTimeout, lastOutput);
+                watchForStall(process, cmdarray, stallTimeout, lastOutput, rewriting);
             }
             final StringBuffer stdOutBuffer = new StringBuffer();
             final StringBuffer stdErrBuffer = new StringBuffer();
@@ -652,6 +655,8 @@ public class DefaultProcessor implements Processor {
                             log.error("Cannot parse line: {}", line, e);
                         }
                         lastOutput.set(System.nanoTime());
+                        if (line.contains(SECOND_PASS_MESSAGE))
+                            rewriting.set(true);
                         stdErrBuffer.append(line);
                         stdErrBuffer.append('\n');
                         log.info("STDERR: " + line);
@@ -675,13 +680,14 @@ public class DefaultProcessor implements Processor {
     }
 
     private void watchForStall(final Process process, final String[] cmdarray, final Duration stallTimeout,
-            final java.util.concurrent.atomic.AtomicLong lastOutput) {
+            final java.util.concurrent.atomic.AtomicLong lastOutput,
+            final java.util.concurrent.atomic.AtomicBoolean rewriting) {
         final Thread watcher = new Thread(() -> {
             try {
                 while (process.isAlive()) {
                     Thread.sleep(5000);
                     final Duration silent = Duration.ofNanos(System.nanoTime() - lastOutput.get());
-                    if (process.isAlive() && silent.compareTo(stallTimeout) > 0) {
+                    if (process.isAlive() && !rewriting.get() && silent.compareTo(stallTimeout) > 0) {
                         final String state = processState(process.pid());
                         final String message = "process " + process.pid() + " wrote nothing for " + silent.toSeconds()
                                 + " s, killing it. " + state + " command: " + String.join(" ", cmdarray);
@@ -715,6 +721,11 @@ public class DefaultProcessor implements Processor {
             return "state unknown";
         }
     }
+
+    /**
+     * ffmpeg says this before it rewrites the finished file to move the index to the front (`-movflags +faststart`).
+     */
+    static final String SECOND_PASS_MESSAGE = "Starting second pass";
 
     private record ExecuteResult(int code, AdjustDimension adjustDimension, String stdErrTail) {
     }
