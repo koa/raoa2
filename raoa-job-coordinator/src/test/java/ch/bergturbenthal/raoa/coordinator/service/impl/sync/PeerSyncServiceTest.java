@@ -139,6 +139,7 @@ class PeerSyncServiceTest {
     private Runnable whileFetching = () -> {
     };
     private final List<List<UUID>> notices = new ArrayList<>();
+    private final java.util.Set<UUID> notIndexed = ConcurrentHashMap.newKeySet();
     private Peer peer;
 
     @BeforeEach
@@ -456,7 +457,10 @@ class PeerSyncServiceTest {
                 notices.add(albums);
             }
         };
-        return new PeerChangeNotifier(peers, cipher, client, albumList, service, properties, new SimpleMeterRegistry());
+        // the index knows every album the test made, except the ones that the poller has "not read yet"
+        return new PeerChangeNotifier(peers, cipher, client, albumList, service, properties, new SimpleMeterRegistry(),
+                () -> remoteRepos.keySet().stream().filter(id -> !notIndexed.contains(id))
+                        .collect(java.util.stream.Collectors.toSet()));
     }
 
     /** a new commit with the tree of the last one, as an import or a push makes it */
@@ -511,6 +515,26 @@ class PeerSyncServiceTest {
         assertEquals(1, notifier.notifyPeers(), "a new album is news for this instance");
 
         assertTrue(notices.isEmpty(), "but not for the instance that it came from");
+    }
+
+    @Test
+    void anAlbumIsNewsWhenItComesIntoTheIndexNotBefore() throws Exception {
+        final AlbumHead one = remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        service.sync(peer);
+        notIndexed.add(one.id());
+        final PeerChangeNotifier notifier = notifier(service);
+        notifier.notifyPeers();
+
+        localCommit("2026/one");
+        assertEquals(0, notifier.notifyPeers(), "not offered yet: the other instance would not get it");
+        assertTrue(notices.isEmpty());
+
+        // the poller has read it: from now on it is offered
+        notIndexed.remove(one.id());
+        assertEquals(1, notifier.notifyPeers());
+        assertEquals(List.of(List.of(one.id())), notices);
+        assertEquals(0, notifier.notifyPeers(), "told once");
     }
 
     @Test
