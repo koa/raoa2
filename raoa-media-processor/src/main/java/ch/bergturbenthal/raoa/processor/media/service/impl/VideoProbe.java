@@ -52,13 +52,13 @@ final class VideoProbe {
         final boolean noTime = metadata.get(TikaCoreProperties.CREATED) == null
                 && metadata.get("Media Create Date") == null;
         final boolean noCamera = metadata.get(TIFF.EQUIPMENT_MAKE) == null && metadata.get("Make") == null;
-        if (!noSize && !noDuration && !noTime && !noCamera)
-            return;
+        // always asked (a tenth of a second): only ffprobe knows whether the video is turned
         final Info info = probe(file);
         if (noSize && info.width().isPresent() && info.height().isPresent()) {
             metadata.set(TIFF.IMAGE_WIDTH, info.width().get());
             metadata.set(TIFF.IMAGE_LENGTH, info.height().get());
-        }
+        } else if (!noSize)
+            markTurned(metadata, info);
         if (noDuration)
             info.duration().ifPresent(d -> metadata.set(XMPDM.DURATION, Double.toString(d.toMillis() / 1000.0)));
         Map<String, String> tags = Map.of();
@@ -83,6 +83,24 @@ final class VideoProbe {
         put(metadata, TIFF.ISO_SPEED_RATINGS, tags.get("ISO"));
         put(metadata, TikaCoreProperties.LATITUDE, tags.get("GPSLatitude"));
         put(metadata, TikaCoreProperties.LONGITUDE, tags.get("GPSLongitude"));
+    }
+
+    /**
+     * Tika tells the size as stored (an upright phone video: 1920x1080, turned by 90 degrees when shown) and no
+     * orientation. When the size as shown is the stored one turned, the orientation of a photo turned by 90 degrees is
+     * set (6), so {@code TikaUtil.extractTargetWidth/Height} give the size as shown, for the size of the preview
+     * (ffmpeg turns the picture before it scales: with the stored size the preview was squeezed into a lying picture)
+     * and for the index (the grid would draw it lying).
+     */
+    private static void markTurned(final Metadata metadata, final Info shown) {
+        if (metadata.get(TIFF.ORIENTATION) != null || shown.width().isEmpty() || shown.height().isEmpty())
+            return;
+        final Optional<Integer> width = ch.bergturbenthal.raoa.libs.util.TikaUtil.extractWidth(metadata);
+        final Optional<Integer> height = ch.bergturbenthal.raoa.libs.util.TikaUtil.extractHeight(metadata);
+        if (width.isEmpty() || height.isEmpty() || width.get().equals(height.get()))
+            return;
+        if (width.equals(shown.height()) && height.equals(shown.width()))
+            metadata.set(TIFF.ORIENTATION, "6");
     }
 
     private static void put(final Metadata metadata, final Property property, final String value) {

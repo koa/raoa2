@@ -150,6 +150,42 @@ class VideoProbeTest {
     }
 
     @Test
+    void anUprightPhoneVideoWhoseSizeTikaReadsCountsWithItsShownSize() throws Exception {
+        Assumptions.assumeTrue(has("ffprobe", "-version") && has("ffmpeg", "-version"), "no ffprobe or ffmpeg");
+        final File plain = dir.resolve("lying.mp4").toFile();
+        final File turned = dir.resolve("upright.mp4").toFile();
+        final Process make = new ProcessBuilder("sh", "-c",
+                "ffmpeg -v error -y -f lavfi -i testsrc=size=320x180:rate=25:duration=1 -c:v libx264 '"
+                        + plain.getAbsolutePath() + "' && ffmpeg -v error -y -display_rotation 90 -i '"
+                        + plain.getAbsolutePath() + "' -c copy '" + turned.getAbsolutePath() + "'")
+                                .redirectErrorStream(true).start();
+        make.getInputStream().readAllBytes();
+        Assumptions.assumeTrue(make.waitFor() == 0 && turned.exists(), "cannot make a turned video");
+
+        final Metadata upright = tika(turned);
+        assertEquals("320", upright.get(TIFF.IMAGE_WIDTH), "Tika reads the stored size");
+        VideoProbe.complete(turned, upright, TimeZone.getTimeZone("UTC"));
+        assertEquals(java.util.Optional.of(180), TikaUtil.extractTargetWidth(upright));
+        assertEquals(java.util.Optional.of(320), TikaUtil.extractTargetHeight(upright));
+        assertEquals("180:320", DefaultProcessor.videoScale(1600, TikaUtil.extractTargetWidth(upright),
+                TikaUtil.extractTargetHeight(upright)));
+
+        final Metadata lying = tika(plain);
+        VideoProbe.complete(plain, lying, TimeZone.getTimeZone("UTC"));
+        assertEquals(null, lying.get(TIFF.ORIENTATION), "a video that is not turned stays as it is");
+        assertEquals(java.util.Optional.of(320), TikaUtil.extractTargetWidth(lying));
+    }
+
+    private static Metadata tika(final File file) throws Exception {
+        final Metadata metadata = new Metadata();
+        try (var in = new java.io.FileInputStream(file)) {
+            new org.apache.tika.parser.AutoDetectParser().parse(in, new org.xml.sax.helpers.DefaultHandler(), metadata,
+                    new org.apache.tika.parser.ParseContext());
+        }
+        return metadata;
+    }
+
+    @Test
     void aProgramThatWritesWarningsStillGivesItsOutput() {
         // with a closed error pipe the shell would die of SIGPIPE at the warning and never print the result
         final var out = VideoProbe.run(10, "sh", "-c",
