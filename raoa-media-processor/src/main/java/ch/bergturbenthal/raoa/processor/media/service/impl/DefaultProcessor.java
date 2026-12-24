@@ -56,7 +56,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.time.Duration;
@@ -66,7 +65,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -180,6 +178,9 @@ public class DefaultProcessor implements Processor {
                                                 final Path path = entry.getT2().toPath();
                                                 try (final TikaInputStream inputStream = TikaInputStream.get(path)) {
                                                     parser.parse(inputStream, handler, metadata);
+                                                    if (TikaUtil.isVideo(metadata.get(HttpHeaders.CONTENT_TYPE)))
+                                                        VideoProbe.complete(path.toFile(), metadata,
+                                                                properties.getTimeZone());
                                                     return metadata;
                                                 }
                                             }).map(metadata -> Tuples.of(entry.getT1(), entry.getT2(), metadata))),
@@ -431,34 +432,6 @@ public class DefaultProcessor implements Processor {
         })).orElse(size + ":-1");
     }
 
-    /** Width and height of the first video stream as ffprobe sees it (empty if it cannot be read). */
-    static Optional<int[]> probeVideoSize(final File file) {
-        try {
-            final Process process = new ProcessBuilder("ffprobe", "-v", "error", "-select_streams", "v:0",
-                    "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file.getAbsolutePath())
-                            .redirectErrorStream(false).start();
-            process.getOutputStream().close();
-            process.getErrorStream().close();
-            final String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                return Optional.empty();
-            }
-            final String[] parts = output.lines().findFirst().orElse("").split("x");
-            if (process.exitValue() != 0 || parts.length != 2)
-                return Optional.empty();
-            final int w = Integer.parseInt(parts[0].trim());
-            final int h = Integer.parseInt(parts[1].trim());
-            return w > 0 && h > 0 ? Optional.of(new int[] { w, h }) : Optional.empty();
-        } catch (IOException | NumberFormatException ex) {
-            log.warn("Cannot probe the size of " + file, ex);
-            return Optional.empty();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return Optional.empty();
-        }
-    }
-
     private Mono<Boolean> createVideoThumbnails(final String filename, final File file, final Metadata metadata,
             final List<ThumbnailFilenameService.FileAndScale> missingOutputs) {
         for (final String name : metadata.names()) {
@@ -472,23 +445,14 @@ public class DefaultProcessor implements Processor {
             return numberInstance.format(thumbnailPosNumber);
         });
 
-        // Tika does not know the size of every container (seen with mkv): without it a 1080p video was scaled up to
-        // 3200 pixels and took hours, so ask ffprobe before giving up
-        Optional<Integer> width = TikaUtil.extractTargetWidth(metadata);
-        Optional<Integer> height = TikaUtil.extractTargetHeight(metadata);
-        if (width.isEmpty() || height.isEmpty()) {
-            final Optional<int[]> probed = probeVideoSize(file);
-            if (probed.isPresent()) {
-                width = Optional.of(probed.get()[0]);
-                height = Optional.of(probed.get()[1]);
-            }
-        }
+        // Tika does not know the size of every container (mkv): VideoProbe has filled it in from ffprobe, otherwise a
+        // 1080p video was scaled up to 3200 pixels and took hours
+        final Optional<Integer> width = TikaUtil.extractTargetWidth(metadata);
+        final Optional<Integer> height = TikaUtil.extractTargetHeight(metadata);
         log.info("Video size: " + width + "x" + height);
-        final Optional<Integer> videoWidth = width;
-        final Optional<Integer> videoHeight = height;
 
         return Flux.fromIterable(missingOutputs).flatMap(fileAndScale -> {
-            final String scale = videoScale(fileAndScale.getSize(), videoWidth, videoHeight);
+            final String scale = videoScale(fileAndScale.getSize(), width, height);
 
             final File imgTargetFile = fileAndScale.getFile();
 

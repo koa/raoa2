@@ -32,7 +32,7 @@ class VideoScaleTest {
             made = false;
         }
         org.junit.jupiter.api.Assumptions.assumeTrue(made, "no ffmpeg");
-        final var size = DefaultProcessor.probeVideoSize(file).orElseThrow();
+        final var size = VideoProbe.size(file).orElseThrow();
         assertEquals(320, size[0]);
         assertEquals(180, size[1]);
         file.delete();
