@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.TimeZone;
+import ch.bergturbenthal.raoa.libs.util.TikaUtil;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TIFF;
 import org.apache.tika.metadata.TikaCoreProperties;
@@ -86,6 +87,45 @@ class VideoProbeTest {
         // the time of the camera as it is, local time: not converted and not the date of the file
         assertEquals("2013-05-26T14:00:26", metadata.get(TikaCoreProperties.CREATED));
         assertEquals(true, Double.parseDouble(metadata.get(XMPDM.DURATION)) > 2);
+        // the only thing besides the time that this camera writes into the stream
+        assertEquals("JVC", metadata.get(TIFF.EQUIPMENT_MAKE));
+        assertNull(metadata.get(TIFF.EQUIPMENT_MODEL));
+    }
+
+    @Test
+    void readsTheCameraDataOfAVideoThatTikaDoesNotKnow() throws Exception {
+        Assumptions.assumeTrue(has("ffprobe", "-version") && has("ffmpeg", "-version") && has("exiftool", "-ver"),
+                "no ffprobe, ffmpeg or exiftool");
+        final File file = dir.resolve("phone.mp4").toFile();
+        final Process make = new ProcessBuilder("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                "testsrc=size=320x180:rate=25:duration=2", "-c:v", "libx264", file.getAbsolutePath())
+                        .redirectErrorStream(true).start();
+        make.getInputStream().readAllBytes();
+        Assumptions.assumeTrue(make.waitFor() == 0, "no libx264");
+        final Process tag = new ProcessBuilder("exiftool", "-q", "-overwrite_original", "-XMP-tiff:Make=Acme",
+                "-XMP-tiff:Model=Cam9", "-XMP-exifEX:LensModel=Lens 1.8", "-XMP-exif:FNumber=2.8",
+                "-XMP-exif:ExposureTime=1/50", "-XMP-exif:FocalLength=5.5", "-XMP-exif:FocalLengthIn35mmFormat=30",
+                "-XMP-exif:ISO=400", "-XMP-exif:GPSLatitude=47,30.0N", "-XMP-exif:GPSLongitude=8,40.0E",
+                "-XMP-exif:DateTimeOriginal=2012:07:08 09:10:11", file.getAbsolutePath()).redirectErrorStream(true)
+                        .start();
+        tag.getInputStream().readAllBytes();
+        Assumptions.assumeTrue(tag.waitFor() == 0, "exiftool cannot write xmp");
+        final Metadata metadata = new Metadata();
+        VideoProbe.complete(file, metadata, TimeZone.getTimeZone("Europe/Zurich"));
+        assertEquals("Acme", TikaUtil.extractMake(metadata).orElseThrow());
+        assertEquals("Cam9", TikaUtil.extractCameraModel(metadata).orElseThrow());
+        assertEquals("Lens 1.8", TikaUtil.extractLensModel(metadata).orElseThrow());
+        assertEquals(2.8, TikaUtil.extractFNumber(metadata).orElseThrow());
+        assertEquals(0.02, TikaUtil.extractExposureTime(metadata).orElseThrow());
+        assertEquals(5.5, TikaUtil.extractFocalLength(metadata).orElseThrow());
+        assertEquals(30.0, TikaUtil.extractFocalLength35(metadata).orElseThrow());
+        assertEquals(400, TikaUtil.extractIsoSpeed(metadata).orElseThrow());
+        assertEquals(47.5, TikaUtil.extractLatitude(metadata).orElseThrow(), 0.001);
+        assertEquals(8.6667, TikaUtil.extractLongitude(metadata).orElseThrow(), 0.001);
+        assertEquals(
+                java.time.LocalDateTime.of(2012, 7, 8, 9, 10, 11).atZone(java.time.ZoneId.of("Europe/Zurich"))
+                        .toInstant(),
+                TikaUtil.extractCreateTime(metadata, TimeZone.getTimeZone("Europe/Zurich")).orElseThrow());
     }
 
     @Test

@@ -10,12 +10,17 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.TIFF;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.XMPDM;
@@ -46,7 +51,8 @@ final class VideoProbe {
         final boolean noDuration = metadata.get(XMPDM.DURATION) == null && metadata.get("Media Duration") == null;
         final boolean noTime = metadata.get(TikaCoreProperties.CREATED) == null
                 && metadata.get("Media Create Date") == null;
-        if (!noSize && !noDuration && !noTime)
+        final boolean noCamera = metadata.get(TIFF.EQUIPMENT_MAKE) == null && metadata.get("Make") == null;
+        if (!noSize && !noDuration && !noTime && !noCamera)
             return;
         final Info info = probe(file);
         if (noSize && info.width().isPresent() && info.height().isPresent()) {
@@ -55,13 +61,37 @@ final class VideoProbe {
         }
         if (noDuration)
             info.duration().ifPresent(d -> metadata.set(XMPDM.DURATION, Double.toString(d.toMillis() / 1000.0)));
+        Map<String, String> tags = Map.of();
+        if (noTime || noCamera)
+            tags = cameraTags(file);
         if (noTime) {
             // the time of the container is UTC; the stored one is read in the zone of the instance like an exif time
             Optional<String> time = info.created().map(instant -> LOCAL.format(instant.atZone(zone.toZoneId())));
             if (time.isEmpty())
-                time = cameraTime(file);
+                time = Optional.ofNullable(tags.get("DateTimeOriginal"));
             time.ifPresent(t -> metadata.set(TikaCoreProperties.CREATED, t));
         }
+        // the camera: only what the file does not have already, under the names that TikaUtil reads
+        put(metadata, TIFF.EQUIPMENT_MAKE, tags.get("Make"));
+        put(metadata, TIFF.EQUIPMENT_MODEL, tags.get("Model"));
+        put(metadata, Property.internalText("Lens Model"), tags.get("LensModel"));
+        put(metadata, TIFF.FOCAL_LENGTH, tags.get("FocalLength"));
+        final String focal35 = tags.get("FocalLengthIn35mmFormat");
+        put(metadata, Property.internalReal("Exif SubIFD:Focal Length 35"), focal35 == null ? null : focal35 + " mm");
+        put(metadata, TIFF.F_NUMBER, tags.get("FNumber"));
+        put(metadata, TIFF.EXPOSURE_TIME, tags.get("ExposureTime"));
+        put(metadata, TIFF.ISO_SPEED_RATINGS, tags.get("ISO"));
+        put(metadata, TikaCoreProperties.LATITUDE, tags.get("GPSLatitude"));
+        put(metadata, TikaCoreProperties.LONGITUDE, tags.get("GPSLongitude"));
+    }
+
+    private static void put(final Metadata metadata, final Property property, final String value) {
+        if (value == null || value.isBlank() || metadata.get(property) != null)
+            return;
+        if (property.isMultiValuePermitted())
+            metadata.add(property, value);
+        else
+            metadata.set(property, value);
     }
 
     static Info probe(final File file) {
@@ -101,27 +131,51 @@ final class VideoProbe {
         return Optional.empty();
     }
 
-    /** The recording time of an AVCHD camera (local time as the camera shows it), if the stream has one. */
-    static Optional<String> cameraTime(final File file) {
+    /** What exiftool asks of the camera (names of the tags, numbers as numbers, the time as `yyyy-MM-ddTHH:mm:ss`). */
+    private static final List<String> EXIF_TAGS = List.of("-DateTimeOriginal", "-Make", "-Model", "-LensModel",
+            "-FocalLength#", "-FocalLengthIn35mmFormat#", "-FNumber#", "-ExposureTime#", "-ISO#", "-GPSLatitude#",
+            "-GPSLongitude#");
+
+    /**
+     * What the camera wrote about itself: first what exiftool finds in the file, then, for a time it did not find, in
+     * the first seconds of the video stream. An AVCHD camcorder (.mts) writes the recording time and its make into
+     * every picture of the h264 stream (the MDPM data), which a remuxed mkv still has, but exiftool reads that only
+     * from a transport stream: three seconds of the stream are copied into one.
+     */
+    static Map<String, String> cameraTags(final File file) {
+        final Map<String, String> tags = new HashMap<>(exif(file, false));
+        if (tags.containsKey("DateTimeOriginal"))
+            return tags;
         Path dir = null;
         try {
             dir = Files.createTempDirectory("raoa-probe");
             final Path ts = dir.resolve("start.ts");
-            // a few seconds are enough: every picture carries the time
             if (run(60, "ffmpeg", "-v", "error", "-y", "-i", file.getAbsolutePath(), "-t", "3", "-map", "0:v:0", "-c",
-                    "copy", "-f", "mpegts", ts.toString()).isEmpty() || !Files.exists(ts))
-                return Optional.empty();
-            final String out = run(60, "exiftool", "-ee3", "-s3", "-d", "%Y-%m-%dT%H:%M:%S", "-DateTimeOriginal",
-                    ts.toString()).orElse("");
-            return out.lines().map(String::trim).filter(l -> l.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}"))
-                    .findFirst();
+                    "copy", "-f", "mpegts", ts.toString()).isPresent() && Files.exists(ts))
+                exif(ts.toFile(), true).forEach(tags::putIfAbsent);
         } catch (IOException e) {
-            log.warn("Cannot read the camera time of {}", file, e);
-            return Optional.empty();
+            log.warn("Cannot read the camera data of {}", file, e);
         } finally {
             if (dir != null)
                 deleteTree(dir);
         }
+        return tags;
+    }
+
+    /** The tags of exiftool in the form `-Name=value`; of a tag that comes more than once (every picture) the first. */
+    private static Map<String, String> exif(final File file, final boolean embedded) {
+        final List<String> command = new ArrayList<>(List.of("exiftool", "-args", "-d", "%Y-%m-%dT%H:%M:%S"));
+        if (embedded)
+            command.add("-ee3");
+        command.addAll(EXIF_TAGS);
+        command.add(file.getAbsolutePath());
+        final Map<String, String> tags = new HashMap<>();
+        for (final String line : run(60, command.toArray(new String[0])).orElse("").split("\n")) {
+            final int eq = line.indexOf('=');
+            if (line.startsWith("-") && eq > 1)
+                tags.putIfAbsent(line.substring(1, eq).replace("#", ""), line.substring(eq + 1).trim());
+        }
+        return tags;
     }
 
     private static Optional<Integer> positive(final String value) {
