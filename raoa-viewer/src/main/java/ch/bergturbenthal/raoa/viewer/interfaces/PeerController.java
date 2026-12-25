@@ -1,12 +1,10 @@
 package ch.bergturbenthal.raoa.viewer.interfaces;
 
-import ch.bergturbenthal.raoa.elastic.model.AlbumData;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.repository.AlbumDataRepository;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
 import ch.bergturbenthal.raoa.libs.sync.AlbumHead;
-import ch.bergturbenthal.raoa.libs.sync.AlbumSynchronizer;
 import ch.bergturbenthal.raoa.libs.sync.ChangeNotice;
 import ch.bergturbenthal.raoa.viewer.service.AuthorizationManager;
 import ch.bergturbenthal.raoa.viewer.service.peer.PairingException;
@@ -25,7 +23,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import reactor.core.publisher.Flux;
 
 /** What another instance calls: it hands in a pairing code, and it asks how this instance is doing. */
 @Slf4j
@@ -91,26 +88,9 @@ public class PeerController {
         if (!user.isReadAll())
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         final List<AlbumHead> heads = AlbumHead.Reader.read(albumList).collectList().block(Duration.ofMinutes(2));
-        return ResponseEntity.ok(withAlbumTimes(heads, albumDataRepository.findAll()));
-    }
-
-    /**
-     * Only the albums that are in the index are offered, each with the timestamp by which it is sorted
-     * ({@code AlbumData.createTime}): the other instance selects the albums to fetch by it, not by the time of the last
-     * commit, which any later change moves. An album that the index does not know (the poller has not read it yet) is
-     * not synchronized, and neither is anything while the index cannot be read (the error goes to the caller). The
-     * metadata repository is no album of the index and always belongs to the list. An album without photos is in the
-     * index without a time: the last commit counts for it.
-     */
-    static List<AlbumHead> withAlbumTimes(final List<AlbumHead> heads, final Flux<AlbumData> albums) {
-        if (heads == null)
-            return List.of();
-        final Map<UUID, java.time.Instant> times = new java.util.HashMap<>();
-        albums.doOnNext(data -> times.put(data.getRepositoryId(), data.getCreateTime())).then()
-                .block(Duration.ofSeconds(30));
-        return heads.stream()
-                .filter(head -> AlbumSynchronizer.META_PATH.equals(head.path()) || times.containsKey(head.id()))
-                .map(head -> head.withAlbumTime(times.get(head.id()))).toList();
+        // an index that cannot be read fails the request instead of offering everything
+        final Map<UUID, Instant> index = albumDataRepository.albumTimes().block(Duration.ofSeconds(30));
+        return ResponseEntity.ok(heads == null || index == null ? List.of() : AlbumHead.offered(heads, index));
     }
 
     /**

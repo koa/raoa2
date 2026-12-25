@@ -4,6 +4,8 @@ import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.impl.TransferLease;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.lib.ObjectId;
@@ -46,6 +48,22 @@ public record AlbumHead(UUID id, String path, String head, Instant headTime, Boo
 
     public AlbumHead withAlbumTime(final Instant time) {
         return new AlbumHead(id, path, head, headTime, repacking, time);
+    }
+
+    /**
+     * What an instance offers to a paired one, the one rule for the list ({@code PeerController}) and the notices
+     * ({@code PeerChangeNotifier}): only the albums that its index knows, each with the timestamp it is sorted by (the
+     * selection of the other instance goes by it, not by the last commit, which any later change moves); an album that
+     * the poller has not read yet is not offered. The metadata repository is no album of the index and is always
+     * offered.
+     *
+     * @param index
+     *            album id to its timestamp (null for an album without photos: the last commit counts for it)
+     */
+    public static List<AlbumHead> offered(final List<AlbumHead> heads, final Map<UUID, Instant> index) {
+        return heads.stream()
+                .filter(head -> AlbumSynchronizer.META_PATH.equals(head.path()) || index.containsKey(head.id()))
+                .map(head -> head.withAlbumTime(index.get(head.id()))).toList();
     }
 
     /** The other instance said that it repacks the album now (not guessed from an error). Not a bean property. */

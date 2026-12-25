@@ -2,6 +2,7 @@ package ch.bergturbenthal.raoa.libs.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import ch.bergturbenthal.raoa.libs.properties.Properties;
 import ch.bergturbenthal.raoa.libs.service.impl.BareAlbumList;
@@ -49,6 +50,32 @@ class AlbumHeadTest {
         try (var files = Files.walk(root)) {
             files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
         }
+    }
+
+    @Test
+    void offersOnlyAlbumsOfTheIndexWithTheTimestampTheyAreSortedBy() {
+        final java.time.Instant lastCommit = java.time.Instant.parse("2026-12-20T00:00:00Z");
+        final java.time.Instant albumTime = java.time.Instant.parse("2014-06-01T12:00:00Z");
+        final UUID old = UUID.randomUUID();
+        final UUID unread = UUID.randomUUID();
+        final UUID withoutPhotos = UUID.randomUUID();
+        final UUID meta = UUID.randomUUID();
+        final Map<UUID, java.time.Instant> index = new java.util.HashMap<>();
+        index.put(old, albumTime);
+        index.put(withoutPhotos, null);
+
+        final List<AlbumHead> heads = AlbumHead.offered(List.of(new AlbumHead(old, "2014/old", "a", lastCommit),
+                new AlbumHead(unread, "2026/unread", "b", lastCommit),
+                new AlbumHead(withoutPhotos, "2026/empty", "c", lastCommit),
+                new AlbumHead(meta, ".meta", "d", lastCommit)), index);
+
+        assertEquals(List.of(old, withoutPhotos, meta), heads.stream().map(AlbumHead::id).toList(),
+                "the album that the poller has not read is not offered");
+        assertEquals(albumTime, heads.get(0).age(), "the timestamp, not the last commit");
+        // no photos, no time: the last commit counts; the metadata repository is not in the index and is offered
+        assertNull(heads.get(1).albumTime());
+        assertEquals(lastCommit, heads.get(1).age());
+        assertEquals(lastCommit, heads.get(2).age());
     }
 
     @Test

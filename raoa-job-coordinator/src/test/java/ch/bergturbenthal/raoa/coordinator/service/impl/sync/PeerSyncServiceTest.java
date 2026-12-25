@@ -459,8 +459,12 @@ class PeerSyncServiceTest {
         };
         // the index knows every album the test made, except the ones that the poller has "not read yet"
         return new PeerChangeNotifier(peers, cipher, client, albumList, service, properties, new SimpleMeterRegistry(),
-                () -> remoteRepos.keySet().stream().filter(id -> !notIndexed.contains(id))
-                        .collect(java.util.stream.Collectors.toSet()));
+                () -> {
+                    final Map<UUID, Instant> index = new java.util.HashMap<>();
+                    remoteRepos.keySet().stream().filter(id -> !notIndexed.contains(id))
+                            .forEach(id -> index.put(id, null));
+                    return index;
+                });
     }
 
     /** a new commit with the tree of the last one, as an import or a push makes it */
