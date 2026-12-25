@@ -74,17 +74,21 @@ public class ImportController {
 
             AtomicReference<Instant> startSave = new AtomicReference<>();
 
-            return albumList.detectTargetAlbum(tempFile.toPath()).doOnNext(v -> startSave.set(Instant.now()))
-                    .map(detectedAlbum -> UploadedFile.builder().fileId(fileId).uploadedUser(user.getId())
-                            .filename(filename).uploadTime(Instant.now()).suggestedAlbum(detectedAlbum).build())
-                    .flatMap(uploadedFileRepository::save)
-                    .map(file -> new UploadResult(fileId, byteCount, file.getSuggestedAlbum()))
+            // a file with a time of recording stays on the server also without an album (removed after 24 hours like
+            // every upload): the client sorts it into an album when an autoadd time is corrected, without uploading
+            // it again
+            return albumList.captureTime(tempFile.toPath())
+                    .flatMap(captureTime -> albumList.albumAt(captureTime).map(Optional::of)
+                            .defaultIfEmpty(Optional.empty()).doOnNext(v -> startSave.set(Instant.now()))
+                            .flatMap(detectedAlbum -> uploadedFileRepository.save(UploadedFile.builder().fileId(fileId)
+                                    .uploadedUser(user.getId()).filename(filename).uploadTime(Instant.now())
+                                    .suggestedAlbum(detectedAlbum.orElse(null)).captureTime(captureTime).build())))
+                    .map(file -> new UploadResult(fileId, byteCount, file.getSuggestedAlbum(), file.getCaptureTime()))
                     .switchIfEmpty(Mono.fromSupplier(() -> {
-                        // no album for this file (yet): a normal answer without album, the client offers it again
-                        // later, so the copy on the server is not needed
-                        log.info("No album found for {}", filename);
+                        // no time of recording: the import does not take this file, the copy is not needed
+                        log.info("No time of recording found in {}", filename);
                         tempFile.delete();
-                        return new UploadResult(fileId, byteCount, null);
+                        return new UploadResult(fileId, byteCount, null, null);
                     })).map(body -> {
                         final Instant startSaveInstant = startSave.get() != null ? startSave.get() : Instant.now();
                         final Duration prepareTime = Duration.between(startImport, startStore);

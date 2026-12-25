@@ -24,7 +24,7 @@ web-sys = { version = "0.3.107", features = ["Blob", 'Headers',
     'RequestInit',
     'RequestMode',
     'Response',
-    'Window', "CacheStorage", "Cache", "ResizeObserver", "ResizeObserverEntry", "History", "Location", "Crypto", "Document", "Storage", "File", "XmlHttpRequest", "XmlHttpRequestUpload", "XmlHttpRequestResponseType", "ProgressEvent", "EventTarget", "FilePropertyBag", "HtmlAnchorElement", "Navigator", "BroadcastChannel", "MessageEvent", "Screen", "Element", "Node", "WebSocket", "CloseEvent"] }
+    'Window', "CacheStorage", "Cache", "ResizeObserver", "ResizeObserverEntry", "History", "Location", "Crypto", "Document", "Storage", "File", "XmlHttpRequest", "XmlHttpRequestUpload", "XmlHttpRequestResponseType", "ProgressEvent", "EventTarget", "FilePropertyBag", "HtmlAnchorElement", "Navigator", "BroadcastChannel", "MessageEvent", "Screen", "Element", "Node", "WebSocket", "CloseEvent", "BlobPropertyBag", "Url"] }
 js-sys = "0.3.107"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

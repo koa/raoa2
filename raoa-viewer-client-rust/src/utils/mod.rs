@@ -1,4 +1,5 @@
 pub mod availability;
+pub mod exif_thumb;
 pub mod fs;
 pub mod git_id;
 pub mod live;

@@ -108,6 +108,17 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
   (`ImportingFile.objectId`); sonst bleibt sie auf dem Gerät und wird gemeldet. Die Upload-Liste liegt im Object Store
   `uploaded_files` der Datenbank `photos` (Version 3). Die Handles der File System Access API werden über `js_sys`
   aufgerufen (web-sys kennt sie nur als instabile API).
+- Korrektur während des Imports (neuer Client): die Upload-Antwort enthält die Aufnahmezeit (`captureTime`), der Server
+  behält auch Dateien ohne passendes Album (nur Dateien ohne Aufnahmezeit nicht). Der Client ordnet die noch nicht
+  committeten Dateien selbst nach den Auto-Add-Zeiten der Alben zu (letzte Auto-Add-Zeit vor der Aufnahme, wie der
+  Server). Die Karte „Zeitleiste“ zeigt sie nach Aufnahmezeit in Blöcken (je Album, neuer Block nach 30 Minuten Pause);
+  „Album beginnt hier“ (Block oder ein Bild der Vorschau) setzt die Auto-Add-Zeit des gewählten Albums sofort auf dem
+  Server (`updateAlbum`, ersetzt die bisherigen Zeiten, 1 ms vor der Aufnahme), legt ein neues Album ab diesem Bild an
+  (`createAlbum`) oder entfernt die Auto-Add-Zeit eines Albums, das innerhalb des Imports beginnt; danach wird neu
+  zugeordnet, ohne nochmals hochzuladen. „Vorschau zeigen“ eines Blocks zeigt das kleine Vorschaubild, das die Kamera in
+  die Exif-Daten des JPEG schreibt (nur der Anfang der Datei wird gelesen, nichts dekodiert), 60 Bilder auf einmal; Videos
+  und geteilte Dateien ohne Vorschau. Ein Upload, der länger als 23 Stunden auf seinen Commit wartet, wird vergessen und
+  beim nächsten Wählen des Verzeichnisses nochmals hochgeladen (der Server löscht Uploads nach 24 Stunden).
 
 ### 2.8 Administration
 - Nutzer: Suche, Details (Administrator, Editor), Zuordnung zu Gruppen und direkt zu Alben, löschen.

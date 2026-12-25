@@ -3,5 +3,6 @@ query ImportListAlbums {
         id
         name
         albumPath
+        autoaddDates
     }
 }

@@ -85,7 +85,18 @@
   a request compares the directory names with the last scan (cheap, no repository is opened) and reads only the new
   directories. A repository whose metadata cannot be read is skipped (warning) until the next full scan.
 - An upload without a matching album reads the autoadd index again (at most every 15 s, `BareAlbumList.albumOf`) and
-  `ImportController` answers it with an `UploadResult` without album (no empty 200); the import page lists such files.
+  `ImportController` answers it with an `UploadResult` without album (no empty 200). The answer carries the time of recording
+  (`UploadResult.captureTime`, also in `UploadedFile`), and the server keeps every upload that has one, with or without album
+  (only a file without a time is deleted at once; all uploads go after 24 h, `cleanupOldUploads`): the import page of the new
+  client sorts the files into albums itself (`timeline::album_at`, the same rule as `albumIn`: the latest autoadd time
+  **before** the time, so a start set "at" a photo is 1 ms before it) and commits each file into the album it chose, so a
+  corrected autoadd time needs no second upload. Its time line (`pages/import/timeline.rs`) saves a start right on the album
+  (`updateAlbum` with `autoadd`, which replaces all times of the album, as the album settings do; or `createAlbum`), for every
+  later import as well; the server's own autoadd index may still be old for minutes, which does not matter because the client
+  names the album. The previews of the time line are the exif thumbnails (IFD1) of the JPEGs (`utils/exif_thumb.rs`, the first
+  128 KiB of the file; a list of a thousand photos must stay fast, the big imports run on a computer). An upload that waits
+  longer than 23 h for its commit is forgotten by the client (`forget_expired`, `UploadedFile.uploaded_at`) and sent again with
+  the next upload of its directory; before, its commit failed with "Missing uploaded file" every time. `ImportControllerTest`.
 - Rights on albums: an **editor** with access to an album (`AuthorizationManager.canUserModifyAlbum`, the same as for committing into it) changes its
   title, labels, cover and autoadd (`updateAlbum`) and asks its external sources (`refreshAlbumResults`); every editor may create an album
   (`createAlbum`, `canUserEditData`). Who sees an album (users, groups: `updateCredentials`) stays with the managers of the users. An editor who creates

@@ -804,3 +804,89 @@ button.name-toggle {
   color: var(--pf-t--global--text--color--subtle);
   font-size: var(--pf-t--global--font--size--sm);
 }
+
+/* the time line of the import: one block per album and pause, the blocks without album stand out */
+.import-block {
+  padding-inline-start: var(--pf-t--global--spacer--sm);
+  border-inline-start: 3px solid var(--pf-t--global--border--color--default);
+}
+
+.import-block-none {
+  border-inline-start-color: var(--pf-t--global--color--status--warning--default);
+}
+
+.import-editor {
+  margin-block: var(--pf-t--global--spacer--sm);
+  padding: var(--pf-t--global--spacer--sm);
+  background: var(--pf-t--global--background--color--secondary--default);
+}
+
+/* the previews of an opened block: on a computer many in a line, on a phone three or four */
+.import-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(7rem, 40%), 1fr));
+  gap: var(--pf-t--global--spacer--sm);
+  margin-block: var(--pf-t--global--spacer--sm);
+}
+
+.import-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border: 2px solid transparent;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.import-tile:hover,
+.import-tile:focus-visible {
+  border-color: var(--pf-t--global--border--color--hover);
+}
+
+.import-tile-chosen {
+  border-color: var(--pf-t--global--border--color--clicked);
+}
+
+.import-tile img,
+.import-tile-none {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--pf-t--global--background--color--secondary--default);
+}
+
+.import-tile-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--sm);
+}
+
+.import-tile-time {
+  font-size: var(--pf-t--global--font--size--sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.import-tiles-editor {
+  grid-column: 1 / -1;
+}
+
+/* the buttons of the editor carry album names: they wrap instead of leaving the card */
+.import-editor .pf-v6-c-button {
+  white-space: normal;
+  text-align: start;
+  max-width: 100%;
+}
+
+.import-editor .pf-v6-c-form-control {
+  max-width: 100%;
+}
+
+.import-editor .pf-v6-l-flex > * {
+  min-width: 0;
+  max-width: 100%;
+}

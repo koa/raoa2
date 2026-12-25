@@ -1,6 +1,7 @@
 package ch.bergturbenthal.raoa.libs.service;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.Value;
@@ -25,6 +26,15 @@ public interface AlbumList {
     Mono<UUID> createAlbum(List<String> albumPath);
 
     Mono<UUID> detectTargetAlbum(Path file);
+
+    /**
+     * The time of recording of a photo or video, as the import sorts it into an album (camera time without zone in
+     * {@code raoa.time-zone}); empty for a file that the import does not take.
+     */
+    Mono<Instant> captureTime(Path file);
+
+    /** The album whose autoadd time is the latest one before the time; empty if there is none. */
+    Mono<UUID> albumAt(Instant time);
 
     @Value
     class FoundAlbum {

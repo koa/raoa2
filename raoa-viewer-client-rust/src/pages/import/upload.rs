@@ -43,6 +43,28 @@ pub struct UploadResult {
     /// missing if no album matches the time of the photo
     #[serde(rename = "suggestedAlbum")]
     pub suggested_album: Option<Box<str>>,
+    /// the time of recording by which the server chose the album; missing for a file that the import does not take
+    /// (the server did not keep it)
+    #[serde(rename = "captureTime", default, deserialize_with = "instant")]
+    pub capture_time: Option<f64>,
+}
+
+/// An `Instant` of the server: Jackson writes an ISO text, older settings a number (seconds with fraction). The
+/// result is in milliseconds.
+fn instant<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Instant {
+        Seconds(f64),
+        Text(Box<str>),
+    }
+    match Option::<Instant>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(Instant::Seconds(seconds)) => Ok(Some(seconds * 1000.0)),
+        Some(Instant::Text(text)) => chrono::DateTime::parse_from_rfc3339(&text)
+            .map(|t| Some(t.timestamp_millis() as f64))
+            .map_err(serde::de::Error::custom),
+    }
 }
 
 /// Uploads the file, tries again up to three times. `progress` gets the bytes sent of the current try.
@@ -113,4 +135,24 @@ async fn upload_once(
     rx.await.map_err(|_| UploadError::Aborted)??;
     let text = request.response_text().ok().flatten().unwrap_or_default();
     serde_json::from_str(&text).map_err(|e| UploadError::BadAnswer(e.to_string().into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UploadResult;
+
+    #[test]
+    fn reads_the_time_of_recording_as_text_or_number() {
+        let text: UploadResult = serde_json::from_str(
+            r#"{"fileId":"a","byteCount":3,"suggestedAlbum":null,"captureTime":"2025-09-20T08:42:01.5Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(text.capture_time, Some(1_758_357_721_500.0));
+        assert_eq!(text.suggested_album, None);
+        let number: UploadResult =
+            serde_json::from_str(r#"{"fileId":"a","byteCount":3,"captureTime":1758357721.5}"#).unwrap();
+        assert_eq!(number.capture_time, Some(1_758_357_721_500.0));
+        let none: UploadResult = serde_json::from_str(r#"{"fileId":"a","byteCount":3,"captureTime":null}"#).unwrap();
+        assert_eq!(none.capture_time, None);
+    }
 }

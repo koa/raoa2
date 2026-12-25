@@ -327,8 +327,17 @@ public class BareAlbumList implements AlbumList {
 
     @Override
     public Mono<UUID> detectTargetAlbum(final Path file) {
-        return currentRepositories().flatMap(reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)))
-                .flatMap(this::albumOf);
+        return captureTime(file).flatMap(this::albumOf);
+    }
+
+    @Override
+    public Mono<Instant> captureTime(final Path file) {
+        return currentRepositories().flatMap(reps -> asyncService.asyncMonoOptional(() -> detectTimestamp(file)));
+    }
+
+    @Override
+    public Mono<UUID> albumAt(final Instant time) {
+        return albumOf(time);
     }
 
     private Optional<Instant> detectTimestamp(final Path file) throws IOException, SAXException, TikaException {

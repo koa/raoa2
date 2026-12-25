@@ -5,14 +5,16 @@ use crate::utils::{
     fs, git_id,
     shared::{self, SharedError},
 };
+mod timeline;
 mod upload;
 
 use crate::{
     components::admin::{loading, notice, AdminPage},
     data::{
         server_api::graphql::model::{
-            import_commit, import_create_album, import_list_albums, import_poll_commit, overview_current_user,
-            ImportCommit, ImportCreateAlbum, ImportListAlbums, ImportPollCommit, OverviewCurrentUser,
+            album_manage_update, import_commit, import_create_album, import_list_albums, import_poll_commit,
+            overview_current_user, AlbumManageUpdate, ImportCommit, ImportCreateAlbum, ImportListAlbums,
+            ImportPollCommit, OverviewCurrentUser,
         },
         storage::{StorageError, UploadedFile},
         DataAccess, DataAccessError,
@@ -29,6 +31,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     rc::Rc,
 };
+use timeline::{album_at, StartChange, Timeline, TimelineFile};
 use tokio::sync::oneshot;
 use upload::UploadError;
 use web_sys::File;
@@ -39,12 +42,17 @@ use yew::{
 
 /// Uploads that run at the same time.
 const PARALLEL_UPLOADS: usize = 3;
+/// The server deletes an upload after 24 hours (`cleanupOldUploads`); an upload that waits longer than this for its
+/// commit is uploaded again.
+const UPLOAD_KEPT_MS: f64 = 23.0 * 3600.0 * 1000.0;
 
 #[derive(Clone, PartialEq)]
 struct AlbumInfo {
     id: Box<str>,
     name: Box<str>,
     path: Box<[Box<str>]>,
+    /// the autoadd times in milliseconds
+    autoadd: Box<[f64]>,
 }
 
 /// A file of an upload that did not work and why.
@@ -96,6 +104,10 @@ enum Notice {
     AlbumCreated(Box<str>),
     #[error("Das Album konnte nicht erstellt werden (fehlende Berechtigung?)")]
     AlbumNotCreated,
+    #[error("Die Auto-Add-Zeit konnte nicht gespeichert werden (fehlende Berechtigung?)")]
+    AutoaddNotSaved,
+    #[error("{0} Dateien lagen länger als einen Tag ungenutzt auf dem Server (er löscht sie dann) und werden beim nächsten Wählen des Verzeichnisses nochmals hochgeladen.")]
+    UploadsExpired(usize),
 }
 
 /// Files that were not deleted because their copy in the album is not known to be the same.
@@ -178,7 +190,7 @@ impl Phase {
 
 #[derive(Default)]
 struct Model {
-    albums: Box<[AlbumInfo]>,
+    albums: Rc<[AlbumInfo]>,
     files: Vec<UploadedFile>,
     loaded: bool,
     /// an editor may create albums (and gets access to the ones he creates)
@@ -188,7 +200,8 @@ struct Model {
     /// 0 = no upload runs
     overall: f64,
     per_file: BTreeMap<Box<str>, f64>,
-    without_album: Vec<Box<str>>,
+    /// files without a time of recording: the import does not take them, the server did not keep them
+    without_time: Vec<Box<str>>,
     /// shared files that are not uploaded yet (the upload failed or no album fits)
     shared_waiting: usize,
     commit_after: HashSet<Box<str>>,
@@ -239,6 +252,11 @@ async fn load_all(ctx: Ctx) {
                     name: a.name.unwrap_or_else(|| a.id.clone()).into(),
                     id: a.id.into(),
                     path: a.album_path.into_iter().map(Box::from).collect(),
+                    autoadd: a
+                        .autoadd_dates
+                        .iter()
+                        .map(|t| t.as_ref().timestamp_millis() as f64)
+                        .collect(),
                 })
                 .collect();
             ctx.update(|m| m.albums = albums);
@@ -258,6 +276,8 @@ async fn load_all(ctx: Ctx) {
         Err(e) => ctx.say(Notice::ReadUploads(e)),
     }
     forget_committed_shares(&ctx).await;
+    forget_expired(&ctx).await;
+    regroup(&ctx).await;
     ctx.update(|m| m.loaded = true);
     // files that another app shared: whoever shared them wants them uploaded
     upload_shared(ctx).await;
@@ -277,7 +297,7 @@ async fn select_directory(ctx: Ctx) {
     ctx.update(|m| {
         m.uploading = true;
         m.busy = Some("Analysiere …");
-        m.without_album.clear();
+        m.without_time.clear();
         m.message = None;
     });
     let result = upload_directory(&ctx, &root).await;
@@ -328,7 +348,7 @@ async fn upload_directory(ctx: &Ctx, root: &wasm_bindgen::JsValue) -> Result<(),
     Ok(())
 }
 
-/// Uploads the files, several at a time. Returns the names of those that the server stored in an album.
+/// Uploads the files, several at a time. Returns the names of those that the server kept (with or without album).
 async fn upload_pending(ctx: &Ctx, pending: VecDeque<(fs::FoundFile, File)>) -> Vec<Box<str>> {
     let total: f64 = pending.iter().map(|(_, f)| f.size()).sum();
     let stored_names = Rc::new(RefCell::new(Vec::<Box<str>>::new()));
@@ -389,18 +409,25 @@ async fn upload_pending(ctx: &Ctx, pending: VecDeque<(fs::FoundFile, File)>) -> 
                 match result {
                     Ok(result) if (result.byte_count - size).abs() < 0.5 => {
                         done_bytes.set(done_bytes.get() + size);
-                        match result.suggested_album {
-                            // not stored: the next upload of this directory offers the file again, once an album
-                            // with a matching autoadd time exists
-                            None => ctx.update(|m| m.without_album.push(name)),
-                            Some(album) => {
+                        // the album by the autoadd times known here (corrected on this page meanwhile; the server
+                        // may still have its old index), the server's choice if none fits here
+                        let album = result
+                            .capture_time
+                            .and_then(|time| album_at(&ctx.model.borrow().albums, time))
+                            .or(result.suggested_album);
+                        match (result.capture_time, album) {
+                            // not kept by the server: the import does not take a file without a time of recording
+                            (None, None) => ctx.update(|m| m.without_time.push(name)),
+                            (capture_time, suggested_album) => {
                                 let entry = UploadedFile {
                                     file_id: result.file_id,
                                     filename: name,
                                     size,
                                     committed: false,
                                     commit_enqueued: None,
-                                    suggested_album: album,
+                                    suggested_album,
+                                    capture_time,
+                                    uploaded_at: Some(js_sys::Date::now()),
                                     source_file: item.file,
                                     source_directory: item.directory,
                                     object_id: None,
@@ -440,7 +467,7 @@ async fn upload_shared(ctx: Ctx) {
     }
     ctx.update(|m| {
         m.uploading = true;
-        m.without_album.clear();
+        m.without_time.clear();
         m.message = None;
     });
     let mut keys = HashMap::new();
@@ -494,6 +521,32 @@ async fn forget_committed_shares(ctx: &Ctx) {
     ctx.update(|m| m.files.retain(|f| !done.contains(&f.file_id)));
 }
 
+/// Uploads of a directory that waited longer than the server keeps them are forgotten: the next upload of the
+/// directory sends them again. A shared file stays (its copy in the cache of the service worker is gone after the
+/// upload); its commit fails and it has to be shared again.
+async fn forget_expired(ctx: &Ctx) {
+    let now = js_sys::Date::now();
+    let expired: Vec<Box<str>> = ctx
+        .model
+        .borrow()
+        .files
+        .iter()
+        .filter(|f| !f.committed && f.commit_enqueued.is_none() && from_directory(f))
+        .filter(|f| f.uploaded_at.is_some_and(|t| now - t > UPLOAD_KEPT_MS))
+        .map(|f| f.file_id.clone())
+        .collect();
+    if expired.is_empty() {
+        return;
+    }
+    if let Err(e) = ctx.access.storage().await.remove_uploaded_files(&expired).await {
+        return ctx.say(Notice::StoreUploads(e));
+    }
+    ctx.update(|m| {
+        m.files.retain(|f| !expired.contains(&f.file_id));
+        m.message = Some(Notice::UploadsExpired(expired.len()));
+    });
+}
+
 /// Stored files of the commit of one album were shared, not picked from a directory: nothing to delete there.
 fn from_directory(file: &UploadedFile) -> bool {
     !file.source_directory.is_null() && !file.source_directory.is_undefined()
@@ -505,7 +558,7 @@ async fn commit(ctx: Ctx, album: Box<str>) {
         .borrow()
         .files
         .iter()
-        .filter(|f| f.suggested_album == album && !f.committed && f.commit_enqueued.is_none())
+        .filter(|f| f.suggested_album.as_deref() == Some(&*album) && !f.committed && f.commit_enqueued.is_none())
         .cloned()
         .collect();
     if files.is_empty() {
@@ -558,7 +611,11 @@ async fn poll(ctx: Ctx) {
         .files
         .iter()
         .filter(|f| !f.committed)
-        .filter_map(|f| f.commit_enqueued.clone().map(|job| (f.suggested_album.clone(), job)))
+        .filter_map(|f| {
+            f.commit_enqueued
+                .clone()
+                .map(|job| (f.suggested_album.clone().unwrap_or_default(), job))
+        })
         .collect();
     if running.is_empty() {
         if !ctx.model.borrow().jobs.is_empty() {
@@ -639,7 +696,7 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
         .borrow()
         .files
         .iter()
-        .filter(|f| f.suggested_album == album && f.committed && from_directory(f))
+        .filter(|f| f.suggested_album.as_deref() == Some(&*album) && f.committed && from_directory(f))
         .cloned()
         .collect();
     ctx.update(|m| m.busy = Some("Prüfe und lösche …"));
@@ -693,6 +750,106 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
     });
 }
 
+/// Sorts the files that can still change their album (uploaded, not committed, with a time of recording) by the autoadd
+/// times known here; the server's choice was made with its index of the moment of the upload.
+async fn regroup(ctx: &Ctx) {
+    let mut changed = Vec::new();
+    ctx.update(|m| {
+        // without the list of the albums every file would lose its album
+        if m.albums.is_empty() {
+            return;
+        }
+        let Model { albums, files, .. } = m;
+        for file in files.iter_mut().filter(|f| !f.committed && f.commit_enqueued.is_none()) {
+            let Some(time) = file.capture_time else { continue };
+            let album = album_at(albums, time);
+            if album != file.suggested_album {
+                file.suggested_album = album;
+                changed.push(file.clone());
+            }
+        }
+    });
+    if !changed.is_empty() {
+        ctx.save(&changed).await;
+    }
+}
+
+fn graphql_time(millis: f64) -> Option<crate::data::server_api::graphql::model::DateTime> {
+    chrono::DateTime::from_timestamp_millis(millis as i64).map(Into::into)
+}
+
+/// Saves a start of an album from the time line on the server (for every later import as well) and sorts the files
+/// again.
+async fn change_start(ctx: Ctx, change: StartChange) {
+    ctx.update(|m| {
+        m.busy = Some("Speichere Auto-Add …");
+        m.message = None;
+    });
+    let (album, autoadd): (Option<Box<str>>, Box<[f64]>) = match change {
+        StartChange::Set { album, time } => (Some(album), Box::new([time])),
+        StartChange::Remove { album } => (Some(album), Box::new([])),
+        StartChange::Create { path, time } => {
+            let result = ctx
+                .access
+                .graphql::<ImportCreateAlbum>(import_create_album::Variables {
+                    path: path.iter().map(ToString::to_string).collect(),
+                    autoadd: graphql_time(time).map(|t| vec![t]),
+                })
+                .await;
+            match result {
+                // the server answers with null (and no error) if the user may not create albums
+                Ok(data) => match data.create_album {
+                    Some(created) => {
+                        let name = path.last().cloned().unwrap_or_default();
+                        ctx.update(|m| {
+                            let mut albums = m.albums.to_vec();
+                            albums.push(AlbumInfo {
+                                id: created.id.into(),
+                                name: name.clone(),
+                                path,
+                                autoadd: Box::new([time]),
+                            });
+                            m.albums = albums.into();
+                            m.message = Some(Notice::AlbumCreated(name));
+                        });
+                    }
+                    None => ctx.say(Notice::AlbumNotCreated),
+                },
+                Err(e) => ctx.say(e),
+            }
+            (None, Box::new([]))
+        }
+    };
+    if let Some(album) = album {
+        let result = ctx
+            .access
+            .graphql::<AlbumManageUpdate>(album_manage_update::Variables {
+                id: album.to_string(),
+                update: album_manage_update::AlbumUpdate {
+                    new_album_title: None,
+                    new_title_entry: None,
+                    new_labels: vec![],
+                    remove_labels: vec![],
+                    autoadd: Some(autoadd.iter().filter_map(|t| graphql_time(*t)).collect()),
+                },
+            })
+            .await;
+        match result {
+            Ok(data) if data.update_album.is_some() => ctx.update(|m| {
+                let mut albums = m.albums.to_vec();
+                for info in albums.iter_mut().filter(|a| a.id == album) {
+                    info.autoadd = autoadd.clone();
+                }
+                m.albums = albums.into();
+            }),
+            Ok(_) => ctx.say(Notice::AutoaddNotSaved),
+            Err(e) => ctx.say(e),
+        }
+    }
+    regroup(&ctx).await;
+    ctx.update(|m| m.busy = None);
+}
+
 async fn reset(ctx: Ctx) {
     if let Err(e) = ctx.access.storage().await.remove_all_uploaded_files().await {
         ctx.say(Notice::ResetUploads(e));
@@ -711,8 +868,9 @@ struct AlbumStats {
     committed: usize,
 }
 
-fn stats(files: &[UploadedFile]) -> BTreeMap<Box<str>, AlbumStats> {
-    let mut result: BTreeMap<Box<str>, AlbumStats> = BTreeMap::new();
+/// Per album (none: the files that wait for an autoadd time).
+fn stats(files: &[UploadedFile]) -> BTreeMap<Option<Box<str>>, AlbumStats> {
+    let mut result: BTreeMap<Option<Box<str>>, AlbumStats> = BTreeMap::new();
     for file in files {
         let entry = result.entry(file.suggested_album.clone()).or_default();
         if file.committed {
@@ -813,15 +971,26 @@ impl Import {
             </Stack>
         }
     });
-        let without_album = (!m.without_album.is_empty()).then(|| {
+        let without_time = (!m.without_time.is_empty()).then(|| {
         html! {
-            <Alert inline=true r#type={AlertType::Warning} title={format!("{} Dateien ohne Album", m.without_album.len())}>
-                <p>{"Kein Album hat eine passende Auto-Add-Zeit. Album anlegen oder Auto-Add setzen und das Verzeichnis nochmals wählen."}</p>
-                <ul>{for m.without_album.iter().map(|n| html! {<li>{n.to_string()}</li>})}</ul>
+            <Alert inline=true r#type={AlertType::Warning} title={format!("{} Dateien ohne Aufnahmezeit", m.without_time.len())}>
+                <p>{"Der Import übernimmt nur Fotos und Videos mit einer Aufnahmezeit (JPEG, TIFF, MP4). Diese Dateien bleiben auf dem Gerät."}</p>
+                <ul>{for m.without_time.iter().map(|n| html! {<li>{n.to_string()}</li>})}</ul>
             </Alert>
         }
     });
         let albums = stats(&m.files).into_iter().map(|(album, stat)| {
+        let Some(album) = album else {
+            // files that the server kept without an album: the time line places them
+            return html! {
+                <Card key="-">
+                    <CardTitle>{"Ohne Album"}</CardTitle>
+                    <CardBody>
+                        {format!("{} Dateien warten: kein Album hat eine Auto-Add-Zeit davor. In der Zeitleiste ein Album beginnen lassen.", stat.uploaded)}
+                    </CardBody>
+                </Card>
+            };
+        };
         let name = names.get(&*album).map(|n| n.to_string()).unwrap_or_else(|| album.to_string());
         let commit_button = (stat.uploaded > 0).then(|| {
             let (ctx, album) = (ctx.clone(), album.clone());
@@ -900,29 +1069,57 @@ impl Import {
                         {m.busy.map(|b| html! {<div>{b}</div>})}
                         {for progress}
                         {for shared_waiting}
-                        {for without_album}
+                        {for without_time}
                         {for albums}
                     </Stack>
                 </CardBody>
             </Card>
         };
+        let mut movable: Vec<TimelineFile> = m
+            .files
+            .iter()
+            .filter(|f| !f.committed && f.commit_enqueued.is_none())
+            .filter_map(|f| {
+                f.capture_time.map(|time| TimelineFile {
+                    time,
+                    name: f.filename.clone(),
+                    album: f.suggested_album.clone(),
+                    source: f.source_file.clone(),
+                })
+            })
+            .collect();
+        movable.sort_by(|a, b| a.time.total_cmp(&b.time));
         let on_created = {
             let ctx = ctx.clone();
             Callback::from(move |_| spawn_local(load_all(ctx.clone())))
         };
         let parents: Rc<[Box<str>]> = Rc::from({
             let mut parents: BTreeSet<Box<str>> = BTreeSet::from([Box::<str>::default()]);
-            for album in &m.albums {
+            for album in m.albums.iter() {
                 if !album.path.is_empty() {
                     parents.insert(album.path[..album.path.len() - 1].join("/").into());
                 }
             }
             parents.into_iter().collect::<Vec<_>>()
         });
+        let timeline = (!movable.is_empty()).then(|| {
+            let ctx = ctx.clone();
+            let on_change = Callback::from(move |change| spawn_local(change_start(ctx.clone(), change)));
+            html! {
+                <Card>
+                    <CardTitle>{"Zeitleiste"}</CardTitle>
+                    <CardBody>
+                        <Timeline files={Rc::<[TimelineFile]>::from(movable)} albums={m.albums.clone()}
+                            parents={parents.clone()} may_create_albums={m.may_create_albums} {busy} {on_change}/>
+                    </CardBody>
+                </Card>
+            }
+        });
         html! {
             <AdminPage>
                 {m.message.as_ref().map(notice)}
                 {import_card}
+                {timeline}
                 if m.may_create_albums {
                     <CreateAlbum {parents} {on_created}/>
                 }

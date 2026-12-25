@@ -476,7 +476,14 @@ pub struct UploadedFile {
     pub committed: bool,
     /// the id of the commit job on the server, as long as it runs
     pub commit_enqueued: Option<Box<str>>,
-    pub suggested_album: Box<str>,
+    /// the album the file goes to; none while no autoadd time lies before its time of recording (the file waits on
+    /// the server, a corrected autoadd places it)
+    pub suggested_album: Option<Box<str>>,
+    /// the time of recording (milliseconds) by which the album is chosen; none for uploads of older versions, which
+    /// keep the album the server chose
+    pub capture_time: Option<f64>,
+    /// when the upload ended (milliseconds); the server deletes an upload after 24 hours (none: older versions)
+    pub uploaded_at: Option<f64>,
     pub source_file: JsValue,
     pub source_directory: JsValue,
     /// git id of the file in its album, read back and checked by the server after the commit; deleting the file
@@ -501,7 +508,21 @@ impl UploadedFile {
                 .map(JsValue::from_str)
                 .unwrap_or(JsValue::NULL),
         );
-        set("suggested_album", JsValue::from_str(&self.suggested_album));
+        set(
+            "suggested_album",
+            self.suggested_album
+                .as_deref()
+                .map(JsValue::from_str)
+                .unwrap_or(JsValue::NULL),
+        );
+        set(
+            "uploaded_at",
+            self.uploaded_at.map(JsValue::from_f64).unwrap_or(JsValue::NULL),
+        );
+        set(
+            "capture_time",
+            self.capture_time.map(JsValue::from_f64).unwrap_or(JsValue::NULL),
+        );
         set("source_file", self.source_file.clone());
         set("source_directory", self.source_directory.clone());
         set(
@@ -522,7 +543,9 @@ impl UploadedFile {
             size: get("size")?.as_f64()?,
             committed: get("committed")?.as_bool().unwrap_or(false),
             commit_enqueued: get("commit_enqueued").and_then(|v| v.as_string()).map(Box::from),
-            suggested_album: get("suggested_album")?.as_string()?.into(),
+            suggested_album: get("suggested_album").and_then(|v| v.as_string()).map(Box::from),
+            capture_time: get("capture_time").and_then(|v| v.as_f64()),
+            uploaded_at: get("uploaded_at").and_then(|v| v.as_f64()),
             source_file: get("source_file")?,
             source_directory: get("source_directory")?,
             object_id: get("object_id").and_then(|v| v.as_string()).map(Box::from),

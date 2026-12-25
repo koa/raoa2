@@ -27,4 +27,8 @@ public class UploadedFile {
 
     @Field(type = FieldType.Keyword)
     UUID suggestedAlbum;
+
+    /** the time of recording (null in documents of older versions) */
+    @Field(type = FieldType.Double)
+    Instant captureTime;
 }
