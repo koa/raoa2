@@ -10,6 +10,9 @@ data:
   raoa.coordinator.jobDeadline: {{ .Values.processorJobDeadline | quote }}
   raoa.coordinator.thumbnailCleanup.enabled: {{ .Values.thumbnailCleanup.enabled | quote }}
   raoa.coordinator.thumbnailCleanup.dryRun: {{ .Values.thumbnailCleanup.dryRun | quote }}
+  raoa.coordinator.repack.enabled: {{ and .Values.repack.enabled .Values.repack.inCoordinator | quote }}
+  raoa.coordinator.repack.pruneExpire: {{ .Values.repack.pruneExpire | quote }}
+  raoa.coordinator.repack.maxPacks: {{ .Values.repack.maxPacks | quote }}
   raoa.coordinator.videoResourceName: {{ .Values.videoEncoder.deviceResource | quote }}
   raoa.coordinator.mediaProcessorTemplate: |-
     apiVersion: batch/v1

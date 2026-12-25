@@ -1,4 +1,4 @@
-{{ if .Values.repack.enabled}}
+{{ if and .Values.repack.enabled (not .Values.repack.inCoordinator) }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:

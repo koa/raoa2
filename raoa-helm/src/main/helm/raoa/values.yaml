@@ -113,6 +113,11 @@ toolbox:
       memory: 64Mi
 repack:
   enabled: true
+  # true: the coordinator repacks the repositories itself (JGit, every hour) and checks every new pack before the old ones are
+  # deleted; the cron job is not rendered. For a machine whose memory may flip bits: git repack deletes the old packs unchecked.
+  inCoordinator: false
+  # most packs of a repository before everything is packed into one again (coordinator only; the script uses 5 as well)
+  maxPacks: 5
   image: docker.io/alpine/git:v2.30.2
   schedule: '21 * * * *'
   # Loose objects that no ref reaches are deleted once a day when they are older than this (git prune --expire). It has to be

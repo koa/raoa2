@@ -25,6 +25,8 @@ public class CoordinatorProperties {
     private Duration jobDeadline = Duration.ofHours(3);
     /** Removal of previews of files and albums that do not exist any more, see ThumbnailCleanup. */
     private ThumbnailCleanup thumbnailCleanup = new ThumbnailCleanup();
+    /** Repack of the repositories in this process, with a check of every new pack (RepackService). */
+    private Repack repack = new Repack();
 
     /** Synchronization of the albums with the paired instances, see PeerSyncService. */
     private Sync sync = new Sync();
@@ -58,5 +60,24 @@ public class CoordinatorProperties {
         private Duration interval = Duration.ofHours(6);
         /** Files younger than this are never deleted (a preview may belong to a commit that is not visible yet). */
         private Duration minAge = Duration.ofHours(24);
+    }
+
+    @Data
+    public static class Repack {
+        /** Off by default: the cron job of the chart does the same without the check (helm repack.inCoordinator). */
+        private boolean enabled = false;
+        /** Time from the end of a run to the start of the next one. */
+        private Duration interval = Duration.ofHours(1);
+        /** More packs than this, and the repository is packed into one again (with a bitmap). */
+        private int maxPacks = 5;
+        /**
+         * Unreachable loose objects older than this are deleted (once per {@link #pruneInterval}), in the format of git
+         * ({@code 1.day.ago}, {@code 2.weeks.ago}, a date): the same value as the cron job of the chart
+         * ({@code repack.pruneExpire}). It has to be longer than the longest push or commit.
+         */
+        private String pruneExpire = "1.day.ago";
+        private Duration pruneInterval = Duration.ofDays(1);
+        /** Wait after the lock is written before looking for leases (clocks and caches of the nodes). */
+        private Duration settleTime = Duration.ofSeconds(2);
     }
 }
