@@ -149,6 +149,7 @@ impl Component for Overview {
                     <CardTitle>{"Weiteres"}</CardTitle>
                     <CardBody>
                         <List r#type={ListType::Bordered}>
+                            {for user.filter(|u| u.can_edit.unwrap_or(false)).map(|_| link(AppRoute::Import, "Fotos importieren"))}
                             {for [
                                 link(AppRoute::Presentation, "Präsentationsfenster (zweites Fenster für den Beamer)"),
                                 link(AppRoute::Cast, "Chromecast (Fotos und Videos auf dem Fernseher zeigen)"),
