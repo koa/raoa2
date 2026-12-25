@@ -123,7 +123,20 @@ public class RepositoryRepacker {
         this.afterWrite = afterWrite;
     }
 
+    /** The hourly run: everything the repository needs (full repack, new objects, prune). */
     public Result repack(final Path repository, final Instant now) throws IOException {
+        return run(repository, now, true);
+    }
+
+    /**
+     * Right after an import: only the new loose objects into a pack of their own (seconds), so that a paired instance
+     * fetches a pack; the full repack and the prune stay with the hourly run.
+     */
+    public Result packNew(final Path repository, final Instant now) throws IOException {
+        return run(repository, now, false);
+    }
+
+    private Result run(final Path repository, final Instant now, final boolean scheduled) throws IOException {
         final Path packDir = repository.resolve("objects").resolve("pack");
         final long loose = looseObjects(repository).size();
         final List<String> packs = packNames(packDir);
@@ -134,11 +147,11 @@ public class RepositoryRepacker {
             // a repository without a bitmap gets one at once (also a new one that has only loose objects); a full
             // repack
             // that failed is tried again only when the packs change
-            final boolean full = !packList.equals(config.getString(STATE_SECTION, null, REPACK_STATE))
+            final boolean full = scheduled && !packList.equals(config.getString(STATE_SECTION, null, REPACK_STATE))
                     && (packs.size() > settings.getMaxPacks() || bitmaps == 0 && (!packs.isEmpty() || loose > 0));
             final boolean packNew = !full && loose > 0;
             final long pruneTime = config.getLong(STATE_SECTION, null, PRUNE_TIME, 0);
-            final boolean prune = loose > 0
+            final boolean prune = scheduled && loose > 0
                     && Duration.ofSeconds(now.getEpochSecond() - pruneTime).compareTo(settings.getPruneInterval()) >= 0;
             final Result.ResultBuilder result = Result.builder().packsBefore(packs.size()).looseBefore(loose);
             if (!full && !packNew && !prune)

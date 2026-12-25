@@ -140,6 +140,8 @@ class PeerSyncServiceTest {
     };
     private final List<List<UUID>> notices = new ArrayList<>();
     private final java.util.Set<UUID> notIndexed = ConcurrentHashMap.newKeySet();
+    /** albums whose import is not packed yet */
+    private final java.util.Set<UUID> heldBack = ConcurrentHashMap.newKeySet();
     private Peer peer;
 
     @BeforeEach
@@ -485,7 +487,7 @@ class PeerSyncServiceTest {
                     remoteRepos.keySet().stream().filter(id -> !notIndexed.contains(id))
                             .forEach(id -> index.put(id, null));
                     return index;
-                });
+                }, heldBack::contains);
     }
 
     /** a new commit with the tree of the last one, as an import or a push makes it */
@@ -527,6 +529,26 @@ class PeerSyncServiceTest {
         assertEquals(List.of(List.of(one.id())), notices);
         assertEquals(0, notifier.notifyPeers(), "told once");
         assertEquals(1, notices.size());
+    }
+
+    @Test
+    void anImportIsToldOnlyAfterItsRepack() throws Exception {
+        final AlbumHead one = remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        service.sync(peer);
+        final PeerChangeNotifier notifier = notifier(service);
+        notifier.notifyPeers();
+
+        heldBack.add(one.id());
+        localCommit("2026/one");
+        assertEquals(0, notifier.notifyPeers(), "the import is not packed yet");
+        assertEquals(0, notifier.notifyPeers());
+        assertTrue(notices.isEmpty());
+
+        heldBack.remove(one.id());
+        assertEquals(1, notifier.notifyPeers(), "packed: now it is news");
+        assertEquals(List.of(List.of(one.id())), notices);
+        assertEquals(0, notifier.notifyPeers(), "told once");
     }
 
     @Test

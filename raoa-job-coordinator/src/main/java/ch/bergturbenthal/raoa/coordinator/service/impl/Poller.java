@@ -1,6 +1,7 @@
 package ch.bergturbenthal.raoa.coordinator.service.impl;
 
 import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
+import ch.bergturbenthal.raoa.coordinator.service.impl.repack.RepackService;
 import ch.bergturbenthal.raoa.coordinator.service.RemoteMediaProcessor;
 import ch.bergturbenthal.raoa.elastic.model.AlbumData;
 import ch.bergturbenthal.raoa.elastic.model.AlbumEntryData;
@@ -76,6 +77,7 @@ public class Poller {
     private final Map<File, Mono<Set<File>>> existingFilesCache = Collections.synchronizedMap(new LRUMap<>(50));
     private final CommitJobRepository commitJobRepository;
     private final UploadFilenameService uploadFilenameService;
+    private final RepackService repackService;
 
     private final Scheduler pollerScheduler = Schedulers.boundedElastic();
     private final Mono<Void> resetJobStates;
@@ -85,7 +87,7 @@ public class Poller {
             final AlbumDataEntryRepository albumDataEntryRepository, final AlbumDataRepository albumDataRepository,
             final AsyncService asyncService, final CoordinatorProperties coordinatorProperties,
             final MeterRegistry meterRegistry, final CommitJobRepository commitJobRepository,
-            final UploadFilenameService uploadFilenameService) {
+            final UploadFilenameService uploadFilenameService, final RepackService repackService) {
         this.albumList = albumList;
         this.elasticSearchDataViewService = elasticSearchDataViewService;
         this.thumbnailFilenameService = thumbnailFilenameService;
@@ -97,6 +99,7 @@ public class Poller {
         this.meterRegistry = meterRegistry;
         this.commitJobRepository = commitJobRepository;
         this.uploadFilenameService = uploadFilenameService;
+        this.repackService = repackService;
         resetJobStates = resetJobStates().cache();
     }
 
@@ -430,6 +433,14 @@ public class Poller {
     }
 
     private Flux<CommitJob> executeCommit(CommitJob job) {
+        // the new objects are packed right after the import, the paired instances are told only then
+        return Flux.defer(() -> {
+            repackService.importStarted(job.getAlbumId());
+            return importInto(job);
+        }).doFinally(signal -> repackService.importFinished(job.getAlbumId()));
+    }
+
+    private Flux<CommitJob> importInto(CommitJob job) {
         return Flux.defer(() -> {
             final int fileCount = job.getFiles().size();
             final FileImporter importer = albumList

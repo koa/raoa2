@@ -1,6 +1,7 @@
 package ch.bergturbenthal.raoa.coordinator.service.impl.sync;
 
 import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
+import ch.bergturbenthal.raoa.coordinator.service.impl.repack.RepackService;
 import ch.bergturbenthal.raoa.elastic.model.Peer;
 import ch.bergturbenthal.raoa.elastic.repository.AlbumDataRepository;
 import ch.bergturbenthal.raoa.elastic.service.PeerService;
@@ -12,10 +13,13 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -41,6 +45,8 @@ public class PeerChangeNotifier {
     private final CoordinatorProperties.Sync settings;
     private final MeterRegistry meterRegistry;
     private final IndexedAlbums indexed;
+    /** albums whose import is not packed yet ({@link RepackService#holdsBack}): told after the repack */
+    private final Predicate<UUID> heldBack;
     /**
      * the commit of every album that is offered (in the index, or .meta) at the last look; null until the first one
      * (what was there at the start is no news)
@@ -57,16 +63,17 @@ public class PeerChangeNotifier {
     public PeerChangeNotifier(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient client,
             final AlbumList albumList, final PeerSyncService syncService,
             final CoordinatorProperties coordinatorProperties, final MeterRegistry meterRegistry,
-            final AlbumDataRepository albumDataRepository) {
+            final AlbumDataRepository albumDataRepository, final RepackService repackService) {
         this(peerService, cipher, client, albumList, syncService, coordinatorProperties, meterRegistry,
-                () -> albumDataRepository.albumTimes().block(Duration.ofMinutes(1)));
+                () -> albumDataRepository.albumTimes().block(Duration.ofMinutes(1)), repackService::holdsBack);
     }
 
     PeerChangeNotifier(final PeerService peerService, final PeerCipher cipher, final PeerAlbumsClient client,
             final AlbumList albumList, final PeerSyncService syncService,
             final CoordinatorProperties coordinatorProperties, final MeterRegistry meterRegistry,
-            final IndexedAlbums indexed) {
+            final IndexedAlbums indexed, final Predicate<UUID> heldBack) {
         this.indexed = indexed;
+        this.heldBack = heldBack;
         this.peerService = peerService;
         this.cipher = cipher;
         this.client = client;
@@ -102,14 +109,24 @@ public class PeerChangeNotifier {
         if (index == null)
             return 0;
         final List<AlbumHead> offered = AlbumHead.offered(heads, index);
-        final Map<UUID, String> seen = new HashMap<>();
-        for (final AlbumHead head : offered)
-            seen.put(head.id(), head.head());
         final Map<UUID, String> before = known;
+        final Map<UUID, String> seen = new HashMap<>();
+        final Set<UUID> held = new HashSet<>();
+        for (final AlbumHead head : offered) {
+            if (heldBack.test(head.id())) {
+                // keeps the state of the last look: the new commit is news once the import is packed
+                held.add(head.id());
+                final String old = before == null ? null : before.get(head.id());
+                if (old != null)
+                    seen.put(head.id(), old);
+            } else
+                seen.put(head.id(), head.head());
+        }
         known = seen;
         if (before == null)
             return 0;
         final List<AlbumHead> news = offered.stream().filter(head -> head.head() != null)
+                .filter(head -> !held.contains(head.id()))
                 .filter(head -> !Objects.equals(before.get(head.id()), head.head())).toList();
         if (news.isEmpty())
             return 0;
