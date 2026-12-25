@@ -323,13 +323,14 @@ impl PeerList {
         }
     }
 
-    /// Some pairing has a run going on (one that still gives signs of life).
-    fn any_running(&self) -> bool {
-        matches!(&self.peers, Some(Ok(peers)) if peers.iter().any(|peer| peer.sync.running.as_ref().is_some_and(|run| run.alive)))
-    }
-
-    fn running_of(&self, id: &str) -> bool {
-        matches!(&self.peers, Some(Ok(peers)) if peers.iter().any(|peer| &*peer.id == id && peer.sync.running.as_ref().is_some_and(|run| run.alive)))
+    /// Some pairing (or the one with this id) has a run going on that still gives signs of life.
+    fn running(&self, id: Option<&str>) -> bool {
+        let Some(Ok(peers)) = &self.peers else {
+            return false;
+        };
+        peers
+            .iter()
+            .any(|peer| id.is_none_or(|id| &*peer.id == id) && peer.sync.is_running())
     }
 
     fn schedule_poll(&mut self, ctx: &Context<Self>, millis: u32) {
@@ -346,7 +347,7 @@ impl PeerList {
         };
         if self.last_run_of(&waiting.id) != waiting.last_run {
             self.message = Some(PeerNotice::Sync(SyncNotice::Finished(waiting.name)));
-        } else if self.running_of(&waiting.id) {
+        } else if self.running(Some(&waiting.id)) {
             // it has started: wait for its end as long as it takes (the page shows its progress)
             self.waiting = Some(Waiting { tries: 0, ..waiting });
         } else if waiting.tries + 1 >= WAIT_TRIES {
@@ -415,7 +416,7 @@ impl Component for PeerList {
                 let any = matches!(&result, Ok(peers) if !peers.is_empty());
                 self.peers = Some(result);
                 self.check_waiting(ctx);
-                if self.timer.is_none() && self.any_running() {
+                if self.timer.is_none() && self.running(None) {
                     self.schedule_poll(ctx, RUNNING_STEP_MS);
                 }
                 if any && with_status {
@@ -507,7 +508,7 @@ impl Component for PeerList {
             }
             PeerListMessage::Poll => {
                 self.timer = None;
-                if self.waiting.is_some() || self.any_running() {
+                if self.waiting.is_some() || self.running(None) {
                     self.refresh(ctx);
                 }
             }

@@ -60,12 +60,12 @@ public class PeerGraphql {
     /** A run going on (or one whose coordinator died: {@code alive} false). */
     public record SyncRun(OffsetDateTime since, OffsetDateTime lastSeen, boolean alive, int done, Integer total) {
         static SyncRun of(final PeerSyncState state, final Instant now) {
-            if (state.getRunningSince() == null)
+            // the coordinator writes both together
+            if (state.getRunningSince() == null || state.getRunningSeen() == null)
                 return null;
-            final Instant seen = state.getRunningSeen() == null ? state.getRunningSince() : state.getRunningSeen();
-            return new SyncRun(state.getRunningSince().atOffset(ZoneOffset.UTC), seen.atOffset(ZoneOffset.UTC),
-                    state.isAlive(now), state.getRunningDone() == null ? 0 : state.getRunningDone(),
-                    state.getRunningTotal());
+            return new SyncRun(state.getRunningSince().atOffset(ZoneOffset.UTC),
+                    state.getRunningSeen().atOffset(ZoneOffset.UTC), state.isAlive(now),
+                    state.getRunningDone() == null ? 0 : state.getRunningDone(), state.getRunningTotal());
         }
     }
 

@@ -114,7 +114,7 @@ enum RunState<'a> {
 impl RunState<'_> {
     fn of(sync: &SyncInfo) -> RunState<'_> {
         match &sync.running {
-            Some(run) if run.alive => RunState::Running(run),
+            Some(run) if sync.is_running() => RunState::Running(run),
             Some(run) => RunState::Interrupted(run),
             None if sync.enabled => RunState::Idle,
             None => RunState::Off,
@@ -146,7 +146,7 @@ impl RunState<'_> {
                 date_time(run.since),
                 time(run.last_seen)
             ),
-            RunState::Idle => "Der nächste Lauf beginnt etwa 10 Minuten nach dem Ende des letzten, oder sobald die andere Instanz Neues meldet.".to_string(),
+            RunState::Idle => "Der nächste Lauf beginnt nach der eingestellten Pause des Coordinators oder sobald die andere Instanz Neues meldet.".to_string(),
             // the summary says so already
             RunState::Off => String::new(),
         }
@@ -181,6 +181,13 @@ pub struct SyncInfo {
     pub conflicts: Box<[SyncConflict]>,
     pub failures: Box<[SyncFailure]>,
     pub running: Option<SyncRun>,
+}
+
+impl SyncInfo {
+    /// A run is going on and gives signs of life.
+    pub fn is_running(&self) -> bool {
+        self.running.as_ref().is_some_and(|run| run.alive)
+    }
 }
 
 /// What the page tells after saving.
