@@ -4,11 +4,17 @@ import ch.bergturbenthal.raoa.coordinator.model.CoordinatorProperties;
 import ch.bergturbenthal.raoa.coordinator.service.RemoteMediaProcessor;
 import com.drew.lang.Charsets;
 import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.ContainerState;
+import io.fabric8.kubernetes.api.model.ContainerStateTerminated;
+import io.fabric8.kubernetes.api.model.ContainerStateWaiting;
+import io.fabric8.kubernetes.api.model.ContainerStatus;
+import io.fabric8.kubernetes.api.model.Event;
 import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.ListOptions;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodSpec;
+import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
 import io.fabric8.kubernetes.api.model.batch.v1.JobList;
@@ -37,6 +43,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -87,7 +94,9 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
                 log.info("Failed: " + status);
                 final MonoSink<Boolean> waitingSink = waitingForCompletion.remove(jobId);
                 if (waitingSink != null) {
-                    log.warn("Job Failed: " + jobs.withName(resource.getMetadata().getName()).getLog(true));
+                    // the pods go with the job: what they tell has to be read now
+                    final String name = resource.getMetadata().getName();
+                    log.warn("Job {} failed:\n{}", name, diagnose(kubernetesClient, name));
                     waitingSink.success(false);
                 }
                 jobs.withName(resource.getMetadata().getName()).delete();
@@ -138,6 +147,133 @@ public class KubernetesMediaProcessor implements RemoteMediaProcessor, Closeable
         if (waitingSink != null)
             waitingSink.success(false);
         jobs.withName(name).delete();
+    }
+
+    /** Lines of the log of an ended container that a failed job reports. */
+    static final int LOG_LINES = 80;
+
+    /**
+     * What a failed job leaves behind, read before it is deleted (with it its pods): how each pod and container ended
+     * (reason, exit code), the log of every container that ended (with {@code restartPolicy: OnFailure} the failed run
+     * is the previous instance of the container, the current one has just started and has written nothing) and the
+     * events of the pods (an admission error of a device, a deadline). Every part that cannot be read is named instead.
+     */
+    static String diagnose(final KubernetesClient kubernetesClient, final String jobName) {
+        final StringBuilder out = new StringBuilder();
+        final List<Pod> pods;
+        try {
+            pods = kubernetesClient.pods().withLabel("job-name", jobName).list().getItems();
+        } catch (Exception ex) {
+            return "(pods not readable: " + ex.getMessage() + ")";
+        }
+        out.append(describePods(pods));
+        for (final Pod pod : pods) {
+            final String podName = pod.getMetadata().getName();
+            for (final ContainerStatus container : containerStatuses(pod)) {
+                if (container.getLastState() != null && container.getLastState().getTerminated() != null)
+                    appendLog(kubernetesClient, out, podName, container.getName(), true);
+                if (container.getState() != null && container.getState().getTerminated() != null)
+                    appendLog(kubernetesClient, out, podName, container.getName(), false);
+            }
+            try {
+                final List<Event> events = kubernetesClient.v1().events().withField("involvedObject.name", podName)
+                        .list().getItems();
+                for (final Event event : events)
+                    out.append("\nevent ").append(podName).append(": ").append(describeEvent(event));
+            } catch (Exception ex) {
+                out.append("\n(events of ").append(podName).append(" not readable: ").append(ex.getMessage())
+                        .append(')');
+            }
+        }
+        return out.toString();
+    }
+
+    private static void appendLog(final KubernetesClient kubernetesClient, final StringBuilder out, final String pod,
+            final String container, final boolean previous) {
+        out.append("\n--- log of ").append(pod).append('/').append(container)
+                .append(previous ? " (the run before the restart)" : " (the last run)").append(", last ")
+                .append(LOG_LINES).append(" lines ---\n");
+        try {
+            final var resource = kubernetesClient.pods().withName(pod).inContainer(container);
+            out.append(previous ? resource.terminated().tailingLines(LOG_LINES).getLog()
+                    : resource.tailingLines(LOG_LINES).getLog());
+        } catch (Exception ex) {
+            out.append("(not readable: ").append(ex.getMessage()).append(')');
+        }
+    }
+
+    private static List<ContainerStatus> containerStatuses(final Pod pod) {
+        final PodStatus status = pod.getStatus();
+        if (status == null)
+            return List.of();
+        return java.util.stream.Stream
+                .concat(Objects.requireNonNullElse(status.getInitContainerStatuses(), List.<ContainerStatus> of())
+                        .stream(),
+                        Objects.requireNonNullElse(status.getContainerStatuses(), List.<ContainerStatus> of()).stream())
+                .toList();
+    }
+
+    /**
+     * One line per pod (phase, reason) and per container (restarts, how it is now and how its run before ended), e.g.
+     * {@code container media-processor: restarts 2, now waiting (CrashLoopBackOff), before ended (Error, exit code 1)}.
+     */
+    static String describePods(final Collection<Pod> pods) {
+        if (pods.isEmpty())
+            return "no pod found (deleted already, or never started)";
+        final StringBuilder out = new StringBuilder();
+        for (final Pod pod : pods) {
+            final PodStatus status = pod.getStatus();
+            if (!out.isEmpty())
+                out.append('\n');
+            out.append("pod ").append(pod.getMetadata() == null ? "?" : pod.getMetadata().getName());
+            if (status == null) {
+                out.append(": no status");
+                continue;
+            }
+            out.append(": ").append(status.getPhase());
+            if (status.getReason() != null)
+                out.append(" (").append(status.getReason()).append(')');
+            if (status.getMessage() != null)
+                out.append(": ").append(status.getMessage());
+            for (final ContainerStatus container : containerStatuses(pod)) {
+                out.append("\n  container ").append(container.getName()).append(": restarts ")
+                        .append(container.getRestartCount()).append(", now ").append(describe(container.getState()));
+                if (container.getLastState() != null && container.getLastState().getTerminated() != null)
+                    out.append(", before ").append(describe(container.getLastState()));
+            }
+        }
+        return out.toString();
+    }
+
+    static String describe(final ContainerState state) {
+        if (state == null)
+            return "unknown";
+        final ContainerStateTerminated terminated = state.getTerminated();
+        if (terminated != null) {
+            final StringBuilder out = new StringBuilder("ended (").append(terminated.getReason()).append(", exit code ")
+                    .append(terminated.getExitCode());
+            if (terminated.getSignal() != null)
+                out.append(", signal ").append(terminated.getSignal());
+            if (terminated.getStartedAt() != null)
+                out.append(", ").append(terminated.getStartedAt()).append(" to ").append(terminated.getFinishedAt());
+            if (terminated.getMessage() != null)
+                out.append(": ").append(terminated.getMessage().strip());
+            return out.append(')').toString();
+        }
+        final ContainerStateWaiting waiting = state.getWaiting();
+        if (waiting != null)
+            return "waiting (" + waiting.getReason() + (waiting.getMessage() == null ? "" : ": " + waiting.getMessage())
+                    + ")";
+        if (state.getRunning() != null)
+            return "running since " + state.getRunning().getStartedAt();
+        return "unknown";
+    }
+
+    static String describeEvent(final Event event) {
+        final String time = event.getLastTimestamp() != null ? event.getLastTimestamp()
+                : event.getEventTime() != null ? event.getEventTime().getTime() : "?";
+        return time + " " + event.getType() + " " + event.getReason() + ": " + event.getMessage()
+                + (event.getCount() != null && event.getCount() > 1 ? " (" + event.getCount() + " times)" : "");
     }
 
     /** Whether a pod that is neither finished nor failed was started before {@code startedBefore}. */

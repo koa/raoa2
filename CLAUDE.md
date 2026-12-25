@@ -151,6 +151,12 @@
   having run. Kubernetes cannot end a pod whose node is gone, so the coordinator's minute poll (`KubernetesMediaProcessor.deleteIfStuck`) also
   reports a job as failed and deletes it when a pod that is neither finished nor failed started more than the deadline plus 15 min ago. It reads
   the pods through the `view` cluster role that the service account has (the role `job-coordinator` only has the jobs).
+  A failed job is deleted at once and its pods with it, too fast to look at them by hand. Before that the coordinator logs
+  `Job <name> failed:` with what they leave behind (`KubernetesMediaProcessor.diagnose`): per pod phase and reason, per container
+  how it ended (reason, exit code, e.g. `OOMKilled 137`), the last 80 lines of the log of every run that ended, and the events of
+  the pods. The pods run with `restartPolicy: OnFailure`, so the failed run is the *previous* instance of the container; the log
+  of the job (what was logged before) was the one of the restarted container and held only the start line of the JVM.
+  `FailedJobDiagnosisTest` (a local http server as api server), `KubernetesMediaProcessorTest`.
 - Autoscaling of the viewer (`hpa` in `values.yaml`): target 150 % of the CPU request (250m, i.e. 375m per pod), a pod is added only after
   120 s of load (`hpa.scaleUpStabilizationSeconds`) and at most one per minute, scale down after 20 minutes. The former 20 % (50m)
   was crossed by a single download of an original and scaled from 1 to 5 pods, which does not help: a download stays on one pod.
