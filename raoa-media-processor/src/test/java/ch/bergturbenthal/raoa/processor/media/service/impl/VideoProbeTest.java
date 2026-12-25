@@ -143,8 +143,10 @@ class VideoProbeTest {
         final Metadata metadata = new Metadata();
         VideoProbe.complete(turned, metadata, TimeZone.getTimeZone("UTC"));
         // stored as 320x180, shown upright: otherwise the preview would be squeezed into the wrong shape
-        assertEquals("180", metadata.get(TIFF.IMAGE_WIDTH));
-        assertEquals("320", metadata.get(TIFF.IMAGE_LENGTH));
+        assertEquals("320", metadata.get(TIFF.IMAGE_WIDTH), "the stored size, as for a photo");
+        assertEquals("180", metadata.get(TIFF.IMAGE_LENGTH));
+        assertEquals(java.util.Optional.of(180), TikaUtil.extractTargetWidth(metadata), "the size as shown");
+        assertEquals(java.util.Optional.of(320), TikaUtil.extractTargetHeight(metadata));
         assertEquals("180:320", DefaultProcessor.videoScale(1600, TikaUtil.extractTargetWidth(metadata),
                 TikaUtil.extractTargetHeight(metadata)));
     }

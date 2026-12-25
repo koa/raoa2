@@ -38,8 +38,16 @@ final class VideoProbe {
     /** The recording time as the camera wrote it: local time without a zone, like the exif time of a photo. */
     private static final DateTimeFormatter LOCAL = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
+    /**
+     * @param width
+     *            as stored
+     * @param height
+     *            as stored
+     * @param turned
+     *            shown turned by 90 or 270 degrees (an upright phone video: stored 1920x1080, shown 1080x1920)
+     */
     record Info(Optional<Integer> width, Optional<Integer> height, Optional<Duration> duration,
-            Optional<Instant> created) {
+            Optional<Instant> created, boolean turned) {
     }
 
     private VideoProbe() {
@@ -57,8 +65,13 @@ final class VideoProbe {
         if (noSize && info.width().isPresent() && info.height().isPresent()) {
             metadata.set(TIFF.IMAGE_WIDTH, info.width().get());
             metadata.set(TIFF.IMAGE_LENGTH, info.height().get());
-        } else if (!noSize)
-            markTurned(metadata, info);
+        }
+        // the size is the stored one (Tika's as well as ffprobe's), as for a photo; a turn is told like the turn of a
+        // photo (orientation 6), so TikaUtil.extractTargetWidth/Height give the size as shown: for the preview
+        // (ffmpeg turns the picture before it scales, with the stored size the preview was squeezed into a lying
+        // picture) and for the index (the grid would draw it lying)
+        if (info.turned() && metadata.get(TIFF.ORIENTATION) == null)
+            metadata.set(TIFF.ORIENTATION, "6");
         if (noDuration)
             info.duration().ifPresent(d -> metadata.set(XMPDM.DURATION, Double.toString(d.toMillis() / 1000.0)));
         Map<String, String> tags = Map.of();
@@ -83,24 +96,6 @@ final class VideoProbe {
         put(metadata, TIFF.ISO_SPEED_RATINGS, tags.get("ISO"));
         put(metadata, TikaCoreProperties.LATITUDE, tags.get("GPSLatitude"));
         put(metadata, TikaCoreProperties.LONGITUDE, tags.get("GPSLongitude"));
-    }
-
-    /**
-     * Tika tells the size as stored (an upright phone video: 1920x1080, turned by 90 degrees when shown) and no
-     * orientation. When the size as shown is the stored one turned, the orientation of a photo turned by 90 degrees is
-     * set (6), so {@code TikaUtil.extractTargetWidth/Height} give the size as shown, for the size of the preview
-     * (ffmpeg turns the picture before it scales: with the stored size the preview was squeezed into a lying picture)
-     * and for the index (the grid would draw it lying).
-     */
-    private static void markTurned(final Metadata metadata, final Info shown) {
-        if (metadata.get(TIFF.ORIENTATION) != null || shown.width().isEmpty() || shown.height().isEmpty())
-            return;
-        final Optional<Integer> width = ch.bergturbenthal.raoa.libs.util.TikaUtil.extractWidth(metadata);
-        final Optional<Integer> height = ch.bergturbenthal.raoa.libs.util.TikaUtil.extractHeight(metadata);
-        if (width.isEmpty() || height.isEmpty() || width.get().equals(height.get()))
-            return;
-        if (width.equals(shown.height()) && height.equals(shown.width()))
-            metadata.set(TIFF.ORIENTATION, "6");
     }
 
     private static void put(final Metadata metadata, final Property property, final String value) {
@@ -142,11 +137,7 @@ final class VideoProbe {
                 }
             }
         }
-        // ffprobe tells the size as stored; ffmpeg turns the picture before it scales, and the viewer shows it turned:
-        // a phone video held upright is 1920x1080 with a rotation of 90 and has to count as 1080x1920
-        if (rotation % 180 == 90)
-            return new Info(height, width, duration, created);
-        return new Info(width, height, duration, created);
+        return new Info(width, height, duration, created, rotation % 180 == 90);
     }
 
     /** Width and height of the first video stream (empty if it cannot be read). */
