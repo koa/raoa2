@@ -6,7 +6,7 @@ use crate::{
         },
         DataAccess,
     },
-    pages::app::routing::{AdminRoute, AppRoute},
+    pages::app::routing::{AdminRoute, AlbumRoute, AppRoute},
     utils::{
         online::{is_online, listen_online, OnlineGuard},
         watch::{spawn_watch, WatchGuard},
@@ -154,6 +154,18 @@ impl Component for NavInfoProvider {
 fn is_albums(route: &AppRoute) -> bool {
     matches!(route, AppRoute::Home | AppRoute::Albums { .. } | AppRoute::Album { .. })
 }
+/// Pages that take the whole screen and so have no bottom tabs: the single view of a photo or video and the
+/// presentation window. Every other page keeps them (on a narrow screen they are the only navigation).
+fn full_screen(route: &AppRoute) -> bool {
+    matches!(
+        route,
+        AppRoute::Album {
+            view: AlbumRoute::Entry { .. },
+            ..
+        } | AppRoute::Presentation
+    )
+}
+
 fn is_admin_overview(route: &AppRoute) -> bool {
     matches!(
         route,
@@ -379,19 +391,7 @@ impl Component for BottomTabs {
     fn view(&self, ctx: &Context<Self>) -> Html {
         let info = &self.info;
         let route = &self.route;
-        // the photos get the whole screen in the albums and the single view
-        let top_level = route.as_ref().is_some_and(|r| {
-            matches!(
-                r,
-                AppRoute::Home
-                    | AppRoute::Albums { .. }
-                    | AppRoute::Overview
-                    | AppRoute::Admin {
-                        page: AdminRoute::Overview
-                    }
-            )
-        });
-        if !top_level {
+        if route.as_ref().is_some_and(full_screen) {
             return html! {};
         }
         let current = |check: fn(&AppRoute) -> bool| route.as_ref().is_some_and(check);
@@ -421,6 +421,49 @@ impl Component for BottomTabs {
                 </button>
             </nav>
             </>
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::full_screen;
+    use crate::pages::app::routing::{AdminRoute, AlbumRoute, AppRoute};
+
+    fn album(view: AlbumRoute) -> AppRoute {
+        AppRoute::Album {
+            id: "a".to_string(),
+            view,
+        }
+    }
+
+    #[test]
+    fn only_the_single_view_and_the_presentation_hide_the_tabs() {
+        let entry = album(AlbumRoute::Entry {
+            id: "e".to_string(),
+            filter: Default::default(),
+            info: None,
+        });
+        let grid = album(AlbumRoute::Grid {
+            filter: Default::default(),
+            select: None,
+            focus: None,
+        });
+        assert!(full_screen(&entry));
+        assert!(full_screen(&AppRoute::Presentation));
+        for route in [
+            grid,
+            album(AlbumRoute::Manage),
+            album(AlbumRoute::Results { class: None }),
+            AppRoute::Import,
+            AppRoute::Admin {
+                page: AdminRoute::Users,
+            },
+            AppRoute::Admin {
+                page: AdminRoute::Peers,
+            },
+        ] {
+            assert!(!full_screen(&route), "{route:?}");
         }
     }
 }
