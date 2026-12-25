@@ -35,7 +35,8 @@ data:
         loose=$(git count-objects -v | awk '/^count:/ {print $2}')
         packs=$(ls objects/pack/*.pack 2>/dev/null | wc -l)
         bitmaps=$(ls objects/pack/*.bitmap 2>/dev/null | wc -l)
-        packlist=$(ls objects/pack 2>/dev/null | md5sum | cut -d' ' -f1)
+        # without the leftovers of a dead repack (tmp_*), which are deleted below
+        packlist=$(ls objects/pack 2>/dev/null | grep -v '^tmp_' | md5sum | cut -d' ' -f1)
         now=$(date +%s)
         full=0; incremental=0; prune=0
         if [ "$packs" -gt "$max_packs" ] ||
@@ -68,12 +69,23 @@ data:
             echo "$name: transfer running, left for the next run"
             exit 0
         fi
+        # A repack that dies (a corrupt object, the job is killed) leaves its half written pack as tmp_pack_*: the size of
+        # what it had packed until then, for a full repack nearly the size of the repository. Only this job writes them (the
+        # viewer and the coordinator write their packs with JGit under other names), and it holds the lock, so they go.
+        rm -f objects/pack/tmp_pack_* objects/pack/tmp_idx_*
         if [ "$full" -eq 1 ]; then
             echo "$name: full repack (packs=$packs bitmaps=$bitmaps loose=$loose)"
-            git -c pack.window=0 repack -a -d -b || exit 1
-            git config raoa.repackState "$(ls objects/pack | md5sum | cut -d' ' -f1)"
+            if ! git -c pack.window=0 repack -a -d -b; then
+                rm -f objects/pack/tmp_pack_* objects/pack/tmp_idx_*
+                # not again every hour while the packs stay the same: a corrupt object fails the same way each time, after
+                # hours of reading. Once the packs change (the repository is fetched again, a new pack) it is tried again
+                git config raoa.repackState "$packlist"
+                echo "$name: full repack failed, not tried again until the packs change (git fsck --full shows why)"
+                exit 1
+            fi
+            git config raoa.repackState "$(ls objects/pack | grep -v '^tmp_' | md5sum | cut -d' ' -f1)"
         elif [ "$incremental" -eq 1 ]; then
-            git -c pack.window=0 repack -d -q || exit 1
+            git -c pack.window=0 repack -d -q || { rm -f objects/pack/tmp_pack_* objects/pack/tmp_idx_*; exit 1; }
             [ "$(ls objects/pack/*.pack | wc -l)" -ne "$packs" ] && echo "$name: packed new objects (packs=$packs)"
         fi
         if [ "$prune" -eq 1 ]; then
