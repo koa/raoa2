@@ -6,6 +6,10 @@
 - Body: why the change was needed and anything non-obvious, wrapped at ~72 columns.
 - Update this file in the same commit as the change it describes.
 - Commits by Claude end with the `Co-Authored-By: Claude …` trailer, without a session link.
+- Pushes are rare: each build costs a lot of GitHub Actions resources. Several Claude sessions work in this repository at
+  the same time; none of them pushes or asks to push until the user tells **one** session explicitly to push, when
+  everything is finished and ready for testing. That push takes along the commits of all sessions; an earlier approval
+  does not count again.
 - Push to `master` only when asked: every push runs `mvn deploy` in GitHub Actions
   (`.github/workflows/maven.yml`) and publishes snapshot Maven artifacts to Nexus, the images
   (jib) to `ghcr.io/koa/<module>` and the Helm chart to `oci://ghcr.io/koa/charts/raoa`.
