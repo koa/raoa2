@@ -2,7 +2,9 @@ package ch.bergturbenthal.raoa.coordinator.service.impl.repack;
 
 import ch.bergturbenthal.raoa.libs.service.impl.TransferLease;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,11 +32,13 @@ import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
+import org.eclipse.jgit.errors.CancelledException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.internal.storage.file.GC;
 import org.eclipse.jgit.internal.storage.file.Pack;
 import org.eclipse.jgit.internal.storage.pack.PackWriter;
+import org.eclipse.jgit.lib.EmptyProgressMonitor;
 import org.eclipse.jgit.lib.NullProgressMonitor;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -194,10 +198,18 @@ public class RepositoryRepacker {
         gc.setPackConfig(packConfig(repo));
         // keep every old pack: they go below, once the new one is known to be right
         gc.setPackExpire(Instant.EPOCH);
+        // a stop of the coordinator (a deployment) ends the repack at the next object instead of after hours
+        gc.setProgressMonitor(new EmptyProgressMonitor() {
+            @Override
+            public boolean isCancelled() {
+                return Thread.currentThread().isInterrupted();
+            }
+        });
         try {
             written = gc.repack();
         } catch (IOException | RuntimeException ex) {
-            rememberFailure(repo, packList);
+            if (!interrupted(ex))
+                rememberFailure(repo, packList);
             throw ex;
         }
         final List<Path> newPacks = written.stream().map(p -> p.getPackFile().toPath()).toList();
@@ -211,7 +223,8 @@ public class RepositoryRepacker {
             for (final Path pack : newPacks)
                 if (!before.contains(pack.getFileName().toString()))
                     deletePack(pack);
-            rememberFailure(repo, packList(packDir));
+            if (!interrupted(ex))
+                rememberFailure(repo, packList(packDir));
             throw ex;
         }
         final Set<String> kept = new HashSet<>();
@@ -295,6 +308,20 @@ public class RepositoryRepacker {
         config.setDeltaCompress(false);
         config.setBuildBitmaps(true);
         return config;
+    }
+
+    /**
+     * A repack that was stopped (the coordinator shuts down) did not fail: it is tried again at the next run, not only
+     * when the packs change.
+     */
+    static boolean interrupted(final Throwable failure) {
+        if (Thread.currentThread().isInterrupted())
+            return true;
+        for (Throwable t = failure; t != null; t = t.getCause())
+            if (t instanceof InterruptedException || t instanceof InterruptedIOException
+                    || t instanceof ClosedByInterruptException || t instanceof CancelledException)
+                return true;
+        return false;
     }
 
     /** Not again until the packs change: a corrupt object fails the same way every time, after hours of reading. */

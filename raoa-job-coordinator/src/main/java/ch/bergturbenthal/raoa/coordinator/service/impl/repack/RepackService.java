@@ -78,6 +78,10 @@ public class RepackService {
             return;
         }
         for (final Path repository : repositories) {
+            if (Thread.currentThread().isInterrupted()) {
+                log.info("Repack stopped");
+                return;
+            }
             final String name = root.toPath().relativize(repository).toString();
             try {
                 final RepositoryRepacker.Result result = repacker.repack(repository, Instant.now());

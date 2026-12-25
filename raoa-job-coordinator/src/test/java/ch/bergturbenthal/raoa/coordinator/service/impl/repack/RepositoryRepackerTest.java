@@ -216,6 +216,29 @@ class RepositoryRepackerTest {
     }
 
     @Test
+    void aStoppedFullRepackIsTriedAgainAtTheNextRun() throws IOException {
+        for (int i = 0; i < 6; i++) {
+            commit();
+            repack();
+        }
+        final List<String> before = packs();
+        final RepositoryRepacker stopped = repacker(pack -> {
+            // the coordinator shuts down while the new pack is checked
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("stopped");
+        });
+        try {
+            assertThrows(IllegalStateException.class, () -> stopped.repack(repository, Instant.now()));
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(before, packs());
+        assertTrue(repack().isFull(), "not remembered as failed");
+        assertEquals(1, packs().size());
+        assertAllObjectsReadable();
+    }
+
+    @Test
     void newObjectsInAPackWithAFlippedBitStayLoose() throws IOException {
         commit();
         repack();
