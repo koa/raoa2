@@ -13,7 +13,7 @@ public interface AlbumDataRepository extends ReactiveCrudRepository<AlbumData, U
     Flux<AlbumData> findByEntryCountGreaterThan(int count);
 
     /**
-     * Every album of the index with the timestamp it is sorted by ({@link AlbumData#getCreateTime()}; null for an album
+     * Every album of the index with the timestamp it is sorted by ({@code AlbumData.createTime}; null for an album
      * without photos): what an instance offers to a paired one ({@code AlbumHead.offered}). An index that cannot be
      * read is an error, not an empty map.
      */
