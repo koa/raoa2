@@ -6,6 +6,7 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.Value;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.elasticsearch.annotations.Document;
 import org.springframework.data.elasticsearch.annotations.Field;
 import org.springframework.data.elasticsearch.annotations.FieldType;
@@ -50,5 +51,24 @@ public class CommitJob {
         UUID fileId;
         String filename;
         long size;
+        /**
+         * The git object id of the file in the album, after the commit read back and checked against its content (null
+         * before that, and in jobs of older versions): the client compares it with the file on the device before it
+         * deletes that.
+         */
+        @Field(type = FieldType.Keyword)
+        String objectId;
+
+        public ImportFile(final UUID fileId, final String filename, final long size) {
+            this(fileId, filename, size, null);
+        }
+
+        @PersistenceCreator
+        public ImportFile(final UUID fileId, final String filename, final long size, final String objectId) {
+            this.fileId = fileId;
+            this.filename = filename;
+            this.size = size;
+            this.objectId = objectId;
+        }
     }
 }

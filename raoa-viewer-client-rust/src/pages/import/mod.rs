@@ -2,7 +2,7 @@
 //! deleted from the device. Needs the file system access api (Chromium).
 
 use crate::utils::{
-    fs,
+    fs, git_id,
     shared::{self, SharedError},
 };
 mod upload;
@@ -90,10 +90,56 @@ enum Notice {
     NoWritePermission,
     #[error("{file}: {error}")]
     DeleteFailed { file: Box<str>, error: FsError },
+    #[error("{0}")]
+    Kept(Kept),
     #[error("Album {0} erstellt")]
     AlbumCreated(Box<str>),
     #[error("Das Album konnte nicht erstellt werden (fehlende Berechtigung?)")]
     AlbumNotCreated,
+}
+
+/// Files that were not deleted because their copy in the album is not known to be the same.
+#[derive(Debug, Default)]
+struct Kept {
+    /// the id of the file on the device is not the one the server read back
+    differs: Vec<Box<str>>,
+    /// the file on the device could not be read
+    unreadable: Vec<(Box<str>, FsError)>,
+    /// the server has no checked copy: committed by an older version, or the import did not take the file
+    not_checked: Vec<Box<str>>,
+}
+
+impl Kept {
+    fn is_empty(&self) -> bool {
+        self.differs.is_empty() && self.unreadable.is_empty() && self.not_checked.is_empty()
+    }
+}
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut parts = Vec::new();
+        if !self.differs.is_empty() {
+            parts.push(format!(
+                "Weicht von der Kopie im Album ab, bitte nochmals importieren: {}",
+                self.differs.join(", ")
+            ));
+        }
+        if !self.unreadable.is_empty() {
+            let files: Vec<String> = self
+                .unreadable
+                .iter()
+                .map(|(file, e)| format!("{file} ({e})"))
+                .collect();
+            parts.push(format!("Konnte nicht gelesen werden: {}", files.join(", ")));
+        }
+        if !self.not_checked.is_empty() {
+            parts.push(format!(
+                "Keine geprüfte Kopie im Album (mit einer älteren Version committet oder vom Server nicht übernommen), bitte im Album nachsehen und von Hand löschen: {}",
+                self.not_checked.join(", ")
+            ));
+        }
+        write!(f, "Auf dem Gerät geblieben. {}", parts.join(". "))
+    }
 }
 
 fn join(failed: &[FailedUpload]) -> String {
@@ -356,6 +402,7 @@ async fn upload_pending(ctx: &Ctx, pending: VecDeque<(fs::FoundFile, File)>) -> 
                                     suggested_album: album,
                                     source_file: item.file,
                                     source_directory: item.directory,
+                                    object_id: None,
                                 };
                                 ctx.save(std::slice::from_ref(&entry)).await;
                                 stored_names.borrow_mut().push(entry.filename.clone());
@@ -536,7 +583,11 @@ async fn poll(ctx: Ctx) {
                     Some(import_poll_commit::CommitPhase::FAILED) => Phase::Failed,
                     _ => Phase::Unknown,
                 };
-                let done: HashSet<Box<str>> = state.files.into_iter().map(|f| f.file_id.into()).collect();
+                let done: HashMap<Box<str>, Option<Box<str>>> = state
+                    .files
+                    .into_iter()
+                    .map(|f| (f.file_id.into(), f.object_id.map(Box::from)))
+                    .collect();
                 let mut changed = Vec::new();
                 ctx.update(|m| {
                     for file in m
@@ -545,9 +596,10 @@ async fn poll(ctx: Ctx) {
                         .filter(|f| f.commit_enqueued.as_deref() == Some(&*job))
                     {
                         match phase {
-                            Phase::Done if done.contains(&file.file_id) => {
+                            Phase::Done if done.contains_key(&file.file_id) => {
                                 file.commit_enqueued = None;
                                 file.committed = true;
+                                file.object_id = done.get(&file.file_id).cloned().flatten();
                                 changed.push(file.clone());
                             }
                             // the next commit may try these files again
@@ -589,9 +641,30 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
         .filter(|f| f.suggested_album == album && f.committed && from_directory(f))
         .cloned()
         .collect();
-    ctx.update(|m| m.busy = Some("Lösche …"));
+    ctx.update(|m| m.busy = Some("Prüfe und lösche …"));
     let mut removed = Vec::new();
+    let mut kept = Kept::default();
     for file in &files {
+        // the server read the file back from the album; the copy on the device must be the same, byte for byte
+        let Some(stored) = file.object_id.as_deref() else {
+            kept.not_checked.push(file.filename.clone());
+            continue;
+        };
+        let local = match fs::get_file(&file.source_file).await {
+            Ok(local) => git_id::of_file(&local).await,
+            Err(e) => Err(e),
+        };
+        match local {
+            Ok(id) if &*id == stored => {}
+            Ok(_) => {
+                kept.differs.push(file.filename.clone());
+                continue;
+            }
+            Err(error) => {
+                kept.unreadable.push((file.filename.clone(), error));
+                continue;
+            }
+        }
         if !fs::request_write(&file.source_directory).await {
             ctx.say(Notice::NoWritePermission);
             break;
@@ -606,6 +679,9 @@ async fn delete_committed(ctx: Ctx, album: Box<str>) {
                 break;
             }
         }
+    }
+    if !kept.is_empty() {
+        ctx.say(Notice::Kept(kept));
     }
     if let Err(e) = ctx.access.storage().await.remove_uploaded_files(&removed).await {
         ctx.say(Notice::StoreUploads(e));

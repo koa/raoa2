@@ -126,6 +126,52 @@ class BareAlbumListTest {
         assertEquals(List.of("a.jpg", "b.jpg"), names.stream().filter(n -> n.endsWith(".jpg")).toList());
     }
 
+    /**
+     * What the commit job of the coordinator does with every uploaded file: import it, read it back from the album and
+     * compute the id from the stored content; a stored file that changed after it was written is refused.
+     */
+    @Test
+    void anImportedFileIsReadBackAndChecked() throws Exception {
+        final UUID id = albumList.createAlbum(List.of("2024", "check")).block(Duration.ofSeconds(30));
+        // a real photo: the import takes only files with a time of recording
+        final byte[] content;
+        try (var in = getClass().getResourceAsStream("/2019-06-29-08-44-24-_DSC0742.JPG")) {
+            content = in.readAllBytes();
+        }
+        final Path upload = Files.write(root.resolve("upload.tmp"), content);
+        final var importer = albumList.createImporter(ch.bergturbenthal.raoa.libs.service.Updater.CommitContext
+                .builder().message("test").username("test").email("test@example.com").build());
+
+        final var imported = importer.importFileIntoRepository(upload, "IMG_0001.JPG", id)
+                .block(Duration.ofSeconds(30));
+        assertNotNull(imported);
+        final org.eclipse.jgit.lib.ObjectId objectId = imported.getT2();
+        // the id that git gives the content (and the client computes from the file on the device)
+        assertEquals(new org.eclipse.jgit.lib.ObjectInserter.Formatter().idFor(org.eclipse.jgit.lib.Constants.OBJ_BLOB,
+                content), objectId);
+        final var album = albumList.getAlbum(id).block(Duration.ofSeconds(30));
+        assertTrue(StoredObjectCheck.matches(album.readObject(objectId).block(Duration.ofSeconds(30)), objectId));
+
+        // a few bytes of the stored object changed, as bad memory did to a pack
+        final File loose = albumDirectory(id).resolve("objects").resolve(objectId.name().substring(0, 2))
+                .resolve(objectId.name().substring(2)).toFile();
+        loose.setWritable(true);
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(loose, "rw")) {
+            file.seek(file.length() / 2);
+            file.write(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+        }
+        // JGit refuses it already when it opens the object (or the check, when the damage is further on)
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> StoredObjectCheck.matches(
+                albumList.getAlbum(id).block(Duration.ofSeconds(30)).readObject(objectId).block(Duration.ofSeconds(30)),
+                objectId));
+    }
+
+    private Path albumDirectory(final UUID id) throws Exception {
+        try (var paths = Files.walk(root)) {
+            return paths.filter(p -> p.getFileName().toString().equals("check.git")).findFirst().orElseThrow();
+        }
+    }
+
     @Test
     void autoaddLinesAreReadTolerantly() {
         assertTrue(BareGitAccess.parseAutoaddLine("2024-05-01").isPresent());

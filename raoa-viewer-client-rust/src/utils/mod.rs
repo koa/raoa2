@@ -1,5 +1,6 @@
 pub mod availability;
 pub mod fs;
+pub mod git_id;
 pub mod live;
 pub mod locale;
 pub mod online;

@@ -86,6 +86,17 @@
   directories. A repository whose metadata cannot be read is skipped (warning) until the next full scan.
 - An upload without a matching album reads the autoadd index again (at most every 15 s, `BareAlbumList.albumOf`) and
   `ImportController` answers it with an `UploadResult` without album (no empty 200); the import page lists such files.
+- Check of an import before the original is deleted (the device's memory card is often the only other copy): the commit job (`Poller.executeCommit`)
+  reads every imported object back from the album right after writing it (`GitAccess.readObject`, `StoredObjectCheck`: the id is computed from the
+  stored content; JGit itself only hashes what it gets and never looks at the disk) and fails the job before the commit if it differs or cannot be read
+  (a corrupt object already fails when JGit opens it). Reason: a mobile instance with bad memory wrote a pack whose bytes changed after JGit had
+  hashed them (btrfs saw nothing, the checksum was made over the wrong bytes). The id goes into `CommitJob.ImportFile.objectId` (GraphQL
+  `ImportingFile.objectId`, only on `DONE`); the new client stores it with the upload (`UploadedFile.object_id`) and deletes a file on the device only
+  after reading it there again and computing the same git id (`utils/git_id.rs`, SHA-1 of `blob <size>\0` + content in pieces of 8 MiB, crate
+  `sha1_smol`). A file that differs, cannot be read or has no id (committed by an older version, or not taken by the import: a file without a time of
+  recording is skipped silently and the job still ends `DONE`) stays on the device and is named in one message (`Kept`). The classic client still
+  deletes without this check. Not covered: damage after the import (a later repack): that needs the second instance. `BareAlbumListTest.anImportedFileIsReadBackAndChecked`,
+  `StoredObjectCheckTest`, `CommitJobTest` (old jobs without the field), `git_id` tests (ids of `git hash-object`).
 - `docs/ereignisse-zwischen-pods.md` lists every event that one pod has to tell another and that is passed on only by
   polling or cache expiry today (new album, autoadd, new album version, commit jobs, users); keep it in step when such a
   cache or poll is added or changed, it is the requirement list for a later messaging solution.

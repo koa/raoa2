@@ -103,7 +103,9 @@ Benutzer und Gruppen verwalten (Admin). Rollen laut `UserPermissions`: `isRegist
 - Neuer Client (`pages/import/`): dasselbe mit Unterschieden: der Upload geht über `XMLHttpRequest` (Fortschritt), die
   Fortschrittsanzeige zählt nur die neu zu sendenden Dateien, eine Datei mit abweichender Grösse in der Antwort gilt als
   fehlgeschlagen, ein fehlgeschlagener Commit (`FAILED`) wird gemeldet und lässt die Dateien erneut committen, und „Löschen“
-  fragt vorher nach und bittet den Browser um Schreibrechte auf das Verzeichnis. Die Upload-Liste liegt im Object Store
+  fragt vorher nach und bittet den Browser um Schreibrechte auf das Verzeichnis. Gelöscht wird eine Datei nur, wenn ihre
+  Git-ID (neu von der Karte gelesen) gleich der ist, die der Server nach dem Import aus dem Album zurückgelesen und geprüft hat
+  (`ImportingFile.objectId`); sonst bleibt sie auf dem Gerät und wird gemeldet. Die Upload-Liste liegt im Object Store
   `uploaded_files` der Datenbank `photos` (Version 3). Die Handles der File System Access API werden über `js_sys`
   aufgerufen (web-sys kennt sie nur als instabile API).
 

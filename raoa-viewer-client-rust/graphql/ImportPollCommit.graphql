@@ -8,6 +8,7 @@ query ImportPollCommit($id: ID!) {
         totalStepCount
         files {
             fileId
+            objectId
         }
     }
 }

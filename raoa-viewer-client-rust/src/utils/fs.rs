@@ -206,7 +206,7 @@ pub async fn remove_entry(directory: &JsValue, name: &str) -> Result<(), FsError
     }
 }
 
-fn describe(error: &JsValue) -> FsError {
+pub(crate) fn describe(error: &JsValue) -> FsError {
     let message = get_string(error, "message");
     FsError::Browser(if message.is_empty() {
         format!("{error:?}").into()

@@ -177,6 +177,8 @@ type ImportingFile {
     fileId: ID!
     filename: String!
     size: Int!
+    "git object id of the file in the album, read back from the disk and checked after the import (null before DONE and in older jobs); the client compares it with the file on the device before deleting that"
+    objectId: String
 }
 
 enum CommitPhase {

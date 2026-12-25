@@ -19,6 +19,7 @@ import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.ThumbnailFilenameService;
 import ch.bergturbenthal.raoa.libs.service.Updater;
 import ch.bergturbenthal.raoa.libs.service.UploadFilenameService;
+import ch.bergturbenthal.raoa.libs.service.impl.StoredObjectCheck;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -41,17 +42,20 @@ import reactor.util.function.Tuples;
 import reactor.util.retry.Retry;
 
 import java.io.File;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -433,6 +437,7 @@ public class Poller {
                             .message("Import " + fileCount + " files").build());
 
             final CommitJob.CommitJobBuilder stateBuilder = job.toBuilder();
+            final Map<UUID, String> objectIds = new ConcurrentHashMap<>();
             return Flux.concat(Flux.fromIterable(job.getFiles()).index()
                     // .log("source file")
                     .flatMap(TupleUtils.function((index, file) -> {
@@ -451,17 +456,28 @@ public class Poller {
                         }
                         return importer
                                 .importFileIntoRepository(tempUploadFile.toPath(), file.getFilename(), job.getAlbumId())
+                                .flatMap(imported -> checkStored(imported.getT1(), imported.getT2(), file.getFilename())
+                                        .doOnSuccess(
+                                                ignored -> objectIds.put(file.getFileId(), imported.getT2().name()))
+                                        .thenReturn(imported))
                                 .map(ignoredResult -> stateBuilder.currentPhase(CommitJob.State.ADD_FILES)
                                         .currentStep(index.intValue()).totalStepCount(fileCount)
                                         .lastModified(Instant.now()).build())
                                 .doOnError(ex -> log.warn("Cannot import file " + file.getFilename(), ex));
-                    }), 1).doFinally(signal -> log.info("imported all files " + signal)),
-                    Flux.just(stateBuilder.currentPhase(CommitJob.State.WRITE_TREE).totalStepCount(0).currentStep(0)
-                            .lastModified(Instant.now()).build()),
+                    }), 1).doFinally(signal -> log
+                            .info("imported all files " + signal)),
+                    Flux.just(
+                            stateBuilder
+                                    .currentPhase(
+                                            CommitJob.State.WRITE_TREE)
+                                    .totalStepCount(0).currentStep(0).lastModified(Instant.now()).build()),
                     importer.commitAll()
                             // .log("commit all")
-                            .map(ok -> stateBuilder.currentPhase(ok ? CommitJob.State.DONE : CommitJob.State.FAILED)
-                                    .totalStepCount(0).currentStep(0).lastModified(Instant.now()).build()))
+                            .map(ok -> (ok
+                                    ? stateBuilder.currentPhase(CommitJob.State.DONE)
+                                            .files(withObjectIds(job.getFiles(), objectIds))
+                                    : stateBuilder.currentPhase(CommitJob.State.FAILED)).totalStepCount(0)
+                                            .currentStep(0).lastModified(Instant.now()).build()))
                     .onErrorResume(ex -> {
                         log.error("Cannot complete import " + job.getCommitJobId(), ex);
                         return Mono.just(
@@ -469,5 +485,33 @@ public class Poller {
                     }).publishOn(Schedulers.boundedElastic()).doFinally(signal -> importer.close().subscribe(never -> {
                     }, ex -> log.warn("Cannot close importer")));
         });
+    }
+
+    /**
+     * Reads the object that was just written back from the album and computes its id from the stored content: a file
+     * that was written wrong (bad memory of the server) fails the job before the commit, while the original is still on
+     * the device. The id goes to the client, which compares it with the file there before deleting it.
+     */
+    private Mono<Void> checkStored(final UUID albumId, final ObjectId objectId, final String filename) {
+        return albumList.getAlbum(albumId).flatMap(album -> album.readObject(objectId))
+                .switchIfEmpty(Mono.error(() -> new IllegalStateException(
+                        "Imported file " + filename + " (" + objectId.name() + ") is not in album " + albumId)))
+                .publishOn(Schedulers.boundedElastic()).flatMap(loader -> {
+                    try {
+                        if (StoredObjectCheck.matches(loader, objectId))
+                            return Mono.<Void> empty();
+                        return Mono.error(new IllegalStateException("Imported file " + filename
+                                + " is stored with other content than its id " + objectId.name()));
+                    } catch (IOException e) {
+                        return Mono.error(new IllegalStateException(
+                                "Imported file " + filename + " (" + objectId.name() + ") cannot be read back", e));
+                    }
+                });
+    }
+
+    static List<CommitJob.ImportFile> withObjectIds(final List<CommitJob.ImportFile> files,
+            final Map<UUID, String> objectIds) {
+        return files.stream().map(file -> new CommitJob.ImportFile(file.getFileId(), file.getFilename(), file.getSize(),
+                objectIds.get(file.getFileId()))).toList();
     }
 }

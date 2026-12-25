@@ -479,6 +479,9 @@ pub struct UploadedFile {
     pub suggested_album: Box<str>,
     pub source_file: JsValue,
     pub source_directory: JsValue,
+    /// git id of the file in its album, read back and checked by the server after the commit; deleting the file
+    /// on the device needs it to be the id of the file there (none: committed by an older version, not checked)
+    pub object_id: Option<Box<str>>,
 }
 
 impl UploadedFile {
@@ -501,6 +504,13 @@ impl UploadedFile {
         set("suggested_album", JsValue::from_str(&self.suggested_album));
         set("source_file", self.source_file.clone());
         set("source_directory", self.source_directory.clone());
+        set(
+            "object_id",
+            self.object_id
+                .as_deref()
+                .map(JsValue::from_str)
+                .unwrap_or(JsValue::NULL),
+        );
         object.into()
     }
 
@@ -515,6 +525,7 @@ impl UploadedFile {
             suggested_album: get("suggested_album")?.as_string()?.into(),
             source_file: get("source_file")?,
             source_directory: get("source_directory")?,
+            object_id: get("object_id").and_then(|v| v.as_string()).map(Box::from),
         })
     }
 }
