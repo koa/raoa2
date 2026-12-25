@@ -29,7 +29,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -69,12 +68,13 @@ public class PeerSyncService {
     private final TransferLease lease = new TransferLease();
     private final Map<String, AtomicInteger> albumGauges = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> successGauges = new ConcurrentHashMap<>();
-    /** pairings with a run in progress: a second run (news arrives while the round is running) waits */
-    private final Set<UUID> running = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Instant> lastStart = new ConcurrentHashMap<>();
     /** per pairing: the commit that this instance fetched from it for an album, so that it does not tell it back */
     private final Map<UUID, Map<UUID, String>> fetchedFrom = new ConcurrentHashMap<>();
-    /** the runs going on now, for the sign of life ({@link PeerSyncState#getRunningSeen()}) */
+    /**
+     * the runs going on now, per pairing: a second run (news arrives while the round is running) waits, and the sign of
+     * life ({@link PeerSyncState#getRunningSeen()}) is written for each
+     */
     private final Map<UUID, RunProgress> active = new ConcurrentHashMap<>();
     /** a sign of life and the result of the same run are never written at the same time */
     private final Object stateWrite = new Object();
@@ -179,13 +179,15 @@ public class PeerSyncService {
 
     /** @return the result, empty if a run with this pairing is in progress */
     private Optional<PeerSyncState> trySync(final Peer peer) {
-        if (!running.add(peer.getId()))
+        final RunProgress run = new RunProgress(clock.instant());
+        if (active.putIfAbsent(peer.getId(), run) != null)
             return Optional.empty();
         try {
-            lastStart.put(peer.getId(), clock.instant());
-            return Optional.of(sync(peer));
+            lastStart.put(peer.getId(), run.since);
+            return Optional.of(sync(peer, run));
         } finally {
-            running.remove(peer.getId());
+            // also when the run ends with an error that is not caught: the sign of life must stop
+            active.remove(peer.getId(), run);
         }
     }
 
@@ -223,47 +225,50 @@ public class PeerSyncService {
                 .runningTotal(run.total).build();
     }
 
-    /** One run with one pairing; the result is stored and returned. */
+    /**
+     * One run with one pairing; the result is stored and returned.
+     *
+     * @throws IllegalStateException
+     *             a run with this pairing is going on
+     */
     public PeerSyncState sync(final Peer peer) {
-        final Instant start = clock.instant();
+        return trySync(peer).orElseThrow(
+                () -> new IllegalStateException("A synchronization with " + peer.getName() + " is going on"));
+    }
+
+    private PeerSyncState sync(final Peer peer, final RunProgress run) {
+        final Instant start = run.since;
         final Timer.Sample sample = Timer.start(meterRegistry);
         final PeerSyncState previous = Optional
                 .ofNullable(peerService.findSyncState(peer.getId()).block(Duration.ofSeconds(30)))
                 .map(PeerSyncState::finished).orElse(null);
-        final RunProgress run = new RunProgress(start);
         try {
             synchronized (stateWrite) {
                 peerService.saveSyncState(running(
                         previous == null ? PeerSyncState.builder().peerId(peer.getId()) : previous.toBuilder(), run))
                         .block(Duration.ofSeconds(30));
-                active.put(peer.getId(), run);
             }
         } catch (RuntimeException e) {
             // only the display suffers
             log.warn("Cannot tell that the synchronization with {} started", peer.getName(), e);
         }
+        PeerSyncState state;
         try {
-            PeerSyncState state;
-            try {
-                state = doSync(peer, previous, start, run);
-            } catch (PeerAlbumsClient.ProblemException e) {
-                log.warn("Cannot synchronize with {}: {} ({})", peer.getName(), e.getProblem(), e.getMessage());
-                state = problem(peer, previous, start, e.getProblem());
-            } catch (RuntimeException e) {
-                log.warn("Cannot synchronize with {}", peer.getName(), e);
-                state = problem(peer, previous, start,
-                        e instanceof NotConfigured ? Problem.NOT_CONFIGURED : Problem.ERROR);
-            }
-            sample.stop(Timer.builder("raoa.sync.run").description("Duration of a run with one paired instance")
-                    .tag("peer", peer.getName()).register(meterRegistry));
-            publish(peer, state);
-            synchronized (stateWrite) {
-                active.remove(peer.getId());
-                return peerService.saveSyncState(state.finished()).block(Duration.ofSeconds(30));
-            }
-        } finally {
-            // also when the run ends with an error that is not caught: the sign of life must stop
-            active.remove(peer.getId());
+            state = doSync(peer, previous, start, run);
+        } catch (PeerAlbumsClient.ProblemException e) {
+            log.warn("Cannot synchronize with {}: {} ({})", peer.getName(), e.getProblem(), e.getMessage());
+            state = problem(peer, previous, start, e.getProblem());
+        } catch (RuntimeException e) {
+            log.warn("Cannot synchronize with {}", peer.getName(), e);
+            state = problem(peer, previous, start, e instanceof NotConfigured ? Problem.NOT_CONFIGURED : Problem.ERROR);
+        }
+        sample.stop(Timer.builder("raoa.sync.run").description("Duration of a run with one paired instance")
+                .tag("peer", peer.getName()).register(meterRegistry));
+        publish(peer, state);
+        synchronized (stateWrite) {
+            // no sign of life after the result
+            active.remove(peer.getId(), run);
+            return peerService.saveSyncState(state.finished()).block(Duration.ofSeconds(30));
         }
     }
 

@@ -274,6 +274,27 @@ class PeerSyncServiceTest {
     }
 
     @Test
+    void aSecondRunWithTheSamePairingIsRefusedWhileTheFirstGoesOn() throws Exception {
+        remoteAlbum("2026/one");
+        final PeerSyncService service = service(cipher);
+        final List<Throwable> refused = new ArrayList<>();
+        whileAsking = () -> {
+            try {
+                service.sync(peer);
+            } catch (IllegalStateException e) {
+                refused.add(e);
+            }
+        };
+
+        service.sync(peer);
+
+        assertEquals(1, refused.size(), "the second run did not start");
+        whileAsking = () -> {
+        };
+        assertEquals(1, service.sync(peer).getInSync(), "after the end of the first one a run starts again");
+    }
+
+    @Test
     void aRunOfADeadCoordinatorIsShownAsSuchAndGoneWithTheNextRun() throws Exception {
         final Instant old = Instant.now().minus(Duration.ofHours(2));
         final PeerSyncState left = PeerSyncState.builder().peerId(peer.getId()).lastRun(old).inSync(4).runningSince(old)
