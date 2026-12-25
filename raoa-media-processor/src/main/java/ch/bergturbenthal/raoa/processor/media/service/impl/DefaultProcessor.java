@@ -416,7 +416,6 @@ public class DefaultProcessor implements Processor {
         return true;
     }
 
-    /** Size of a video for the target size: never larger than the source; without a size the width is the target. */
     /**
      * Where the still image of a video is taken: at a third of it, in seconds as ffmpeg reads them ({@code -ss}). Not
      * through {@code NumberFormat}: that writes a decimal comma in German and a thousands separator from 1000 s on
@@ -426,6 +425,7 @@ public class DefaultProcessor implements Processor {
         return String.format(java.util.Locale.ROOT, "%.3f", duration.toMillis() / 3000.0);
     }
 
+    /** Size of a video for the target size: never larger than the source; without a size the width is the target. */
     static String videoScale(final int size, final Optional<Integer> width, final Optional<Integer> height) {
         return width.flatMap(w -> height.map(h -> {
             int targetLength = Math.min(size, Math.max(w, h));

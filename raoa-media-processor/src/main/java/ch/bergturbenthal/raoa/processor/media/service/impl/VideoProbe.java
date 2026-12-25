@@ -6,9 +6,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -18,7 +21,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
@@ -141,15 +149,10 @@ final class VideoProbe {
         return new Info(width, height, duration, created, rotation % 180 == 90);
     }
 
-    /** Width and height of the first video stream (empty if it cannot be read). */
-    static Optional<int[]> size(final File file) {
-        final Info info = probe(file);
-        if (info.width().isPresent() && info.height().isPresent())
-            return Optional.of(new int[] { info.width().get(), info.height().get() });
-        return Optional.empty();
-    }
-
-    /** What exiftool asks of the camera (names of the tags, numbers as numbers, the time as `yyyy-MM-ddTHH:mm:ss`). */
+    /**
+     * What exiftool asks of the camera (`#`: numbers as numbers; the time as exiftool writes it, see
+     * {@link #localTime}).
+     */
     private static final List<String> EXIF_TAGS = List.of("-DateTimeOriginal", "-Make", "-Model", "-LensModel",
             "-FocalLength#", "-FocalLengthIn35mmFormat#", "-FNumber#", "-ExposureTime#", "-ISO#", "-GPSLatitude#",
             "-GPSLongitude#");
@@ -196,7 +199,7 @@ final class VideoProbe {
         return tags;
     }
 
-    private static final java.util.regex.Pattern EXIF_TIME = java.util.regex.Pattern
+    private static final Pattern EXIF_TIME = Pattern
             .compile("(\\d{4}):(\\d{2}):(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?\\s*(Z|[+-]\\d{2}:?\\d{2})?");
 
     /**
@@ -207,22 +210,22 @@ final class VideoProbe {
      * Switzerland in May said +00:00), so its time is the local time like before.
      */
     static Optional<String> localTime(final String value, final ZoneId zone) {
-        final java.util.regex.Matcher m = EXIF_TIME.matcher(value.trim());
+        final Matcher m = EXIF_TIME.matcher(value.trim());
         if (!m.matches())
             return Optional.empty();
         try {
-            final java.time.LocalDateTime local = java.time.LocalDateTime.of(Integer.parseInt(m.group(1)),
-                    Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)),
-                    Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
+            final LocalDateTime local = LocalDateTime.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
+                    Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)),
+                    Integer.parseInt(m.group(6)));
             final String offset = m.group(7);
             if (offset == null || offset.equals("Z"))
                 return Optional.of(LOCAL.format(local));
-            final java.time.ZoneOffset zoneOffset = java.time.ZoneOffset
+            final ZoneOffset zoneOffset = ZoneOffset
                     .of(offset.length() == 5 ? offset.substring(0, 3) + ":" + offset.substring(3) : offset);
             if (zoneOffset.getTotalSeconds() == 0)
                 return Optional.of(LOCAL.format(local));
             return Optional.of(LOCAL.format(local.atOffset(zoneOffset).atZoneSameInstant(zone)));
-        } catch (java.time.DateTimeException | NumberFormatException e) {
+        } catch (DateTimeException | NumberFormatException e) {
             // 0000:00:00 00:00:00 and the like: no time
             return Optional.empty();
         }
@@ -251,8 +254,7 @@ final class VideoProbe {
             return Optional.of(Instant.parse(value));
         } catch (DateTimeParseException e) {
             try {
-                return Optional.of(
-                        java.time.LocalDateTime.parse(value.replace(' ', 'T')).atZone(ZoneId.of("UTC")).toInstant());
+                return Optional.of(LocalDateTime.parse(value.replace(' ', 'T')).atZone(ZoneId.of("UTC")).toInstant());
             } catch (DateTimeParseException ex) {
                 return Optional.empty();
             }
@@ -274,8 +276,7 @@ final class VideoProbe {
             log.debug("Cannot run {}: {}", command[0], e.getMessage());
             return Optional.empty();
         }
-        final java.util.concurrent.FutureTask<byte[]> output = new java.util.concurrent.FutureTask<>(
-                () -> process.getInputStream().readAllBytes());
+        final FutureTask<byte[]> output = new FutureTask<>(() -> process.getInputStream().readAllBytes());
         Thread.ofVirtual().name("probe-output").start(output);
         try {
             if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
@@ -289,7 +290,7 @@ final class VideoProbe {
             Thread.currentThread().interrupt();
             process.destroyForcibly();
             return Optional.empty();
-        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        } catch (ExecutionException | TimeoutException e) {
             log.debug("Cannot read the output of {}: {}", command[0], e.getMessage());
             process.destroyForcibly();
             return Optional.empty();

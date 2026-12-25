@@ -33,25 +33,4 @@ class VideoScaleTest {
     void withoutASizeTheTargetWidthIsUsed() {
         assertEquals("800:-1", DefaultProcessor.videoScale(800, Optional.empty(), Optional.empty()));
     }
-
-    @Test
-    void probesTheSizeOfAVideoWhenFfprobeIsInstalled() throws Exception {
-        final var dir = java.nio.file.Files.createTempDirectory("probe");
-        final var file = dir.resolve("t.mp4").toFile();
-        boolean made;
-        try {
-            final Process p = new ProcessBuilder("ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:d=1",
-                    file.getAbsolutePath()).redirectErrorStream(true).start();
-            p.getInputStream().readAllBytes();
-            made = p.waitFor() == 0;
-        } catch (java.io.IOException ex) {
-            made = false;
-        }
-        org.junit.jupiter.api.Assumptions.assumeTrue(made, "no ffmpeg");
-        final var size = VideoProbe.size(file).orElseThrow();
-        assertEquals(320, size[0]);
-        assertEquals(180, size[1]);
-        file.delete();
-        dir.toFile().delete();
-    }
 }
