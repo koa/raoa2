@@ -149,7 +149,10 @@ impl Component for Overview {
                     <CardTitle>{"Weiteres"}</CardTitle>
                     <CardBody>
                         <List r#type={ListType::Bordered}>
-                            {for [link(AppRoute::Presentation, "Präsentationsfenster (zweites Fenster für den Beamer)")]}
+                            {for [
+                                link(AppRoute::Presentation, "Präsentationsfenster (zweites Fenster für den Beamer)"),
+                                link(AppRoute::Cast, "Chromecast (Fotos und Videos auf dem Fernseher zeigen)"),
+                            ]}
                         </List>
                     </CardBody>
                 </Card>
