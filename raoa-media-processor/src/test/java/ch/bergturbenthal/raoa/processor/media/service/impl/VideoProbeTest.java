@@ -222,6 +222,21 @@ class VideoProbeTest {
     }
 
     @Test
+    void aValueThatTikaUtilCannotReadCountsAsMissing() throws Exception {
+        Assumptions.assumeTrue(has("ffprobe", "-version") && has("ffmpeg", "-version") && has("exiftool", "-ver"),
+                "no ffprobe, ffmpeg or exiftool");
+        final File file = camcorderVideo();
+        final Metadata metadata = new Metadata();
+        metadata.set(XMPDM.DURATION, "unknown");
+        metadata.set(TikaCoreProperties.CREATED, "sometime");
+        VideoProbe.complete(file, metadata, TimeZone.getTimeZone("Europe/Zurich"));
+        // the unreadable texts are replaced by what ffprobe and exiftool found
+        assertEquals(true, TikaUtil.extractVideoDuration(metadata).orElseThrow().toSeconds() >= 2);
+        assertEquals(java.util.Optional.of(java.time.Instant.parse("2013-05-26T12:00:26Z")),
+                TikaUtil.extractCreateTime(metadata, TimeZone.getTimeZone("Europe/Zurich")));
+    }
+
+    @Test
     void keepsWhatTikaFound() throws Exception {
         Assumptions.assumeTrue(has("ffprobe", "-version"), "no ffprobe");
         final Metadata metadata = new Metadata();

@@ -1,5 +1,6 @@
 package ch.bergturbenthal.raoa.processor.media.service.impl;
 
+import ch.bergturbenthal.raoa.libs.util.TikaUtil;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -55,11 +56,11 @@ final class VideoProbe {
 
     /** Fills what is missing in the metadata of a video. */
     static void complete(final File file, final Metadata metadata, final TimeZone zone) {
-        final boolean noSize = metadata.get(TIFF.IMAGE_WIDTH) == null && metadata.get("Image Width") == null;
-        final boolean noDuration = metadata.get(XMPDM.DURATION) == null && metadata.get("Media Duration") == null;
-        final boolean noTime = metadata.get(TikaCoreProperties.CREATED) == null
-                && metadata.get("Media Create Date") == null;
-        final boolean noCamera = metadata.get(TIFF.EQUIPMENT_MAKE) == null && metadata.get("Make") == null;
+        // missing = what TikaUtil, which reads the metadata later, cannot find (it knows the keys of every parser)
+        final boolean noSize = TikaUtil.extractWidth(metadata).isEmpty() && TikaUtil.extractHeight(metadata).isEmpty();
+        final boolean noDuration = TikaUtil.extractVideoDuration(metadata).isEmpty();
+        final boolean noTime = TikaUtil.extractCreateTime(metadata, zone).isEmpty();
+        final boolean noCamera = TikaUtil.extractMake(metadata).isEmpty();
         // always asked (a tenth of a second): only ffprobe knows whether the video is turned
         final Info info = probe(file);
         if (noSize && info.width().isPresent() && info.height().isPresent()) {
