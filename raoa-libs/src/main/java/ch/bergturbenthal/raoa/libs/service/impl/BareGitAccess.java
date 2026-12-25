@@ -6,6 +6,7 @@ import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.Updater;
 import com.adobe.internal.xmp.XMPMeta;
 import com.adobe.internal.xmp.XMPMetaFactory;
+import ch.bergturbenthal.raoa.libs.util.StoredJson;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -42,7 +43,6 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
 import org.jetbrains.annotations.NotNull;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.xml.sax.SAXException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -98,7 +98,7 @@ public class BareGitAccess implements GitAccess {
     private static final com.fasterxml.jackson.databind.ObjectReader albumMetaRader;
 
     static {
-        final ObjectMapper objectMapper = Jackson2ObjectMapperBuilder.json().build();
+        final ObjectMapper objectMapper = StoredJson.mapper().build();
         albumMetaRader = objectMapper.readerFor(AlbumMeta.class);
         albumMetaWriter = objectMapper.writerFor(AlbumMeta.class);
     }

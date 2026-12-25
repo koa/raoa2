@@ -1,6 +1,8 @@
 package ch.bergturbenthal.raoa.elastic.model.test;
 
 import ch.bergturbenthal.raoa.elastic.model.Group;
+import ch.bergturbenthal.raoa.libs.util.StoredJson;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import java.io.IOException;
@@ -9,13 +11,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 @Slf4j
 class TestLoadGroup {
     @Test
     void testLoadGroup() throws IOException {
-        final ObjectMapper objectMapper = Jackson2ObjectMapperBuilder.json().indentOutput(true).build();
+        final ObjectMapper objectMapper = StoredJson.mapper().enable(SerializationFeature.INDENT_OUTPUT).build();
 
         final ObjectReader groupReader = objectMapper.readerFor(Group.class);
         // final ObjectWriter groupWriter = objectMapper.writerFor(Group.class);
