@@ -162,7 +162,7 @@
 
 ## Rust client (`raoa-viewer-client-rust`)
 
-- The new client is the default: `raoa.viewer.new-ui` (`ViewerProperties`) is `true`, so a browser without a stored choice (`localStorage` `raoa.ui`) is sent from the classic page to `/next/…` by the start script of `index.html` (`toNext` knows every page that has a counterpart; the script exists in both index pages and has to be changed in both). The classic client stays at `/`: `?ui=classic` (stored), the link "Klassische Oberfläche" in the new client, or `raoa.viewer.new-ui=false` for everybody without a choice.
+- The new client is the default: `raoa.viewer.new-ui` (`ViewerProperties`) is `true`, so a browser without a stored choice (`localStorage` `raoa.ui`) is sent from the classic page to `/next/…` by the start script of `index.html` (`toNext` knows every page that has a counterpart; the script exists in both index pages and has to be changed in both). The classic client stays at `/`: `?ui=classic` (stored), the link "Klassische Oberfläche" in the new client, or `raoa.viewer.new-ui=false` for everybody without a choice. The classic client (`raoa-viewer-client`, Angular) is **deprecated**: it stays as a fallback and is still built, but gets no more work and no dependency updates; `.github/dependabot.yml` excludes it (`exclude-paths`), so Dependabot opens no pull requests for it.
 
 - UI elements come from `patternfly-yew` (Button, Checkbox, TextInput, FormSelect, SearchInput, Card, List, Tabs,
   Modal, Alert, Avatar, Flex/Stack, ToggleGroup, ExpandableSection); own CSS (`node/src/local.scss`) only for what

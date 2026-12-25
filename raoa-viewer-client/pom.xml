@@ -8,6 +8,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <artifactId>raoa-viewer-client</artifactId>
+    <description>Deprecated classic Angular client: kept as a fallback at "/", no further updates (see .github/dependabot.yml). The new client is raoa-viewer-client-rust.</description>
     <build>
         <plugins>
             <plugin>

@@ -1,0 +1,14 @@
+# The classic Angular client (raoa-viewer-client) is deprecated: it stays as a
+# fallback at "/" but gets no more updates, so Dependabot leaves it alone.
+# open-pull-requests-limit 0 keeps the version updates off (as before this
+# file); security updates of the other npm manifests go on.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directories:
+      - "/**/*"
+    exclude-paths:
+      - "raoa-viewer-client/**"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
