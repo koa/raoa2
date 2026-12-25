@@ -655,7 +655,7 @@ impl Component for SingleEntry {
                                         onclick={link.callback(|_| SingleEntryMessage::CastSend(crate::cast::SendMode::Append))}
                                         label="An Chromecast anhängen"/></FlexItem>
                                 })}
-                                {for self.avail.manage.then(|| html_nested! {
+                                {for self.avail.edit.then(|| html_nested! {
                                     <FlexItem><Button variant={ButtonVariant::Secondary} disabled={self.busy}
                                         onclick={link.callback(|_| SingleEntryMessage::SetCover)} label="Als Titelbild"/></FlexItem>
                                 })}

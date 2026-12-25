@@ -42,6 +42,8 @@ pub struct AlbumData {
     autoadd: String,
     all_users: Rc<[(Box<str>, Box<str>)]>,
     all_groups: Rc<[(Box<str>, Box<str>)]>,
+    /// may change who sees the album (a manager of the users); an editor changes only the details
+    manage_rights: bool,
 }
 
 /// The auto-add time in local time rounded to the quarter hour, as the input wants it.
@@ -68,6 +70,11 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
     let album = data
         .album_by_id
         .ok_or_else(|| DataAccessError::AlbumNotFound(id.into()))?;
+    let manage_rights = access
+        .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
+        .await?
+        .current_user
+        .is_some_and(|u| u.can_manage_users.unwrap_or(false));
     let mut all_users: Vec<(Box<str>, Box<str>)> = data
         .list_users
         .into_iter()
@@ -111,6 +118,7 @@ async fn load(access: &DataAccess, id: &str) -> Result<AlbumData, DataAccessErro
             .unwrap_or_default(),
         all_users: all_users.into(),
         all_groups: all_groups.into(),
+        manage_rights,
     })
 }
 
@@ -376,7 +384,8 @@ impl Component for AlbumManage {
         // the viewer reads the saved labels, so the button counts only for labels that are saved
         let has_source = !before.fnch.trim().is_empty() || !before.timescoring.trim().is_empty();
         let refresh = link.callback(|_| AlbumManageMessage::RefreshResults);
-        let body = match self.tab {
+        let tab = if edit.manage_rights { self.tab } else { Section::Details };
+        let body = match tab {
             Section::Details => html! {
                 <Card>
                     <CardTitle>{edit.name.clone()}</CardTitle>
@@ -417,11 +426,14 @@ impl Component for AlbumManage {
         let onselect = link.callback(AlbumManageMessage::Tab);
         html! {
             <AdminPage>
-                <Tabs<Section> detached=true selected={self.tab} {onselect}>
-                    <Tab<Section> index={Section::Details} title="Details"/>
-                    <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
-                    <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
-                </Tabs<Section>>
+                // who sees the album is for the managers of the users; an editor sees only the details
+                if edit.manage_rights {
+                    <Tabs<Section> detached=true selected={self.tab} {onselect}>
+                        <Tab<Section> index={Section::Details} title="Details"/>
+                        <Tab<Section> index={Section::Users} title={format!("Nutzer ({})", edit.users.len())}/>
+                        <Tab<Section> index={Section::Groups} title={format!("Gruppen ({})", edit.groups.len())}/>
+                    </Tabs<Section>>
+                }
                 <crate::utils::unsaved::UnsavedGuard {changed}/>
                 {body}
                 {self.message.as_ref().map(notice)}
@@ -470,8 +482,9 @@ impl Component for ManageLink {
                     .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
                     .await
                 {
+                    // an editor looks after the album (title, labels, auto-add); the rights are a tab for managers
                     Ok(data) => {
-                        ManageLinkMessage::Admin(data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false)))
+                        ManageLinkMessage::Admin(data.current_user.is_some_and(|u| u.can_edit.unwrap_or(false)))
                     }
                     Err(_) => ManageLinkMessage::Admin(false),
                 }

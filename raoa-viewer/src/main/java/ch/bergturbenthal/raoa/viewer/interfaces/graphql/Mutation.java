@@ -532,7 +532,7 @@ public class Mutation {
      */
     @MutationMapping
     public Mono<Boolean> refreshAlbumResults(@Argument UUID albumId) {
-        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
+        return queryContextSupplier.createContext().filterWhen(queryContext -> canModifyAlbum(queryContext, albumId))
                 .flatMap(
                         queryContext -> albumList.getAlbum(albumId)
                                 .flatMap(ga -> Flux.fromIterable(resultSources)
@@ -542,28 +542,28 @@ public class Mutation {
 
     @MutationMapping
     public Mono<Album> updateAlbum(@Argument UUID albumId, @Argument AlbumUpdate update) {
-        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers).flatMap(queryContext -> {
-            final Updater.CommitContext context = createCommitContext(queryContext, "updateAlbum");
-            return albumList.getAlbum(albumId).flatMap(ga -> ga.updateMetadata(albumMeta -> {
-                final AlbumMeta.AlbumMetaBuilder builder = albumMeta.toBuilder();
-                Optional.ofNullable(update.getNewAlbumTitle()).map(String::trim).filter(v -> !v.isEmpty())
-                        .ifPresent(builder::albumTitle);
-                Optional.ofNullable(update.getNewTitleEntry()).ifPresent(builder::titleEntry);
-                final HashMap<String, String> labels = new HashMap<>(
-                        Objects.requireNonNullElse(albumMeta.getLabels(), Collections.emptyMap()));
-                Optional.ofNullable(update.getRemoveLabels()).ifPresent(rem -> labels.keySet().removeAll(rem));
-                Optional.ofNullable(update.getNewLabels()).stream().flatMap(Collection::stream)
-                        .forEach(lv -> labels.put(lv.getLabelName(), lv.getLabelValue()));
-                builder.labels(labels);
-                return builder.build();
-            }, context).map(ok -> ga)).flatMap(ga -> {
-                if (update.getAutoadd() != null)
-                    return ga.updateAutoadd(
-                            update.getAutoadd().stream().map(OffsetDateTime::toInstant).collect(Collectors.toList()),
-                            context);
-                return Mono.just(true);
-            }).map(c -> new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache()));
-        }).doOnError(ex -> log.warn("Cannot update " + update, ex));
+        return queryContextSupplier.createContext().filterWhen(queryContext -> canModifyAlbum(queryContext, albumId))
+                .flatMap(queryContext -> {
+                    final Updater.CommitContext context = createCommitContext(queryContext, "updateAlbum");
+                    return albumList.getAlbum(albumId).flatMap(ga -> ga.updateMetadata(albumMeta -> {
+                        final AlbumMeta.AlbumMetaBuilder builder = albumMeta.toBuilder();
+                        Optional.ofNullable(update.getNewAlbumTitle()).map(String::trim).filter(v -> !v.isEmpty())
+                                .ifPresent(builder::albumTitle);
+                        Optional.ofNullable(update.getNewTitleEntry()).ifPresent(builder::titleEntry);
+                        final HashMap<String, String> labels = new HashMap<>(
+                                Objects.requireNonNullElse(albumMeta.getLabels(), Collections.emptyMap()));
+                        Optional.ofNullable(update.getRemoveLabels()).ifPresent(rem -> labels.keySet().removeAll(rem));
+                        Optional.ofNullable(update.getNewLabels()).stream().flatMap(Collection::stream)
+                                .forEach(lv -> labels.put(lv.getLabelName(), lv.getLabelValue()));
+                        builder.labels(labels);
+                        return builder.build();
+                    }, context).map(ok -> ga)).flatMap(ga -> {
+                        if (update.getAutoadd() != null)
+                            return ga.updateAutoadd(update.getAutoadd().stream().map(OffsetDateTime::toInstant)
+                                    .collect(Collectors.toList()), context);
+                        return Mono.just(true);
+                    }).map(c -> new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache()));
+                }).doOnError(ex -> log.warn("Cannot update " + update, ex));
     }
 
     @MutationMapping
@@ -608,7 +608,7 @@ public class Mutation {
 
     @MutationMapping
     public Mono<Album> createAlbum(@Argument List<String> path, @Argument List<OffsetDateTime> autoadd) {
-        return queryContextSupplier.createContext().filter(QueryContext::canUserManageUsers)
+        return queryContextSupplier.createContext().filter(QueryContext::canUserEditData)
                 .flatMap(queryContext -> albumList.createAlbum(path).flatMap(albumId -> {
                     // Set the autoadd times right here: a separate updateAlbum request may reach another instance
                     // which does not know the new album yet (the album list is cached for some minutes).
@@ -618,9 +618,44 @@ public class Mutation {
                                             autoadd.stream().map(OffsetDateTime::toInstant)
                                                     .collect(Collectors.toList()),
                                             createCommitContext(queryContext, "createAlbum")));
-                    return autoaddStored
+                    return autoaddStored.then(grantCreator(queryContext, albumId))
                             .thenReturn(new Album(albumId, queryContext, dataViewService.readAlbum(albumId).cache()));
                 }));
+    }
+
+    /**
+     * The album as editor: title, labels, cover, autoadd, results. Who may see an album stays with the managers of the
+     * users ({@link #updateCredentials}).
+     */
+    private Mono<Boolean> canModifyAlbum(final QueryContext queryContext, final UUID albumId) {
+        return authorizationManager.canUserModifyAlbum(queryContext.getSecurityContext(), albumId)
+                .defaultIfEmpty(false);
+    }
+
+    /**
+     * An editor who creates an album gets it among his visible albums: a new album has no photos and so no time, no
+     * group shows it, and without it he could neither import into it nor set its autoadd until a manager of the users
+     * shared it. The only right the server hands out by itself; whoever reads everything needs nothing.
+     */
+    Mono<Void> grantCreator(final QueryContext queryContext, final UUID albumId) {
+        return Mono
+                .justOrEmpty(queryContext.getCurrentUser()).filter(
+                        user -> !user.isSuperuser() && !user.isReadAll()
+                                && !Objects.requireNonNullElse(user.getVisibleAlbums(), Set.<UUID> of())
+                                        .contains(albumId))
+                .flatMap(
+                        user -> userManager
+                                .context(
+                                        user.getId(),
+                                        stored -> stored.toBuilder()
+                                                .visibleAlbums(Stream
+                                                        .concat(Objects.requireNonNullElse(stored.getVisibleAlbums(),
+                                                                Set.<UUID> of()).stream(), Stream.of(albumId))
+                                                        .collect(Collectors.toSet()))
+                                                .build(),
+                                        createCommitContext(queryContext, "creator of album " + albumId))
+                                .then(dataViewService.updateUserData()))
+                .then();
     }
 
     @MutationMapping

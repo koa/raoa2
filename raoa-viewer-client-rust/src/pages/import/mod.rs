@@ -181,7 +181,8 @@ struct Model {
     albums: Box<[AlbumInfo]>,
     files: Vec<UploadedFile>,
     loaded: bool,
-    is_admin: bool,
+    /// an editor may create albums (and gets access to the ones he creates)
+    may_create_albums: bool,
     uploading: bool,
     busy: Option<&'static str>,
     /// 0 = no upload runs
@@ -249,8 +250,8 @@ async fn load_all(ctx: Ctx) {
         .graphql::<OverviewCurrentUser>(overview_current_user::Variables {})
         .await
     {
-        let admin = data.current_user.is_some_and(|u| u.can_manage_users.unwrap_or(false));
-        ctx.update(|m| m.is_admin = admin);
+        let editor = data.current_user.is_some_and(|u| u.can_edit.unwrap_or(false));
+        ctx.update(|m| m.may_create_albums = editor);
     }
     match ctx.access.storage().await.list_uploaded_files().await {
         Ok(files) => ctx.update(|m| m.files = files),
@@ -922,7 +923,7 @@ impl Import {
             <AdminPage>
                 {m.message.as_ref().map(notice)}
                 {import_card}
-                if m.is_admin {
+                if m.may_create_albums {
                     <CreateAlbum {parents} {on_created}/>
                 }
             </AdminPage>

@@ -20,10 +20,8 @@ pub struct Availability {
     pub presentation: bool,
     /// the browser is connected to a Chromecast
     pub cast: bool,
-    /// the user is an editor: may change tags
+    /// the user is an editor: may change tags and the cover of an album
     pub edit: bool,
-    /// the user manages users: may change the cover of an album
-    pub manage: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +29,6 @@ pub enum Change {
     Presentation(bool),
     Cast(bool),
     Edit(bool),
-    Manage(bool),
 }
 
 impl Availability {
@@ -42,7 +39,6 @@ impl Availability {
             Change::Presentation(v) => self.presentation = v,
             Change::Cast(v) => self.cast = v,
             Change::Edit(v) => self.edit = v,
-            Change::Manage(v) => self.manage = v,
         }
         *self != before
     }
@@ -74,10 +70,7 @@ impl Sources {
             spawn_local(async move {
                 if let Ok(data) = access.graphql::<UserPermissions>(user_permissions::Variables {}).await {
                     let user = data.current_user;
-                    on_change.emit(Change::Edit(user.as_ref().is_some_and(|u| u.can_edit.unwrap_or(false))));
-                    on_change.emit(Change::Manage(
-                        user.is_some_and(|u| u.can_manage_users.unwrap_or(false)),
-                    ));
+                    on_change.emit(Change::Edit(user.is_some_and(|u| u.can_edit.unwrap_or(false))));
                 }
             });
         }
@@ -98,6 +91,6 @@ mod tests {
         assert!(a.apply(Change::Cast(true)));
         assert!(!a.apply(Change::Cast(true)));
         assert!(a.apply(Change::Cast(false)));
-        assert!(a.apply(Change::Edit(true)) && a.edit && !a.manage);
+        assert!(a.apply(Change::Edit(true)) && a.edit);
     }
 }
