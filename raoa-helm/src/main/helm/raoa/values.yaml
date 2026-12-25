@@ -78,7 +78,11 @@ security:
 app:
   name: ""        # full name, e.g. "Teamkönig Photos Lastwagen"
   shortName: ""   # name under the icon, e.g. "Photos LKW"
-  color: ""       # background of the icon, e.g. "#2e7d32"
+  color: ""       # background of the icon, "#rrggbb"
+  # Colors of the instances (the white camera stays readable on each: contrast to white at least 3.5:1):
+  # color: "#1976d2"  # blue   (contrast 4.6:1)
+  # color: "#2e7d32"  # green  (contrast 5.1:1)
+  # color: "#e65100"  # orange (contrast 3.8:1; a lighter orange such as #ef6c00 lets the white fade)
 monitoring:
   enabled: true
   # Grafana dashboard (ConfigMap with the label grafana_dashboard, picked up by the Grafana sidecar). Leave it off where
