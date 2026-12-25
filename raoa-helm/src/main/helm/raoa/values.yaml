@@ -73,6 +73,12 @@ security:
   #    title: PocketID   # name on the login button (optional)
   #    audience: client id
   #    jwkSetUri: https://login.example.org/.well-known/jwks.json
+# The installed app of this instance on a phone (manifest and icon of the new client): several instances on one phone
+# need their own name and color. Empty: the color comes from the host name and the host name is added to the name.
+app:
+  name: ""        # full name, e.g. "Teamkönig Photos Lastwagen"
+  shortName: ""   # name under the icon, e.g. "Photos LKW"
+  color: ""       # background of the icon, e.g. "#2e7d32"
 monitoring:
   enabled: true
   # Grafana dashboard (ConfigMap with the label grafana_dashboard, picked up by the Grafana sidecar). Leave it off where

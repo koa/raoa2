@@ -26,6 +26,8 @@ public class ViewerProperties {
     private boolean gitDeltaCompression = false;
     /** Development only (profile "local"): public key (x509, pem) that signs the accepted JWTs, see LocalJwtConfig. */
     private File localJwtPublicKey;
+    /** How the installed app of this instance is named and colored (see AppManifestController). */
+    private App app = new App();
 
     @Data
     public static class AuthProvider {
@@ -37,6 +39,16 @@ public class ViewerProperties {
         private String jwkSetUri;
         /** client id of the viewer at this provider, only tokens for it are accepted (empty: no check) */
         private String audience;
+    }
+
+    @Data
+    public static class App {
+        /** full name of the installed app; empty: the name of the client with the host name */
+        private String name;
+        /** name under the icon on the phone; empty: the one of the client */
+        private String shortName;
+        /** background of the icon and color of the title bar, like #1976d2; empty: derived from the host name */
+        private String color;
     }
 
     @Data

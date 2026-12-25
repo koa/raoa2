@@ -12,6 +12,15 @@ data:
   raoa.viewer.media-url-secret: {{ . | quote }}
   {{- end }}
   raoa.viewer.client-properties.google-client-id: {{.Values.security.googleClientId}}
+  {{- with .Values.app.name }}
+  raoa.viewer.app.name: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.app.shortName }}
+  raoa.viewer.app.short-name: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.app.color }}
+  raoa.viewer.app.color: {{ . | quote }}
+  {{- end }}
   security.oauth2.resource.jwk.key-set-uri: https://www.googleapis.com/oauth2/v3/certs
   spring.security.oauth2.resourceserver.jwt.jwk-set-uri: https://www.googleapis.com/oauth2/v3/certs
   {{- with .Values.security.authProviders }}
