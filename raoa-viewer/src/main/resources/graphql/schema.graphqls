@@ -42,6 +42,8 @@ type Mutation{
     "Reads the external sources of the album (labels timescoring-event, fnch-competition-id) now instead of waiting for the coordinator (administrators only); true if one of them has data afterwards"
     refreshAlbumResults(albumId: ID!): Boolean!
     updateAlbumEntry(albumId: ID!, albumEntryId: ID!, update: AlbumEntryUpdate): AlbumEntry
+    "Adds and removes stars of the signed-in user in an album (editors of the album only; an id in both lists is added, an added id must be a photo or video of the album): the ids of the starred entries afterwards, null if not allowed"
+    setStars(albumId: ID!, add: [ID!]!, remove: [ID!]!): [ID!]
     commitImport(files: [ImportFile!]!):[ImportedFile!]!
     createAlbum(path: [String!]!, autoadd: [DateTime!]):Album
     createTemporaryPassword(duration: Long, title: String!): CreatedTemporaryPassword

@@ -104,6 +104,16 @@
   no group shows it, and he could not import into it or set its autoadd. The only right the server hands out by itself; a superuser or `readAll`
   gets nothing added. The client shows "Verwalten" of an album, "Als Titelbild" and "Album erstellen" of the import for editors (`canEdit`, which
   includes the managers); the tabs "Nutzer" and "Gruppen" of the album page only for managers. `AlbumRightsTest`.
+- Stars (a person marks the best photos for themselves, user's decisions: each person has their own stars, only editors set them): one file
+  per person in the album, `.stars/<user id>.json` (`StarFiles` in raoa-libs), a sorted JSON array of the ids of the starred entries (git
+  object id of the file, as `AlbumEntry.id`), one per line; no file without a star (the last one removed deletes it). The file lives in the album
+  so that it travels with the album sync; one file per person, because a person can then only collide with their own changes (planned: the
+  sync merges star files by itself, set wins when both sides changed the same file). GraphQL `setStars(albumId, add, remove)` (`Mutation`):
+  an editor with access to the album (`canUserModifyAlbum`, like the tags), one commit per call (author = the person, message `set stars`,
+  nothing when nothing changes, tried again on a lock failure like `updateMetadata`); an added id must be a photo or video of the album
+  (`MEDIA_FILE_FILTER`), a removed one need not be (the photo may be gone); answers the stars afterwards, null without the right. The poller
+  and the media filters never see the files (no media suffix). Only the person's own stars are ever answered; someone with access to the git
+  repository can read who starred what. `StarFilesTest` (real repository, two processes), `StarsMutationTest`.
 - Check of an import before the original is deleted (the device's memory card is often the only other copy): the commit job (`Poller.executeCommit`)
   reads every imported object back from the album right after writing it (`GitAccess.readObject`, `StoredObjectCheck`: the id is computed from the
   stored content; JGit itself only hashes what it gets and never looks at the disk) and fails the job before the commit if it differs or cannot be read

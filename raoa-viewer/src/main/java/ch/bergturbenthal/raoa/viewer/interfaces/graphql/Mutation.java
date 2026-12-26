@@ -9,12 +9,14 @@ import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.repository.CommitJobRepository;
 import ch.bergturbenthal.raoa.elastic.service.DataViewService;
 import ch.bergturbenthal.raoa.elastic.service.UserManager;
+import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
 import ch.bergturbenthal.raoa.libs.model.AlbumMeta;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.AlbumResultsSource;
 import ch.bergturbenthal.raoa.libs.service.FileImporter;
 import ch.bergturbenthal.raoa.libs.service.Updater;
 import ch.bergturbenthal.raoa.libs.service.UploadFilenameService;
+import ch.bergturbenthal.raoa.libs.service.impl.StarFiles;
 import ch.bergturbenthal.raoa.libs.service.impl.XmpWrapper;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AddKeywordMutation;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.AlbumEntryUpdate;
@@ -59,6 +61,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -538,6 +541,31 @@ public class Mutation {
                                 .flatMap(ga -> Flux.fromIterable(resultSources)
                                         .concatMap(source -> source.refreshNow(ga)).hasElements()))
                 .defaultIfEmpty(false);
+    }
+
+    /**
+     * The stars of the signed-in user in an album ({@link StarFiles}): only an editor with access to the album, like
+     * the tags. An added id must be a photo or video of the album; a removed one need not (the photo may be gone).
+     */
+    @MutationMapping
+    public Mono<List<String>> setStars(@Argument UUID albumId, @Argument List<String> add,
+            @Argument List<String> remove) {
+        final Set<String> added = add.stream().map(id -> id.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+        final Set<String> removed = remove.stream().map(id -> id.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+        return queryContextSupplier.createContext().filter(queryContext -> queryContext.getCurrentUser().isPresent())
+                .filterWhen(queryContext -> canModifyAlbum(queryContext, albumId))
+                .flatMap(queryContext -> albumList.getAlbum(albumId).flatMap(album -> {
+                    final UUID user = queryContext.getCurrentUser().orElseThrow().getId();
+                    final Mono<Set<String>> unknown = added.isEmpty() ? Mono.just(Set.of())
+                            : album.listFiles(ElasticSearchDataViewService.MEDIA_FILE_FILTER)
+                                    .map(file -> file.getFileId().name()).collect(Collectors.toSet())
+                                    .map(present -> added.stream().filter(id -> !present.contains(id))
+                                            .collect(Collectors.toSet()));
+                    return unknown.flatMap(missing -> missing.isEmpty()
+                            ? StarFiles.update(album, user, added, removed,
+                                    createCommitContext(queryContext, "set stars"))
+                            : Mono.error(new IllegalArgumentException("Not in the album: " + missing)));
+                })).map(List::copyOf);
     }
 
     @MutationMapping
