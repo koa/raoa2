@@ -1,6 +1,7 @@
 package ch.bergturbenthal.raoa.libs.sync;
 
 import ch.bergturbenthal.raoa.libs.service.impl.FnchService;
+import ch.bergturbenthal.raoa.libs.service.impl.StarFiles;
 import ch.bergturbenthal.raoa.libs.service.impl.TimescoringService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
@@ -40,8 +43,14 @@ import org.eclipse.jgit.treewalk.TreeWalk;
  * the larger content). So when the other instance merges the same two commits it gets the same commit and the two are
  * in sync, instead of two merge commits that conflict again.
  * <p>
+ * The star files of the persons ({@code .stars/<user>.json}, {@link StarFiles}) are merged as well: a star file that
+ * only one side changed is taken from that side (git's merge), one that both sides changed becomes the union of both
+ * (in doubt the star is set; a person can only collide with their own changes).
+ * <p>
  * Only when at least one of the two sides changed nothing but those files (the other side may have changed anything:
- * its files are taken as they are). When both sides changed other files, a person decides: the result is empty.
+ * its files are taken as they are). When both sides changed other files, a person decides: the result is empty. The
+ * message of the merge commit stays the same as before the stars, so that an instance of the older version makes the
+ * same commit of two sides that changed only result files.
  */
 final class ResultFileMerge {
     /** the files that are replaced by the newer copy */
@@ -62,11 +71,28 @@ final class ResultFileMerge {
             final RevCommit a = walk.parseCommit(first);
             final RevCommit b = walk.parseCommit(second);
             final RevCommit base = mergeBase(walk, a, b);
-            if (base == null || !(onlyResultFiles(repository, base, a) || onlyResultFiles(repository, base, b)))
+            if (base == null || !(onlyMergeableFiles(repository, base, a) || onlyMergeableFiles(repository, base, b)))
                 return Optional.empty();
+            // star files that both sides changed: the union, in place of both copies (a line merge of the two lists
+            // could leave a broken array, and the union is the same on both instances)
+            final Map<String, ObjectId> stars = new HashMap<>();
+            for (final String path : changedOnBothSides(repository, base, a, b))
+                if (StarFiles.isStarFile(path))
+                    stars.put(path, inserter.insert(Constants.OBJ_BLOB,
+                            StarFiles.format(union(read(repository, a, path), read(repository, b, path)))));
+            final RevCommit left;
+            final RevCommit right;
+            if (stars.isEmpty()) {
+                left = a;
+                right = b;
+            } else {
+                left = walk.parseCommit(withFiles(repository, inserter, a, stars));
+                right = walk.parseCommit(withFiles(repository, inserter, b, stars));
+                inserter.flush();
+            }
             ObjectId tree;
             final ResolveMerger plain = merger(repository);
-            if (plain.merge(a, b)) {
+            if (plain.merge(left, right)) {
                 tree = plain.getResultTreeId();
             } else {
                 if (plain.getFailingPaths() != null && !plain.getFailingPaths().isEmpty())
@@ -76,14 +102,14 @@ final class ResultFileMerge {
                     return Optional.empty();
                 final Map<String, ObjectId> winners = new HashMap<>();
                 for (final String path : unmerged) {
-                    final Optional<ObjectId> winner = newer(repository, inserter, a, b, path);
+                    final Optional<ObjectId> winner = newer(repository, inserter, left, right, path);
                     if (winner.isEmpty())
                         return Optional.empty();
                     winners.put(path, winner.get());
                 }
                 // both sides get the winner in place of their own copy: then the files no longer conflict
-                final ObjectId sideA = withFiles(repository, inserter, a, winners);
-                final ObjectId sideB = withFiles(repository, inserter, b, winners);
+                final ObjectId sideA = withFiles(repository, inserter, left, winners);
+                final ObjectId sideB = withFiles(repository, inserter, right, winners);
                 inserter.flush();
                 final ResolveMerger second2 = merger(repository);
                 if (!second2.merge(sideA, sideB))
@@ -117,8 +143,8 @@ final class ResultFileMerge {
         return base == null ? null : walk.parseCommit(base);
     }
 
-    /** Whether the commit differs from the base only in the files of external sources. */
-    private static boolean onlyResultFiles(final Repository repository, final RevCommit base, final RevCommit commit)
+    /** Whether the commit differs from the base only in the files of external sources and in star files. */
+    private static boolean onlyMergeableFiles(final Repository repository, final RevCommit base, final RevCommit commit)
             throws IOException {
         try (TreeWalk walk = new TreeWalk(repository)) {
             walk.addTree(base.getTree());
@@ -126,10 +152,46 @@ final class ResultFileMerge {
             walk.setRecursive(true);
             while (walk.next())
                 if (!walk.idEqual(0, 1) || walk.getRawMode(0) != walk.getRawMode(1))
-                    if (!RESULT_FILES.contains(walk.getPathString()))
+                    if (!isMergeable(walk.getPathString()))
                         return false;
         }
         return true;
+    }
+
+    static boolean isMergeable(final String path) {
+        return RESULT_FILES.contains(path) || StarFiles.isStarFile(path);
+    }
+
+    /** The paths that both commits changed against the base (also added or deleted) and that differ between them. */
+    private static List<String> changedOnBothSides(final Repository repository, final RevCommit base, final RevCommit a,
+            final RevCommit b) throws IOException {
+        final List<String> paths = new ArrayList<>();
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(base.getTree());
+            walk.addTree(a.getTree());
+            walk.addTree(b.getTree());
+            walk.setRecursive(true);
+            while (walk.next())
+                if (!walk.idEqual(0, 1) && !walk.idEqual(0, 2) && !walk.idEqual(1, 2))
+                    paths.add(walk.getPathString());
+        }
+        return paths;
+    }
+
+    /**
+     * The stars of both copies (a missing or unreadable copy counts as none): when both sides changed the stars of a
+     * person, a star that one side has is kept (the user's rule: in doubt the star is set).
+     */
+    private static SortedSet<String> union(final byte[] one, final byte[] two) {
+        final SortedSet<String> ids = new TreeSet<>();
+        for (final byte[] content : new byte[][] { one, two })
+            if (content != null)
+                try {
+                    ids.addAll(StarFiles.parse(content));
+                } catch (IllegalArgumentException e) {
+                    // a broken copy adds nothing
+                }
+        return ids;
     }
 
     private static ResolveMerger merger(final Repository repository) {
@@ -188,6 +250,14 @@ final class ResultFileMerge {
                 done.add(path);
             }
         }
+        // a file the commit does not have (one side deleted the stars of a person, the other changed them)
+        for (final Map.Entry<String, ObjectId> file : files.entrySet())
+            if (!done.contains(file.getKey())) {
+                final DirCacheEntry entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setObjectId(file.getValue());
+                builder.add(entry);
+            }
         builder.finish();
         final ObjectId tree = cache.writeTree(inserter);
         final CommitBuilder commit = new CommitBuilder();
