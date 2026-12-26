@@ -140,6 +140,32 @@ class StarIndexTest {
         assertEquals(1, mappings.size());
     }
 
+    /**
+     * The coordinator keeps the tree of an album for 20 s and the version on its own: it may see the new version of a
+     * star that the viewer (another process) committed and wrote to the index, and still read the old star file. The
+     * sync then took the star away again and the poller marked the version as done (seen: of three stars set a few
+     * seconds apart only the first was left).
+     */
+    @Test
+    void aStarThatAnotherProcessCommittedMeanwhileIsKept() {
+        StarFiles.update(album, ANNA, Set.of(A.name()), Set.of(), CONTEXT).block(TIMEOUT);
+        // the coordinator reads the album: its tree is cached from now on
+        assertEquals(1L, starIndex.syncAlbum(albumId, album).block(TIMEOUT));
+
+        // the viewer of another pod: the commit, then its write to the index
+        final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        final GitAccess viewer = new BareAlbumList(
+                new Properties(root.toFile(), new File(root.toFile(), "thumbnails"), new File(root.toFile(), "import")),
+                meterRegistry, new ExecutorAsyncService(executor, Optional.of(meterRegistry))).getAlbum(albumId)
+                        .block(TIMEOUT);
+        final Set<String> stars = StarFiles.update(viewer, ANNA, Set.of(B.name()), Set.of(), CONTEXT).block(TIMEOUT);
+        starIndex.updateUser(albumId, ANNA, stars, Set.of(B.name())).block(TIMEOUT);
+
+        assertEquals(0L, starIndex.syncAlbum(albumId, album).block(TIMEOUT));
+        assertEquals(Set.of(ANNA), entry(A).getStarredBy());
+        assertEquals(Set.of(ANNA), entry(B).getStarredBy());
+    }
+
     @Test
     void theStarsOfOneUserAreWrittenAtOnce() {
         store(entry(B).toBuilder().starredBy(Set.of(BEAT)).build());

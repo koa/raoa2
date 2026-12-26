@@ -87,12 +87,18 @@ public class StarIndex {
      * Returns the number of changed entries.
      */
     public Mono<Long> syncAlbum(final UUID albumId, final GitAccess album) {
-        return readStars(album).flatMap(stars -> {
-            final Flux<AlbumEntryData> changed = entryRepository.findByAlbumId(albumId)
-                    .filter(entry -> !Objects.equals(nonNull(entry.getStarredBy()),
-                            stars.getOrDefault(entry.getEntryId(), Set.of())))
-                    .map(entry -> entry.toBuilder().starredBy(stars.get(entry.getEntryId())).build());
-            return ensureMapping().then(entryRepository.saveAll(changed).count());
+        // first the index, then the files as they are now (not the tree that the access keeps for 20 s): the viewer
+        // commits a star before it writes it to the index, so every star in the entries read is in the files read
+        // afterwards. With a cached tree a star of a moment ago was taken away again.
+        return entryRepository.findByAlbumId(albumId).collectList().flatMap(entries -> {
+            album.forgetCachedState();
+            return readStars(album).flatMap(stars -> {
+                final Flux<AlbumEntryData> changed = Flux.fromIterable(entries)
+                        .filter(entry -> !Objects.equals(nonNull(entry.getStarredBy()),
+                                stars.getOrDefault(entry.getEntryId(), Set.of())))
+                        .map(entry -> entry.toBuilder().starredBy(stars.get(entry.getEntryId())).build());
+                return ensureMapping().then(entryRepository.saveAll(changed).count());
+            });
         });
     }
 

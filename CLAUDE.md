@@ -121,7 +121,11 @@
   would guess `text` from the first document and term queries would find nothing. Check after a deploy:
   `GET album-entry-1/_mapping/field/starredBy` shows `keyword`. Writers: the viewer right after `setStars` (`StarIndex.updateUser`,
   only the named entries), and the poller after it processed a new version of an album (`StarIndex.syncAlbum`: all entries in step
-  with all star files; covers synchronized and merged stars, and entries that the media processor wrote anew without the field).
+  with all star files; covers synchronized and merged stars, and entries that the media processor wrote anew without the field). `syncAlbum`
+  reads the entries of the index **first** and then the star files afresh (`forgetCachedState`): the viewer commits a star
+  before it writes it to the index, so a star in the entries read is also in the files read. With the tree that the access
+  keeps for 20 s it took a star of a moment ago away again and the poller marked the version as done (seen in production:
+  of three stars set a few seconds apart only the first was left; `StarIndexTest.aStarThatAnotherProcessCommittedMeanwhileIsKept`).
   GraphQL `AlbumEntry.starred` says whether the signed-in person starred the entry, never who else did. `StarIndexTest`.
   GraphQL `starredEntries(from, until)` (`Query`) answers the stars of the signed-in person over all albums that they can see
   (term query on `starredBy`, the access is checked per album, a person has few stars, so they are grouped in memory), sorted by
