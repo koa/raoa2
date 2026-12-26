@@ -80,15 +80,28 @@ impl Default for Layout {
 
 impl Layout {
     pub fn new(entries: &[AlbumEntry], row_ratio: f64) -> Self {
+        Self::build(entries, row_ratio, true)
+    }
+
+    /// The rows without day headers, running over the days (the page of the stars: few photos from many days).
+    pub fn continuous(entries: &[AlbumEntry], row_ratio: f64) -> Self {
+        Self::build(entries, row_ratio, false)
+    }
+
+    fn build(entries: &[AlbumEntry], row_ratio: f64, by_day: bool) -> Self {
         let mut items = Vec::new();
         let mut group_start = 0;
         while group_start < entries.len() {
             let group_day = day(&entries[group_start]);
-            let group_end = entries[group_start..]
-                .iter()
-                .position(|e| day(e) != group_day)
-                .map_or(entries.len(), |p| group_start + p);
-            if let Some(date) = group_day {
+            let group_end = if by_day {
+                entries[group_start..]
+                    .iter()
+                    .position(|e| day(e) != group_day)
+                    .map_or(entries.len(), |p| group_start + p)
+            } else {
+                entries.len()
+            };
+            if let (true, Some(date)) = (by_day, group_day) {
                 items.push(Item::Header(date, group_end - group_start));
             }
             let mut row_start = group_start;
@@ -233,6 +246,25 @@ mod test {
             .collect();
         assert_eq!(rows, vec![(0, 4), (4, 5)]);
         assert!(matches!(layout.items()[0], Item::Header(..)));
+    }
+    #[test]
+    fn continuous_rows_run_over_the_days() {
+        // one photo per day: by day each stands alone, continuous they fill rows of four
+        let entries: Vec<_> = (0..5).map(|i| entry(i, 3, 2, Some(i as u32 + 1))).collect();
+        let rows = |layout: &Layout| -> Vec<(usize, usize)> {
+            layout
+                .items()
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Row { start, end, .. } => Some((*start, *end)),
+                    Item::Header(..) => None,
+                })
+                .collect()
+        };
+        assert_eq!(rows(&Layout::new(&entries, ROW_RATIO)).len(), 5);
+        let continuous = Layout::continuous(&entries, ROW_RATIO);
+        assert_eq!(rows(&continuous), vec![(0, 4), (4, 5)]);
+        assert!(continuous.items().iter().all(|i| matches!(i, Item::Row { .. })));
     }
     #[test]
     fn item_at_finds_the_row_of_a_position() {

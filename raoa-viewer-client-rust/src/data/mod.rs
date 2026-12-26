@@ -1,3 +1,4 @@
+use chrono::{Local, TimeZone, Utc};
 use gloo::{
     file::ObjectUrl,
     storage::{LocalStorage, Storage},
@@ -9,7 +10,7 @@ use patternfly_yew::prelude::{Alert, AlertGroup, AlertType};
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::{Debug, Formatter},
     num::NonZero,
     ops::Deref,
@@ -32,8 +33,8 @@ use crate::{
             graphql::{
                 model::{
                     album_content, all_album_versions, get_album_details,
-                    get_album_details::GetAlbumDetailsAlbumByIdLabels, mutate, set_stars, AlbumContent,
-                    AllAlbumVersions, GetAlbumDetails, Mutate, SetStars,
+                    get_album_details::GetAlbumDetailsAlbumByIdLabels, mutate, set_stars, starred_entries,
+                    AlbumContent, AllAlbumVersions, DateTime, GetAlbumDetails, Mutate, SetStars, StarredEntries,
                 },
                 query, GraphqlAccessError,
             },
@@ -89,6 +90,39 @@ pub enum LoginState {
 
 /// Key of the token in the local storage.
 const JWT_KEY: &str = "jwt";
+
+/// An `AlbumEntry` from an entry of a GraphQL answer (each query has its own generated type with the same fields).
+macro_rules! album_entry {
+    ($album_id:expr, $entry_id:expr, $entry:expr, $starred:expr) => {{
+        let entry = $entry;
+        AlbumEntry {
+            album_id: $album_id,
+            entry_id: $entry_id,
+            name: entry.name.clone().unwrap_or_default().into_boxed_str(),
+            target_width: entry.target_width.map(|i| i as u32).unwrap_or_default(),
+            target_height: entry.target_height.map(|i| i as u32).unwrap_or_default(),
+            created: entry.created.clone(),
+            keywords: entry.keywords.iter().map(|kw| kw.clone().into_boxed_str()).collect(),
+            camera_model: entry.camera_model.clone().map(|s| s.into_boxed_str()),
+            exposure_time: entry
+                .exposure_time
+                .map(|v| Duration::from_secs_f32(v as f32).as_nanos() as u64),
+            f_number: entry.f_number.map(|v| OrderedFloat(v as f32)),
+            focal_length_35: entry.focal_length35.map(|v| OrderedFloat(v as f32)),
+            iso_speed_ratings: entry.iso_speed_ratings.map(|v| OrderedFloat(v as f32)),
+            content_type: entry.content_type.clone().map(|t| t.into_boxed_str()),
+            starred: $starred,
+        }
+    }};
+}
+
+/// The starred photos of one album (page "Meine Sterne").
+#[derive(Clone, Debug, PartialEq)]
+pub struct StarredAlbum {
+    pub album_id: Box<str>,
+    pub name: Box<str>,
+    pub entries: Rc<[AlbumEntry]>,
+}
 
 #[derive(Debug)]
 pub struct DataAccess {
@@ -658,6 +692,73 @@ impl DataAccess {
         self.send_stars_later(STAR_DELAY_MS);
         Ok(())
     }
+    /// The stars of the signed-in person in a year (local time), by album in the order of their first photo. The
+    /// waiting stars are sent first, so that a star of a moment ago is part of the answer; a removal that cannot be
+    /// sent yet still hides its photo.
+    pub async fn fetch_starred(&self, year: i32) -> Result<Box<[StarredAlbum]>, DataAccessError> {
+        if let Err(error) = self.send_stars().await {
+            warn!("The stars stay on this device for now: {error}");
+        }
+        let start_of = |year: i32| {
+            Local
+                .with_ymd_and_hms(year, 1, 1, 0, 0, 0)
+                .earliest()
+                .map(|time| DateTime::from(time.with_timezone(&Utc)))
+        };
+        let token = self.valid_token_str().await.ok_or(DataAccessError::NotSignedIn)?;
+        let variables = starred_entries::Variables {
+            from: start_of(year),
+            until: start_of(year + 1),
+        };
+        let answer = self
+            .query_signed_in::<StarredEntries>(&token, variables)
+            .await
+            .map_err(DataAccessError::GraphqlStarredEntries)?;
+        let removed: HashSet<(Box<str>, Box<str>)> = self
+            .storage()
+            .await
+            .list_pending_stars(None)
+            .await
+            .map_err(DataAccessError::FetchAlbum)?
+            .into_vec()
+            .into_iter()
+            .filter(|p| !p.starred)
+            .map(|p| (p.album_id, p.entry_id))
+            .collect();
+        let mut albums: Vec<(Box<str>, Box<str>, Vec<AlbumEntry>)> = Vec::new();
+        let mut index: HashMap<Box<str>, usize> = HashMap::new();
+        for entry in &answer.starred_entries {
+            let Some(album) = &entry.album else { continue };
+            let album_id: Box<str> = album.id.as_str().into();
+            let entry_id: Box<str> = entry.id.as_str().into();
+            if removed.contains(&(album_id.clone(), entry_id.clone())) {
+                continue;
+            }
+            let position = *index.entry(album_id.clone()).or_insert_with(|| {
+                albums.push((
+                    album_id.clone(),
+                    album.name.clone().unwrap_or_default().into(),
+                    Vec::new(),
+                ));
+                albums.len() - 1
+            });
+            albums[position].2.push(album_entry!(album_id, entry_id, entry, true));
+        }
+        let ids = albums
+            .iter()
+            .flat_map(|(_, _, entries)| entries.iter().map(|e| &*e.entry_id));
+        if let Err(error) = self.storage().await.mark_starred(ids).await {
+            warn!("Cannot store the stars: {error}");
+        }
+        Ok(albums
+            .into_iter()
+            .map(|(album_id, name, entries)| StarredAlbum {
+                album_id,
+                name,
+                entries: entries.into(),
+            })
+            .collect())
+    }
     /// Sends the waiting stars after `delay` milliseconds (a later call starts the wait again).
     pub fn send_stars_later(self: &Rc<Self>, delay: u32) {
         let access = self.clone();
@@ -867,24 +968,7 @@ impl DataAccess {
                 let existing_entry = existing_entries.remove(entry_id.as_ref());
                 // a star that is not on the server yet counts as it was set here
                 let starred = pending_stars.get(&entry_id).copied().unwrap_or(entry.starred);
-                let entry = AlbumEntry {
-                    album_id: id.clone().into_boxed_str(),
-                    entry_id,
-                    name: entry.name.clone().unwrap_or_default().into_boxed_str(),
-                    target_width: entry.target_width.map(|i| i as u32).unwrap_or_default(),
-                    target_height: entry.target_height.map(|i| i as u32).unwrap_or_default(),
-                    created: entry.created.clone(),
-                    keywords: entry.keywords.iter().map(|kw| kw.clone().into_boxed_str()).collect(),
-                    camera_model: entry.camera_model.clone().map(|s| s.into_boxed_str()),
-                    exposure_time: entry
-                        .exposure_time
-                        .map(|v| Duration::from_secs_f32(v as f32).as_nanos() as u64),
-                    f_number: entry.f_number.map(|v| OrderedFloat(v as f32)),
-                    focal_length_35: entry.focal_length35.map(|v| OrderedFloat(v as f32)),
-                    iso_speed_ratings: entry.iso_speed_ratings.map(|v| OrderedFloat(v as f32)),
-                    content_type: entry.content_type.clone().map(|t| t.into_boxed_str()),
-                    starred,
-                };
+                let entry = album_entry!(id.clone().into_boxed_str(), entry_id, entry, starred);
                 if Some(&entry) != existing_entry.as_ref() {
                     modified_entries.push(entry.clone());
                 }
@@ -1016,6 +1100,8 @@ pub enum DataAccessError {
     GraphqlMutate(GraphqlAccessError<Mutate>),
     #[error("Error sending the stars: {0}")]
     GraphqlSetStars(GraphqlAccessError<SetStars>),
+    #[error("Error fetching the stars: {0}")]
+    GraphqlStarredEntries(GraphqlAccessError<StarredEntries>),
     #[error("Not signed in")]
     NotSignedIn,
     /// a query failed; the text is the one of the graphql client
@@ -1072,6 +1158,9 @@ impl DataAccessError {
             }
             DataAccessError::GraphqlSetStars(error) => {
                 ("Fehler beim Senden der Sterne".into(), error.to_string().into())
+            }
+            DataAccessError::GraphqlStarredEntries(error) => {
+                ("Fehler beim Laden der Sterne".into(), error.to_string().into())
             }
             DataAccessError::NotEnoughSpace { missing, needed, free } => (
                 "Nicht genug Speicher".into(),

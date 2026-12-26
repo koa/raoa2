@@ -915,3 +915,44 @@ button.name-toggle {
   min-width: 0;
   max-width: 100%;
 }
+
+/* page "Meine Sterne": the years at the top, then one grid per album */
+.stars-page {
+  width: 100%;
+  padding: var(--pf-t--global--spacer--md);
+
+  & .stars-years {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pf-t--global--spacer--sm);
+  }
+
+  & .stars-year {
+    font-size: var(--pf-t--global--font--size--heading--h2);
+    font-weight: var(--pf-t--global--font--weight--heading--default);
+    text-align: center;
+    min-width: 0;
+  }
+
+  & .stars-summary,
+  & .stars-empty {
+    margin-block: var(--pf-t--global--spacer--md);
+  }
+
+  & .stars-album {
+    margin-block-end: var(--pf-t--global--spacer--lg);
+  }
+
+  & .stars-album-title {
+    font-size: var(--pf-t--global--font--size--heading--h3);
+    font-weight: var(--pf-t--global--font--weight--heading--default);
+    margin-block-end: var(--pf-t--global--spacer--sm);
+    overflow-wrap: anywhere;
+  }
+
+  & .stars-count {
+    font-weight: normal;
+    color: var(--pf-t--global--text--color--subtle);
+  }
+}

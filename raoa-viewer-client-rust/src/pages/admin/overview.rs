@@ -150,6 +150,7 @@ impl Component for Overview {
                     <CardBody>
                         <List r#type={ListType::Bordered}>
                             {for user.filter(|u| u.can_edit.unwrap_or(false)).map(|_| link(AppRoute::Import, "Fotos importieren"))}
+                            {for user.filter(|u| u.can_edit.unwrap_or(false)).map(|_| link(AppRoute::Stars { year: None }, "Meine Sterne (die Fotos mit deinem Stern, Jahr für Jahr)"))}
                             {for [
                                 link(AppRoute::Presentation, "Präsentationsfenster (zweites Fenster für den Beamer)"),
                                 link(AppRoute::Cast, "Chromecast (Fotos und Videos auf dem Fernseher zeigen)"),

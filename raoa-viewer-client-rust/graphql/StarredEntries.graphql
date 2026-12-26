@@ -1,0 +1,20 @@
+query StarredEntries($from: DateTime, $until: DateTime) {
+    starredEntries(from: $from, until: $until) {
+        id,
+        name,
+        targetWidth,
+        targetHeight,
+        created,
+        contentType,
+        keywords,
+        cameraModel,
+        exposureTime,
+        fNumber,
+        focalLength35,
+        isoSpeedRatings,
+        album {
+            id,
+            name,
+        }
+    }
+}

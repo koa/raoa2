@@ -319,6 +319,14 @@
   the one that was sent (a click during the sending stays). A network error keeps them (sent again at the next start of the app or of
   an album page); a refused answer (`errors`, `GraphqlAccessErrorDetail::is_refused`: no right, photo gone) drops them, otherwise a
   star could never leave the store.
+  Page "Meine Sterne" (`pages/stars.rs`, route `/stars?year=`, default the current year; linked for editors from the overview,
+  "Weiteres"): the stars of one year over all albums (`DataAccess::fetch_starred`, GraphQL `starredEntries` with the bounds of the
+  year in local time), one grid per album (`Layout::continuous`: no day headers, the rows run over the days, otherwise every
+  photo of another day stood alone in its row), buttons for the year before and after. It sends the waiting stars first (so a star
+  of a moment ago is part of the answer), hides photos whose removal still waits, and marks the answered entries as starred in the
+  stored album entries (`StorageAccess::mark_starred`), because the single view counts with those: a photo opens the single view
+  in its album with `?star=true`, whose arrows then go through the stars of that album only (it showed "1 / 3" of 15 stars set on
+  another device). A star removed on another device stays in the stored entries until the grid reads the album again.
 - Download and share of a video take the size chosen in the detail panel (`video_length`, 1600 or 800 pixels, default 1600); a photo is always the original. The album page links to the start lists and, as the classic client does, to the ranking on `info.fnch.ch`.
 - "Als Titelbild" (single view, for editors: `updateAlbum` is refused for others) sends `newTitleEntry` = the **file name** of the entry; the poller looks the cover up by file name (`AlbumData.titleEntryId`), an entry id is silently ignored.
 - Renaming an album (album settings, `newAlbumTitle`): the server writes the name into its index a few seconds after the commit, so after saving the page asks for the album details every 3 s (up to 10 times, `DataAccess::refresh_album_details`) until the name and the labels `fnch-competition-id` and `timescoring-event` match what was saved (a label alone left the stored details with the old value after the first answer, and the menu "Wettkampf", which reads them, kept a removed label); the stored details feed the header, the list and that menu. The results page says "konnten keine Ergebnisse geladen werden" when the viewer has none (source not reachable or event unknown), not that the label is missing.

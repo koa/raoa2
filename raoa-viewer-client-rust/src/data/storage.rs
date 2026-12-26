@@ -329,6 +329,24 @@ impl StorageAccess {
         }
         Ok(())
     }
+    /// Marks stored entries as starred (the answer of the stars page: stars set on another device are then known to the
+    /// single view before the grid read the album again).
+    pub async fn mark_starred(&self, entry_ids: impl IntoIterator<Item = &str>) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+        let entries = tx.store(ALBUM_ENTRIES)?;
+        for entry_id in entry_ids {
+            if let Some(value) = entries.get(JsValue::from_str(entry_id)).await? {
+                if value.is_object() {
+                    let mut entry: AlbumEntry = serde_wasm_bindgen::from_value(value)?;
+                    if !entry.starred {
+                        entry.starred = true;
+                        entries.put(&serde_wasm_bindgen::to_value(&entry)?, None).await?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     /// Drops the wishes that the server took, but only those that did not change since they were sent.
     pub async fn delete_pending_stars(&self, sent: &[PendingStar]) -> Result<(), StorageError> {
         let tx = self.db.transaction(&[PENDING_STARS], TransactionMode::ReadWrite)?;

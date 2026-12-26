@@ -179,10 +179,10 @@ pub struct SingleAlbumProps {
 }
 
 mod competition;
-mod layout;
+pub(crate) mod layout;
 
 /// localStorage: the size of the photos in the grid
-const ZOOM_KEY: &str = "raoa.zoom";
+pub(crate) const ZOOM_KEY: &str = "raoa.zoom";
 
 /// Zoom of the grid with the hands: ctrl + wheel (a pinch on a trackpad arrives like that) and the pinch of two
 /// fingers on a touch screen. The page would zoom itself otherwise.
@@ -1152,20 +1152,23 @@ async fn fetch_album_content(scope: &Scope<SingleAlbum>, id: &str) -> Result<(),
     }
     Ok(())
 }
+/// One row of the grid (also used by the page of the stars).
 #[derive(Properties, PartialEq)]
-struct ImageRowProps {
-    images: Rc<[AlbumEntry]>,
+pub(crate) struct ImageRowProps {
+    pub images: Rc<[AlbumEntry]>,
     /// in `1 / HEIGHT_SCALE` of the width
-    height: u32,
+    pub height: u32,
     /// the links to the single view carry the filter
-    filter: FilterParams,
+    pub filter: FilterParams,
     /// `Some` in the selection mode
-    selected: Option<Rc<HashSet<Box<str>>>>,
-    on_toggle: Callback<(Box<str>, bool)>,
+    #[prop_or_default]
+    pub selected: Option<Rc<HashSet<Box<str>>>>,
+    #[prop_or_default]
+    pub on_toggle: Callback<(Box<str>, bool)>,
 }
 
 #[function_component]
-fn ImageRow(
+pub(crate) fn ImageRow(
     ImageRowProps {
         images,
         height,

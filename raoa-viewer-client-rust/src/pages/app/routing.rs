@@ -23,6 +23,7 @@ use crate::{
         results::AlbumResults,
         single_album::SingleAlbum,
         single_entry::SingleEntry,
+        stars::Stars,
         sync::Sync,
     },
 };
@@ -60,6 +61,11 @@ pub enum AppRoute {
     Presentation,
     /// `/cast`: the presentation on a Chromecast
     Cast,
+    /// `/stars?year=`: the photos that the signed-in person starred in a year (default: the current one)
+    Stars {
+        #[target(query = "year")]
+        year: Option<i32>,
+    },
     /// `/fnch/:event/…`: start lists of a competition of Swiss Equestrian
     Fnch {
         event: String,
@@ -227,7 +233,9 @@ impl AppRoute {
                     page: AdminRoute::Groups,
                 }),
             },
-            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation | AppRoute::Cast => Some(AppRoute::Overview),
+            AppRoute::Import | AppRoute::Sync | AppRoute::Presentation | AppRoute::Cast | AppRoute::Stars { .. } => {
+                Some(AppRoute::Overview)
+            }
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => Some(AppRoute::albums()),
                 _ => Some(AppRoute::Fnch {
@@ -278,6 +286,7 @@ impl AppRoute {
             AppRoute::Sync => html! {<Sync/>},
             AppRoute::Presentation => html! {<Presentation/>},
             AppRoute::Cast => html! {<Cast/>},
+            AppRoute::Stars { year } => html! {<Stars {year}/>},
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => html! {<Competition {event}/>},
                 FnchRoute::Day { day } => html! {<Day {event} {day}/>},
@@ -322,8 +331,8 @@ impl AppRoute {
             AppRoute::Import => "/import".to_string(),
             AppRoute::Sync => "/sync".to_string(),
             AppRoute::Presentation => "/presentation".to_string(),
-            // only the new client has it
-            AppRoute::Cast => "/album".to_string(),
+            // only the new client has them
+            AppRoute::Cast | AppRoute::Stars { .. } => "/album".to_string(),
             AppRoute::Fnch { event, page } => match page {
                 FnchRoute::Overview => format!("/svps/competition/{event}"),
                 FnchRoute::Day { day } => format!("/svps/competition/{event}/day/{day}"),
@@ -380,6 +389,7 @@ impl AppRoute {
             AppRoute::Sync => html! {"Sync"},
             AppRoute::Presentation => html! {"Präsentation"},
             AppRoute::Cast => html! {"Chromecast"},
+            AppRoute::Stars { .. } => html! {"Meine Sterne"},
             AppRoute::Fnch { page, .. } => match page {
                 FnchRoute::Overview => html! {"Startlisten"},
                 FnchRoute::Day { .. } => html! {"Tag"},
@@ -451,6 +461,14 @@ mod test {
         assert!(url.starts_with("/albums/abc?"), "{url}");
         assert_eq!(parse(&url), Some(route));
     }
+    #[test]
+    fn stars_of_a_year() {
+        assert_eq!(parse("/stars?year=2016"), Some(AppRoute::Stars { year: Some(2016) }));
+        assert_eq!(parse("/stars"), Some(AppRoute::Stars { year: None }));
+        assert_eq!(render(&AppRoute::Stars { year: Some(2016) }), "/stars?year=2016");
+        assert_eq!(AppRoute::Stars { year: None }.parent(), Some(AppRoute::Overview));
+    }
+
     #[test]
     fn only_starred_in_the_address() {
         let route = AppRoute::album("abc", FilterParams::default().with_only_starred(true));
