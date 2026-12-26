@@ -26,6 +26,9 @@ public interface DataViewService {
 
     Flux<AlbumEntryData> listEntries(UUID id);
 
+    /** The entries that the user starred, over all albums, without checking the access to them. */
+    Flux<AlbumEntryData> listStarredEntries(UUID userId);
+
     Mono<AlbumEntryData> loadEntry(UUID albumId, ObjectId entriId);
 
     Flux<User> findUserForAuthentication(AuthenticationId authenticationId);

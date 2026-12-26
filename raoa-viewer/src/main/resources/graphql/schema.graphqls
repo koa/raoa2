@@ -19,6 +19,8 @@ type Query {
     groupById(id: ID!):Group
     previewImport(file: ImportFile!):Album
     pollCommitState(jobId: ID!): CommitJob
+    "The entries that the signed-in user starred (setStars), in the albums they can see, sorted by the time of recording; from (inclusive) and until (exclusive) limit that time"
+    starredEntries(from: DateTime, until: DateTime): [AlbumEntry!]!
     "The instances that this one is paired with (only for the managers of the users)"
     peers: [Peer!]!
 }

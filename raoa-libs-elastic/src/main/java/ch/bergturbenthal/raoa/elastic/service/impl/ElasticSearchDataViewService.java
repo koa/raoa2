@@ -310,6 +310,11 @@ public class ElasticSearchDataViewService implements DataViewService {
     }
 
     @Override
+    public Flux<AlbumEntryData> listStarredEntries(final UUID userId) {
+        return albumDataEntryRepository.findByStarredBy(userId);
+    }
+
+    @Override
     public Mono<AlbumEntryData> loadEntry(final UUID albumId, final ObjectId entryId) {
         return albumDataEntryRepository.findById(AlbumEntryData.createDocumentId(albumId, entryId));
     }

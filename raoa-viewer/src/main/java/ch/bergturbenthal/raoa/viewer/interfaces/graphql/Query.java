@@ -1,5 +1,6 @@
 package ch.bergturbenthal.raoa.viewer.interfaces.graphql;
 
+import ch.bergturbenthal.raoa.elastic.model.AlbumEntryData;
 import ch.bergturbenthal.raoa.elastic.model.CommitJob;
 import ch.bergturbenthal.raoa.elastic.repository.CommitJobRepository;
 import ch.bergturbenthal.raoa.elastic.service.DataViewService;
@@ -7,6 +8,7 @@ import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.UploadFilenameService;
 import ch.bergturbenthal.raoa.viewer.interfaces.graphql.model.ImportFile;
 import ch.bergturbenthal.raoa.viewer.model.graphql.Album;
+import ch.bergturbenthal.raoa.viewer.model.graphql.AlbumEntry;
 import ch.bergturbenthal.raoa.viewer.model.graphql.AuthenticationState;
 import ch.bergturbenthal.raoa.viewer.model.graphql.GroupReference;
 import ch.bergturbenthal.raoa.viewer.model.graphql.QueryContext;
@@ -22,6 +24,9 @@ import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple2;
 
 import java.io.File;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -58,6 +63,46 @@ public class Query {
         return queryContextSupplier.createContext().filterWhen(
                 queryContext -> authorizationManager.canUserAccessToAlbum(queryContext.getSecurityContext(), id))
                 .map(c -> new Album(id, c, dataViewService.readAlbum(id).cache()));
+    }
+
+    /**
+     * The entries that the signed-in user starred, in the albums that they can see, sorted by the time of recording;
+     * {@code from} (inclusive) and {@code until} (exclusive) limit that time, an entry without a time is only part of
+     * an unlimited answer. A person has few stars, so they are grouped in memory.
+     */
+    @QueryMapping
+    public Flux<AlbumEntry> starredEntries(@Argument OffsetDateTime from, @Argument OffsetDateTime until) {
+        final Instant start = from == null ? null : from.toInstant();
+        final Instant end = until == null ? null : until.toInstant();
+        return queryContextSupplier.createContext()
+                .flatMapMany(context -> context.getCurrentUser()
+                        .map(user -> dataViewService.listStarredEntries(user.getId())
+                                .filter(entry -> inRange(entry.getCreateTime(), start, end))
+                                .collectMultimap(AlbumEntryData::getAlbumId)
+                                .flatMapMany(byAlbum -> Flux.fromIterable(byAlbum.entrySet()))
+                                .concatMap(albumEntries -> authorizationManager
+                                        .canUserAccessToAlbum(context.getSecurityContext(), albumEntries.getKey())
+                                        .flatMapMany(allowed -> {
+                                            if (!allowed) {
+                                                return Flux.empty();
+                                            }
+                                            final Album album = new Album(albumEntries.getKey(), context,
+                                                    dataViewService.readAlbum(albumEntries.getKey()).cache());
+                                            return Flux.fromIterable(albumEntries.getValue()).map(
+                                                    entry -> new AlbumEntry(album, entry.getEntryId().name(), entry));
+                                        }))
+                                .sort(Comparator
+                                        .comparing((AlbumEntry entry) -> entry.getElDataEntry().getCreateTime(),
+                                                Comparator.nullsLast(Comparator.naturalOrder()))
+                                        .thenComparing(AlbumEntry::getId)))
+                        .orElse(Flux.empty()));
+    }
+
+    private static boolean inRange(final Instant time, final Instant start, final Instant end) {
+        if (start == null && end == null) {
+            return true;
+        }
+        return time != null && (start == null || !time.isBefore(start)) && (end == null || time.isBefore(end));
     }
 
     @QueryMapping()

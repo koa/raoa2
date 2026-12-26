@@ -123,6 +123,10 @@
   only the named entries), and the poller after it processed a new version of an album (`StarIndex.syncAlbum`: all entries in step
   with all star files; covers synchronized and merged stars, and entries that the media processor wrote anew without the field).
   GraphQL `AlbumEntry.starred` says whether the signed-in person starred the entry, never who else did. `StarIndexTest`.
+  GraphQL `starredEntries(from, until)` (`Query`) answers the stars of the signed-in person over all albums that they can see
+  (term query on `starredBy`, the access is checked per album, a person has few stars, so they are grouped in memory), sorted by
+  the time of recording; `from` (inclusive) and `until` (exclusive) limit that time, the client sends the bounds of a year in
+  local time. `StarredEntriesQueryTest`.
 - Check of an import before the original is deleted (the device's memory card is often the only other copy): the commit job (`Poller.executeCommit`)
   reads every imported object back from the album right after writing it (`GitAccess.readObject`, `StoredObjectCheck`: the id is computed from the
   stored content; JGit itself only hashes what it gets and never looks at the disk) and fails the job before the commit if it differs or cannot be read
