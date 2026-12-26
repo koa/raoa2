@@ -168,6 +168,11 @@ public class Poller {
                         final AlbumList.FoundAlbum album = albumData.getT1();
                         log.info("Start " + album);
                         final UUID albumId = album.getAlbumId();
+                        // the access keeps the version and the tree for 20 s each, but not from the same moment: the
+                        // version above may be newer than the kept tree, and the files of the old tree would be
+                        // processed while the new version is stored as done. Read afresh, the tree is at least as new
+                        // as the version stored (a newer one is processed again in the next round).
+                        album.getAccess().forgetCachedState();
 
                         // pendingAlbums.add(albumId);
                         // log.info("Pending: " + pendingAlbums);
