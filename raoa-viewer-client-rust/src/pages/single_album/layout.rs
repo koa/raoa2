@@ -215,6 +215,7 @@ mod test {
             focal_length_35: None,
             iso_speed_ratings: None,
             content_type: None,
+            starred: false,
         }
     }
     #[test]

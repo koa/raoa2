@@ -14,6 +14,8 @@ const ALBUM_ENTRIES: &str = "album_entries";
 const ALBUM_ENTRIES_IDX_ALBUM: &str = "album";
 const PENDING_KEYWORDS: &str = "pending_keywords";
 const PENDING_KEYWORDS_IDX_ALBUM: &str = "album";
+const PENDING_STARS: &str = "pending_stars";
+const PENDING_STARS_IDX_ALBUM: &str = "album";
 const UPLOADED_FILES: &str = "uploaded_files";
 const DIASHOW: &str = "diashow";
 const OFFLINE: &str = "offline";
@@ -58,7 +60,7 @@ impl From<rexie::Error> for StorageError {
 impl StorageAccess {
     pub async fn new() -> Result<StorageAccess, StorageError> {
         let db = Rexie::builder(INDEX_DB_NAME)
-            .version(5)
+            .version(6)
             .add_object_store(ObjectStore::new(ALBUM_LIST).key_path("id"))
             .add_object_store(
                 ObjectStore::new(ALBUM_ENTRIES)
@@ -69,6 +71,11 @@ impl StorageAccess {
                 ObjectStore::new(PENDING_KEYWORDS)
                     .key_path("key")
                     .add_index(Index::new(PENDING_KEYWORDS_IDX_ALBUM, "album_id")),
+            )
+            .add_object_store(
+                ObjectStore::new(PENDING_STARS)
+                    .key_path("key")
+                    .add_index(Index::new(PENDING_STARS_IDX_ALBUM, "album_id")),
             )
             .add_object_store(ObjectStore::new(UPLOADED_FILES).key_path("file_id"))
             .add_object_store(ObjectStore::new(DIASHOW).key_path("key"))
@@ -286,6 +293,59 @@ impl StorageAccess {
         }
         Ok(())
     }
+    /// The stars that are not on the server yet: of one album, or of all albums.
+    pub async fn list_pending_stars(&self, album_id: Option<&str>) -> Result<Box<[PendingStar]>, StorageError> {
+        let tx = self.db.transaction(&[PENDING_STARS], TransactionMode::ReadOnly)?;
+        let store = tx.store(PENDING_STARS)?;
+        let values = match album_id {
+            Some(album_id) => {
+                let key_value = JsValue::from_str(album_id);
+                let range = KeyRange::only(&key_value).map_err(rexie::Error::IdbError)?;
+                store.index(PENDING_STARS_IDX_ALBUM)?.get_all(Some(range), None).await?
+            }
+            None => store.get_all(None, None).await?,
+        };
+        values
+            .into_iter()
+            .map(|v| serde_wasm_bindgen::from_value(v).map_err(StorageError::from))
+            .collect()
+    }
+    /// Stores the wishes and sets the star of the stored entries at once (the grid and the offline copy show it).
+    pub async fn store_pending_stars(&self, changes: &[PendingStar]) -> Result<(), StorageError> {
+        let tx = self
+            .db
+            .transaction(&[PENDING_STARS, ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
+        let pending = tx.store(PENDING_STARS)?;
+        let entries = tx.store(ALBUM_ENTRIES)?;
+        for change in changes {
+            pending.put(&serde_wasm_bindgen::to_value(change)?, None).await?;
+            if let Some(value) = entries.get(JsValue::from_str(&change.entry_id)).await? {
+                if value.is_object() {
+                    let mut entry: AlbumEntry = serde_wasm_bindgen::from_value(value)?;
+                    entry.starred = change.starred;
+                    entries.put(&serde_wasm_bindgen::to_value(&entry)?, None).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Drops the wishes that the server took, but only those that did not change since they were sent.
+    pub async fn delete_pending_stars(&self, sent: &[PendingStar]) -> Result<(), StorageError> {
+        let tx = self.db.transaction(&[PENDING_STARS], TransactionMode::ReadWrite)?;
+        let store = tx.store(PENDING_STARS)?;
+        for change in sent {
+            let key = JsValue::from_str(&change.key);
+            if let Some(value) = store.get(key.clone()).await? {
+                if value.is_object() {
+                    let stored: PendingStar = serde_wasm_bindgen::from_value(value)?;
+                    if stored.seq == change.seq {
+                        store.delete(key).await?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     pub async fn store_album_entries(&self, entries: impl IntoIterator<Item = AlbumEntry>) -> Result<(), StorageError> {
         let tx = self.db.transaction(&[ALBUM_ENTRIES], TransactionMode::ReadWrite)?;
         let store = tx.store(ALBUM_ENTRIES)?;
@@ -390,6 +450,32 @@ impl PendingKeyword {
     }
 }
 
+/// A star that is set or taken away on this device and not on the server yet. One record per entry, the last wish
+/// wins; `seq` tells a newer wish from the one that was sent (it must not be dropped when the answer arrives).
+#[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
+pub struct PendingStar {
+    pub key: Box<str>,
+    pub album_id: Box<str>,
+    pub entry_id: Box<str>,
+    pub starred: bool,
+    pub seq: u64,
+}
+
+impl PendingStar {
+    pub fn new(album_id: &str, entry_id: &str, starred: bool, seq: u64) -> Self {
+        Self {
+            key: Self::key_of(album_id, entry_id),
+            album_id: album_id.into(),
+            entry_id: entry_id.into(),
+            starred,
+            seq,
+        }
+    }
+    pub fn key_of(album_id: &str, entry_id: &str) -> Box<str> {
+        format!("{album_id}\u{1f}{entry_id}").into()
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
 pub struct AlbumEntry {
     pub album_id: Box<str>,
@@ -407,6 +493,9 @@ pub struct AlbumEntry {
     /// MIME type (`image/jpeg`, `video/mp4`); entries stored by older versions have none and count as photos.
     #[serde(default)]
     pub content_type: Option<Box<str>>,
+    /// The signed-in person starred the entry (entries stored by older versions have no field: no star).
+    #[serde(default)]
+    pub starred: bool,
 }
 
 /// Whether a MIME type of the server is a video. Matroska is not `video/…` for the server (Tika says
@@ -457,6 +546,7 @@ mod test {
             focal_length_35: None,
             iso_speed_ratings: None,
             content_type: None,
+            starred: true,
         }];
         let entry_as_string = serde_json::to_string(&original_entry).unwrap();
         //println!("Duration: {entry_as_string}");

@@ -100,6 +100,8 @@ pub enum SingleEntryMessage {
     VideoLength(u16),
     /// make the entry the cover of the album
     SetCover,
+    /// set or take away the own star of the shown entry (key `s`)
+    ToggleStar,
     CoverDone(Result<(), DataAccessError>),
 }
 /// What went wrong with an action of the detail panel (the text is made when it is shown).
@@ -457,6 +459,29 @@ impl Component for SingleEntry {
                 });
                 true
             }
+            SingleEntryMessage::ToggleStar => {
+                let (Some(access), Some(entry), true) = (
+                    ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(a, _)| a),
+                    self.entry.as_mut(),
+                    self.avail.edit,
+                ) else {
+                    return false;
+                };
+                let starred = !entry.starred;
+                entry.starred = starred;
+                let album: Box<str> = entry.album_id.clone();
+                let id: Box<str> = entry.entry_id.clone();
+                if let Some(listed) = self.entries_of_album.iter_mut().find(|e| e.entry_id == id) {
+                    listed.starred = starred;
+                }
+                // the data access keeps the wish (also offline) and sends it a moment after the last change
+                spawn_local(async move {
+                    if let Err(e) = access.set_stars(&album, &[id], starred).await {
+                        error!("Cannot keep the star: {e}");
+                    }
+                });
+                true
+            }
             SingleEntryMessage::SetCover => {
                 let (Some(access), Some(entry)) = (
                     ctx.link().context::<Rc<DataAccess>>(Default::default()).map(|(a, _)| a),
@@ -693,6 +718,16 @@ impl Component for SingleEntry {
                         <div class="bottom">
                             <div>
                                 <span class="over-image">{position}</span>
+                                {for self.entry.as_ref().filter(|_| self.avail.edit).map(|entry| {
+                                    let starred = entry.starred;
+                                    html! {
+                                        <Button class={if starred { "over-image star-toggle starred" } else { "over-image star-toggle" }}
+                                            variant={ButtonVariant::Plain}
+                                            aria_label={if starred { "Stern entfernen (Taste S)" } else { "Stern setzen (Taste S)" }}
+                                            onclick={link.callback(|_| SingleEntryMessage::ToggleStar)}
+                                            icon={html!{<span aria-hidden="true">{if starred { "\u{2605}" } else { "\u{2606}" }}</span>}}/>
+                                    }
+                                })}
                                 <Button class="over-image" variant={ButtonVariant::Plain}
                                     aria_label={if self.fullscreen { "Vollbild beenden" } else { "Vollbild" }}
                                     onclick={link.callback(|_| SingleEntryMessage::ToggleFullscreen)}
@@ -750,6 +785,7 @@ impl Component for SingleEntry {
                     }
                     match e.key().as_str() {
                         "f" | "F" => slide.send_message(SingleEntryMessage::ToggleFullscreen),
+                        "s" | "S" => slide.send_message(SingleEntryMessage::ToggleStar),
                         "ArrowRight" => slide.send_message(SingleEntryMessage::SlideNext),
                         "ArrowLeft" => slide.send_message(SingleEntryMessage::SlidePrev),
                         _ => {}

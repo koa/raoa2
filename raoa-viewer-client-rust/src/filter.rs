@@ -1,6 +1,6 @@
 //! The filter of an album: which entries the grid and the single view show. The parameters are those of the classic
-//! client (`FilterParams`); they are all combined with *and*: media type, time range, tags. The reduction (`tr`) keeps
-//! one entry per time step of what is left.
+//! client (`FilterParams`) plus the own stars (`star`); they are all combined with *and*: media type, time range,
+//! tags, stars. The reduction (`tr`) keeps one entry per time step of what is left.
 
 use crate::{
     data::storage::AlbumEntry,
@@ -45,6 +45,13 @@ impl FilterParams {
     }
     pub fn combine_or(&self) -> bool {
         self.combine == Some(Combine::Or)
+    }
+    pub fn only_starred(&self) -> bool {
+        self.starred == Some(true)
+    }
+    pub fn with_only_starred(mut self, only: bool) -> Self {
+        self.starred = only.then_some(true);
+        self
     }
     pub fn with_media(mut self, media: Option<MediaKind>) -> Self {
         self.media = media;
@@ -99,6 +106,9 @@ impl FilterParams {
             Some(MediaKind::Video) => entry.is_video(),
         }
     }
+    fn star_matches(&self, entry: &AlbumEntry) -> bool {
+        !self.only_starred() || entry.starred
+    }
     fn time_matches(&self, entry: &AlbumEntry) -> bool {
         match (self.from, self.until) {
             (Some(from), Some(until)) => millis(entry).is_some_and(|m| m >= from && m < until),
@@ -125,7 +135,7 @@ impl FilterParams {
         let mut last = i64::MIN;
         entries
             .iter()
-            .filter(|e| self.media_matches(e) && self.time_matches(e) && self.keywords_match(e))
+            .filter(|e| self.media_matches(e) && self.time_matches(e) && self.keywords_match(e) && self.star_matches(e))
             .filter(|e| match (step > 0, millis(e)) {
                 (true, Some(m)) => {
                     let keep = m.saturating_sub(last) > step;
@@ -150,6 +160,8 @@ pub struct Facets {
     pub days: Box<[(i64, usize)]>,
     /// tag, count; the tags of the whole album, even with a count of 0
     pub keywords: Box<[(Box<str>, usize)]>,
+    /// starred entries that pass the other settings
+    pub starred: usize,
 }
 
 pub fn facets(filter: &FilterParams, entries: &[AlbumEntry]) -> Facets {
@@ -160,6 +172,13 @@ pub fn facets(filter: &FilterParams, entries: &[AlbumEntry]) -> Facets {
         let media = filter.media_matches(entry);
         let time = filter.time_matches(entry);
         let tags = filter.keywords_match(entry);
+        let star = filter.star_matches(entry);
+        if media && time && tags && entry.starred {
+            result.starred += 1;
+        }
+        if !star {
+            continue;
+        }
         if filter.time_matches(entry) && tags {
             if entry.is_video() {
                 result.videos += 1;
@@ -205,6 +224,7 @@ mod test {
             focal_length_35: None,
             iso_speed_ratings: None,
             content_type: Some(if video { "video/mp4" } else { "image/jpeg" }.into()),
+            starred: false,
         }
     }
     fn ids(entries: &[AlbumEntry]) -> Vec<String> {
@@ -282,6 +302,28 @@ mod test {
         // 0, 400, 800, 1200, 1600, ... keeps 0, 1200 (> 1000 after 0), 2400 (index 6)...
         assert_eq!(ids(&reduced), ["0", "3", "6", "9"]);
         assert_eq!(FilterParams::default().with_reduce(0).reduce, None);
+    }
+    #[test]
+    fn only_starred_entries() {
+        let mut entries = album();
+        entries[1].starred = true;
+        entries[3].starred = true;
+        let only = FilterParams::default().with_only_starred(true);
+        assert_eq!(ids(&only.apply(&entries)), ["2", "4"]);
+        // combined with the other settings
+        assert_eq!(
+            ids(&only.clone().with_media(Some(MediaKind::Photo)).apply(&entries)),
+            ["4"]
+        );
+        assert_eq!(facets(&FilterParams::default(), &entries).starred, 2);
+        // the count of the stars follows the other settings, the other counts follow the star filter
+        assert_eq!(
+            facets(&FilterParams::default().with_media(Some(MediaKind::Video)), &entries).starred,
+            1
+        );
+        let counts = facets(&only, &entries);
+        assert_eq!((counts.photos, counts.videos, counts.starred), (1, 1, 2));
+        assert!(only.with_only_starred(false).is_empty());
     }
     #[test]
     fn facets_count_with_the_other_settings() {

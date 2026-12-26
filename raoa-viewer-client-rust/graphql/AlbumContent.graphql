@@ -23,6 +23,7 @@ query AlbumContent($albumId: ID!) {
             fNumber,
             focalLength35,
             isoSpeedRatings,
+            starred,
         }
     }
 }

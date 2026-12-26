@@ -1,0 +1,3 @@
+mutation SetStars($albumId: ID!, $add: [ID!]!, $remove: [ID!]!) {
+    setStars(albumId: $albumId, add: $add, remove: $remove)
+}

@@ -140,6 +140,22 @@ impl FilterPanel {
             }
         };
 
+        // the own stars: shown once there is one (or while the filter is on, so it can be switched off)
+        let star_chip = (facets.starred > 0 || filter.only_starred()).then(|| {
+            let only = filter.only_starred();
+            let apply = change(Rc::new(move |f: FilterParams| f.with_only_starred(!only)));
+            let onclick = Callback::from(move |_: MouseEvent| apply.emit(()));
+            let variant = if only {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Secondary
+            };
+            html! {
+                <Button {variant} size={ButtonSize::Small} {onclick}
+                    label={format!("\u{2605} Nur mit Stern ({})", facets.starred)}/>
+            }
+        });
+
         let selected_keywords = filter.keyword_list().to_vec();
         let tag_chips = (!facets.keywords.is_empty()).then(|| {
         html! {<>
@@ -185,6 +201,7 @@ impl FilterPanel {
             <div class="filter-panel">
                 <p class="filter-count">{format!("{total} Medien im Album")}</p>
                 <div class="chip-row">
+                    {star_chip}
                     {day_chips}
                     {tag_chips}
                 </div>

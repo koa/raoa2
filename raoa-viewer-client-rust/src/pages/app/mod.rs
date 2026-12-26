@@ -51,6 +51,8 @@ impl yew::Component for App {
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             AppMessage::DataAccessInitialized(data) => {
+                // stars that were set while the server was out of reach (or the tab was closed too early)
+                data.send_stars_later(5_000);
                 self.data = Some(data);
                 self.error_state = None;
             }

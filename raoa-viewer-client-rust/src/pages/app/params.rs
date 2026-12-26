@@ -109,4 +109,7 @@ pub struct FilterParams {
     pub reduce: Option<u32>,
     #[target(query = "t")]
     pub media: Option<MediaKind>,
+    /// only the entries the signed-in person starred (`star=true`; the classic client does not know it)
+    #[target(query = "star")]
+    pub starred: Option<bool>,
 }

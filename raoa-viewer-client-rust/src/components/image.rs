@@ -28,6 +28,9 @@ pub struct ImageProps {
     #[prop_or_default]
     /// the click; `true` when shift was held (extends the selection to a range)
     pub on_toggle: Option<Callback<bool>>,
+    /// a star in the corner when the signed-in person starred the entry (the grid; the single view has its button)
+    #[prop_or_default]
+    pub show_star: bool,
 }
 
 pub struct Image {
@@ -85,7 +88,7 @@ impl Component for Image {
 
     fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
         let props = ctx.props();
-        let mut modified = props.selected != old_props.selected;
+        let mut modified = props.selected != old_props.selected || props.show_star != old_props.show_star;
         if self.entry != props.entry {
             self.entry = props.entry.clone();
             self.blob_url = None;
@@ -118,9 +121,11 @@ impl Component for Image {
             Some(target) => html!(<Link<AppRoute> to={target.clone()}>{content}</Link<AppRoute>>),
         };
 
+        let star = (ctx.props().show_star && self.entry.starred)
+            .then(|| html!(<span class="star-badge" role="img" aria-label="Mit Stern">{"\u{2605}"}</span>));
         let div_ref = self.div_ref.clone();
         match selection {
-            None => html!(<div class="image-entry" {style} ref={div_ref}>{content}</div>),
+            None => html!(<div class="image-entry" {style} ref={div_ref}>{content}{star}</div>),
             Some(selected) => {
                 let on_toggle = ctx.props().on_toggle.clone();
                 let onclick = Callback::from(move |e: MouseEvent| {
@@ -136,6 +141,7 @@ impl Component for Image {
                 html! {
                     <div {class} {style} ref={div_ref} {onclick} role="checkbox" aria-checked={selected.to_string()}>
                         {content}
+                        {star}
                         <span class="check" aria-hidden="true">{if selected { "✓" } else { "" }}</span>
                     </div>
                 }

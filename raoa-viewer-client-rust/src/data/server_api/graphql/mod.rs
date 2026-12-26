@@ -28,6 +28,10 @@ impl<Q: GraphQLQuery> GraphqlAccessError<Q> {
     pub fn is_unauthorized(&self) -> bool {
         matches!(self.detail, GraphqlAccessErrorDetail::Unauthorized)
     }
+    /// The server answered and refused the request (an error in the answer): sending it again does not help.
+    pub fn is_refused(&self) -> bool {
+        matches!(self.detail, GraphqlAccessErrorDetail::Response(_))
+    }
 }
 
 impl<Q> Debug for GraphqlAccessError<Q>

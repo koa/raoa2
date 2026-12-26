@@ -146,6 +146,8 @@ pub enum SingleAlbumMessage {
     SelectNone,
     /// add (`true`) or remove a tag on all selected entries (collected, not sent)
     ChangeTag(Box<str>, bool),
+    /// set (`true`) or take away the star of the selected entries
+    Star(bool),
     PendingLoaded(Box<[PendingKeyword]>),
     /// "Speichern" / "Abbrechen"
     SavePending,
@@ -439,6 +441,10 @@ impl Component for SingleAlbum {
             .link()
             .context::<Rc<DataAccess>>(Default::default())
             .map(|(access, _)| access);
+        // stars of an earlier visit that did not reach the server yet
+        if let Some(access) = &access {
+            access.send_stars_later(1_000);
+        }
         let sources = Sources::start(ctx.link().callback(SingleAlbumMessage::Available), access);
         let zoom = LocalStorage::get::<usize>(ZOOM_KEY)
             .ok()
@@ -613,6 +619,37 @@ impl Component for SingleAlbum {
                 self.last_toggled = Some(id);
                 self.selected = Rc::new(selected);
                 self.write_select(ctx, false);
+                true
+            }
+            SingleAlbumMessage::Star(starred) => {
+                let Some((access, _)) = ctx.link().context::<Rc<DataAccess>>(Default::default()) else {
+                    return false;
+                };
+                if self.selected.is_empty() {
+                    return false;
+                }
+                // shown at once; the data access keeps the wish and sends it a moment later
+                let ids: Box<[Box<str>]> = self.selected.iter().cloned().collect();
+                let raw: Box<[AlbumEntry]> = self
+                    .raw_entries
+                    .iter()
+                    .map(|entry| {
+                        let mut entry = entry.clone();
+                        if self.selected.contains(&entry.entry_id) {
+                            entry.starred = starred;
+                        }
+                        entry
+                    })
+                    .collect();
+                self.raw_entries = Rc::new(raw);
+                self.apply_pending();
+                let album = self.id.clone();
+                let scope = ctx.link().clone();
+                spawn_local(async move {
+                    if let Err(e) = access.set_stars(&album, &ids, starred).await {
+                        scope.send_message(SingleAlbumMessage::PendingDone(Err(e)));
+                    }
+                });
                 true
             }
             SingleAlbumMessage::SelectAll => {
@@ -927,6 +964,8 @@ impl Component for SingleAlbum {
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} onclick={link.callback(|_| SingleAlbumMessage::SelectNone)} label="Keine"/></FlexItem>
                         {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(true))} label="Zur Präsentation"/></FlexItem>})}
                         {for self.avail.presentation.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Diashow(false))} label="Aus Präsentation"/></FlexItem>})}
+                        {for self.avail.edit.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Star(true))} label="\u{2605} Stern setzen"/></FlexItem>})}
+                        {for self.avail.edit.then(|| yew::html_nested! {<FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::Star(false))} label="Stern entfernen"/></FlexItem>})}
                         <FlexItem><Button variant={ButtonVariant::Secondary} size={ButtonSize::Small} disabled={self.selected.is_empty()} onclick={link.callback(|_| SingleAlbumMessage::OpenDownload(false))} label="Herunterladen"/></FlexItem>
                         {for cast_buttons}
                     </Flex>
@@ -1155,7 +1194,7 @@ fn ImageRow(
                 let id: Box<str> = entry.entry_id.clone();
                 Callback::from(move |shift: bool| on_toggle.emit((id.clone(), shift)))
             };
-            html!(<Image {entry} rendered=true {target} selected={is_selected} on_toggle={Some(on_toggle)}/>)
+            html!(<Image {entry} rendered=true {target} selected={is_selected} on_toggle={Some(on_toggle)} show_star=true/>)
         })
     }</div>)
 }

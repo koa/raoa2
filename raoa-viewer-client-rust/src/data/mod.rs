@@ -8,7 +8,7 @@ use ordered_float::OrderedFloat;
 use patternfly_yew::prelude::{Alert, AlertGroup, AlertType};
 use std::{
     borrow::Cow,
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     fmt::{Debug, Formatter},
     num::NonZero,
@@ -32,15 +32,15 @@ use crate::{
             graphql::{
                 model::{
                     album_content, all_album_versions, get_album_details,
-                    get_album_details::GetAlbumDetailsAlbumByIdLabels, mutate, AlbumContent, AllAlbumVersions,
-                    GetAlbumDetails, Mutate,
+                    get_album_details::GetAlbumDetailsAlbumByIdLabels, mutate, set_stars, AlbumContent,
+                    AllAlbumVersions, GetAlbumDetails, Mutate, SetStars,
                 },
                 query, GraphqlAccessError,
             },
             thumbnail_url,
         },
         session::UserSessionData,
-        storage::{AlbumDetails, AlbumEntry, EntryKey, PendingKeyword, StorageAccess, StorageError},
+        storage::{AlbumDetails, AlbumEntry, EntryKey, PendingKeyword, PendingStar, StorageAccess, StorageError},
     },
     error::FrontendError,
     login::LoginProvider,
@@ -103,7 +103,14 @@ pub struct DataAccess {
     thumbnails: Mutex<LruCache<Box<str>, Arc<Mutex<MediaUrl>>>>,
     /// limits the pictures that are fetched at the same time
     thumbnail_slots: tokio::sync::Semaphore,
+    /// sends the waiting stars a few seconds after the last change (one commit for a row of clicks)
+    star_timer: RefCell<Option<gloo::timers::callback::Timeout>>,
+    /// one sending of the stars at a time
+    star_sending: Mutex<()>,
 }
+
+/// How long after the last click the stars are sent.
+const STAR_DELAY_MS: u32 = 3_000;
 
 impl PartialEq for DataAccess {
     fn eq(&self, other: &Self) -> bool {
@@ -137,6 +144,8 @@ impl DataAccess {
             cache_storage: caches,
             thumbnail_slots: tokio::sync::Semaphore::new(6),
             thumbnails: Mutex::new(LruCache::new(NonZero::new(100).expect("should be bigger than 0"))),
+            star_timer: RefCell::new(None),
+            star_sending: Mutex::new(()),
         }))
     }
 
@@ -340,6 +349,7 @@ impl DataAccess {
                 focal_length_35: e.focal_length35.map(|v| OrderedFloat(v as f32)),
                 iso_speed_ratings: e.iso_speed_ratings.map(|v| OrderedFloat(v as f32)),
                 content_type: None,
+                starred: false,
             });
             if let Some(version) = album_data.version {
                 let entry = AlbumDetails::new(
@@ -627,6 +637,92 @@ impl DataAccess {
             .await
             .map_err(DataAccessError::StoreAlbum)
     }
+    /// Sets or takes away the star of entries (only editors: the server refuses it for others). The wish is stored at
+    /// once (also offline) and sent a few seconds after the last change, together with the ones that follow.
+    pub async fn set_stars(
+        self: &Rc<Self>,
+        album_id: &str,
+        entry_ids: &[Box<str>],
+        starred: bool,
+    ) -> Result<(), DataAccessError> {
+        let seq = js_sys::Date::now() as u64;
+        let changes: Box<[PendingStar]> = entry_ids
+            .iter()
+            .map(|entry_id| PendingStar::new(album_id, entry_id, starred, seq))
+            .collect();
+        self.storage()
+            .await
+            .store_pending_stars(&changes)
+            .await
+            .map_err(DataAccessError::StoreAlbum)?;
+        self.send_stars_later(STAR_DELAY_MS);
+        Ok(())
+    }
+    /// Sends the waiting stars after `delay` milliseconds (a later call starts the wait again).
+    pub fn send_stars_later(self: &Rc<Self>, delay: u32) {
+        let access = self.clone();
+        let timer = gloo::timers::callback::Timeout::new(delay, move || {
+            spawn_local(async move {
+                if let Err(error) = access.send_stars().await {
+                    warn!("The stars stay on this device for now: {error}");
+                }
+            });
+        });
+        self.star_timer.replace(Some(timer));
+    }
+    /// Sends the waiting stars of all albums (one `setStars` per album). Without a session or a network they wait
+    /// for the next time; a star the server refuses (no right any more) is dropped, the next load of the album shows
+    /// the stars of the server.
+    pub async fn send_stars(&self) -> Result<(), DataAccessError> {
+        let _sending = self.star_sending.lock().await;
+        let pending = self
+            .storage()
+            .await
+            .list_pending_stars(None)
+            .await
+            .map_err(DataAccessError::FetchAlbum)?;
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let Some(token) = self.valid_token_str().await else {
+            return Err(DataAccessError::NotSignedIn);
+        };
+        let mut by_album: HashMap<Box<str>, Vec<PendingStar>> = HashMap::new();
+        for change in pending.into_vec() {
+            by_album.entry(change.album_id.clone()).or_default().push(change);
+        }
+        for (album_id, changes) in by_album {
+            let (add, remove): (Vec<_>, Vec<_>) = changes.iter().partition(|c| c.starred);
+            let variables = set_stars::Variables {
+                album_id: album_id.to_string(),
+                add: add.iter().map(|c| c.entry_id.to_string()).collect(),
+                remove: remove.iter().map(|c| c.entry_id.to_string()).collect(),
+            };
+            let answer = self.query_signed_in::<SetStars>(&token, variables).await;
+            let taken = match answer {
+                Ok(response) => {
+                    if response.set_stars.is_none() {
+                        warn!("The server refused the stars of album {album_id}");
+                    }
+                    true
+                }
+                // an entry that is gone, an album without the right: sending it again would fail again
+                Err(error) if error.is_refused() => {
+                    warn!("The server refused the stars of album {album_id}: {error}");
+                    true
+                }
+                Err(error) => return Err(DataAccessError::GraphqlSetStars(error)),
+            };
+            if taken {
+                self.storage()
+                    .await
+                    .delete_pending_stars(&changes)
+                    .await
+                    .map_err(DataAccessError::StoreAlbum)?;
+            }
+        }
+        Ok(())
+    }
     /// "Abbrechen": drops all waiting changes of the album.
     pub async fn clear_pending_keywords(&self, album_id: &str) -> Result<(), DataAccessError> {
         let keys: Box<[Box<str>]> = self
@@ -748,6 +844,16 @@ impl DataAccess {
                 .as_ref()
                 .map(|a| a.entries.as_slice())
                 .unwrap_or_default();
+            let pending_stars: HashMap<Box<str>, bool> = self
+                .storage()
+                .await
+                .list_pending_stars(Some(&id))
+                .await
+                .map_err(DataAccessError::FetchAlbum)?
+                .into_vec()
+                .into_iter()
+                .map(|p| (p.entry_id, p.starred))
+                .collect();
             let entry_count = entries.len();
             let mut found_entries = Vec::with_capacity(entry_count);
             let mut modified_entries = Vec::with_capacity(entry_count);
@@ -759,6 +865,8 @@ impl DataAccess {
                 }
                 let entry_id = entry.id.clone().into_boxed_str();
                 let existing_entry = existing_entries.remove(entry_id.as_ref());
+                // a star that is not on the server yet counts as it was set here
+                let starred = pending_stars.get(&entry_id).copied().unwrap_or(entry.starred);
                 let entry = AlbumEntry {
                     album_id: id.clone().into_boxed_str(),
                     entry_id,
@@ -775,6 +883,7 @@ impl DataAccess {
                     focal_length_35: entry.focal_length35.map(|v| OrderedFloat(v as f32)),
                     iso_speed_ratings: entry.iso_speed_ratings.map(|v| OrderedFloat(v as f32)),
                     content_type: entry.content_type.clone().map(|t| t.into_boxed_str()),
+                    starred,
                 };
                 if Some(&entry) != existing_entry.as_ref() {
                     modified_entries.push(entry.clone());
@@ -905,6 +1014,8 @@ pub enum DataAccessError {
     GraphqlAlbumContent(GraphqlAccessError<AlbumContent>),
     #[error("Error changing tags: {0}")]
     GraphqlMutate(GraphqlAccessError<Mutate>),
+    #[error("Error sending the stars: {0}")]
+    GraphqlSetStars(GraphqlAccessError<SetStars>),
     #[error("Not signed in")]
     NotSignedIn,
     /// a query failed; the text is the one of the graphql client
@@ -958,6 +1069,9 @@ impl DataAccessError {
             ),
             DataAccessError::GraphqlMutate(error) => {
                 ("Fehler beim Ändern der Stichworte".into(), error.to_string().into())
+            }
+            DataAccessError::GraphqlSetStars(error) => {
+                ("Fehler beim Senden der Sterne".into(), error.to_string().into())
             }
             DataAccessError::NotEnoughSpace { missing, needed, free } => (
                 "Nicht genug Speicher".into(),

@@ -5,6 +5,19 @@ div.image-row {
 div.image-row > div.image-entry {
   align-content: center;
   vertical-align: middle;
+  position: relative;
+}
+
+/* The own star of a photo in the grid; on the photo, so it has its own shadow to read on any photo. */
+.image-entry .star-badge {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.2rem;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--pf-t--global--color--status--warning--default);
+  text-shadow: 0 0 3px black, 0 0 1px black;
+  pointer-events: none;
 }
 
 swiper-container {
@@ -151,6 +164,18 @@ div.overlay {
     padding: 0.25rem 0.75rem;
     border-radius: 1rem;
     pointer-events: auto;
+  }
+
+  /* the own star: filled and in the warning color (yellow) when set; on the photo like the other buttons */
+  & .star-toggle {
+    font-size: 1.75rem;
+  }
+
+  // the icon span of the PatternFly button has a color of its own
+  & .star-toggle.starred,
+  & .star-toggle.starred .pf-v6-c-button__icon {
+    color: var(--pf-t--global--color--status--warning--default);
+    text-shadow: 0 0 2px black;
   }
 }
 

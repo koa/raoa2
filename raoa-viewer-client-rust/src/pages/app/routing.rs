@@ -425,6 +425,7 @@ mod test {
             until: Some(1700086400000),
             reduce: Some(3),
             media: Some(MediaKind::Video),
+            starred: Some(true),
         }
     }
 
@@ -449,6 +450,12 @@ mod test {
         let url = render(&route);
         assert!(url.starts_with("/albums/abc?"), "{url}");
         assert_eq!(parse(&url), Some(route));
+    }
+    #[test]
+    fn only_starred_in_the_address() {
+        let route = AppRoute::album("abc", FilterParams::default().with_only_starred(true));
+        assert_eq!(render(&route), "/albums/abc?star=true");
+        assert_eq!(parse("/albums/abc?star=true"), Some(route));
     }
     #[test]
     fn entry_keeps_filter() {
@@ -492,6 +499,7 @@ mod test {
                     until: Some(20),
                     reduce: Some(2),
                     media: Some(MediaKind::Photo),
+                    starred: None,
                 }
             )
         );

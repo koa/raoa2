@@ -79,6 +79,7 @@ mod test {
             focal_length_35: None,
             iso_speed_ratings: None,
             content_type: None,
+            starred: false,
         }
     }
     fn map(list: impl IntoIterator<Item = PendingKeyword>) -> HashMap<Box<str>, PendingKeyword> {
