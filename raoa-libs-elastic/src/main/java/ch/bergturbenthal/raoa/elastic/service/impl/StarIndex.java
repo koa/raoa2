@@ -25,8 +25,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * The stars of the album files ({@link StarFiles}) in the index: {@link AlbumEntryData#getStarredBy()}. The files are
- * the truth, the index is there to find the starred entries of a person over all albums.
+ * The stars of the album files ({@link StarFiles}) in the index: {@code AlbumEntryData.starredBy}. The files are the
+ * truth, the index is there to find the starred entries of a person over all albums.
  * <p>
  * The field is added to the mapping of the existing index before the first star is written ({@link #ensureMapping()},
  * only this field: the rest of the mapping stays as it is). Without it Elasticsearch would guess the type of the field
