@@ -52,7 +52,7 @@ class AlbumRightsTest {
         when(dataViewService.readAlbum(any())).thenReturn(Mono.empty());
         when(dataViewService.updateUserData()).thenReturn(Mono.empty());
         mutation = new Mutation(userManager, authorizationManager, supplier, dataViewService, albumList, null, null,
-                List.of());
+                List.of(), null);
     }
 
     private User editor(final Set<UUID> visible) {

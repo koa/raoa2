@@ -114,6 +114,15 @@
   (`MEDIA_FILE_FILTER`), a removed one need not be (the photo may be gone); answers the stars afterwards, null without the right. The poller
   and the media filters never see the files (no media suffix). Only the person's own stars are ever answered; someone with access to the git
   repository can read who starred what. `StarFilesTest` (real repository, two processes), `StarsMutationTest`.
+  **Index:** `AlbumEntryData.starredBy` (keyword, the user ids; null without a star) lets a person find their stars over all albums;
+  the files stay the truth. `StarIndex` (libs-elastic) puts **only this field** into the mapping of the existing `album-entry-1`
+  (`PUT _mapping` with `{"properties":{"starredBy":{"type":"keyword"}}}`, once per process, before the first star is written; a
+  failure is tried again at the next write), so nothing is rebuilt and the other fields are not touched. Without it Elasticsearch
+  would guess `text` from the first document and term queries would find nothing. Check after a deploy:
+  `GET album-entry-1/_mapping/field/starredBy` shows `keyword`. Writers: the viewer right after `setStars` (`StarIndex.updateUser`,
+  only the named entries), and the poller after it processed a new version of an album (`StarIndex.syncAlbum`: all entries in step
+  with all star files; covers synchronized and merged stars, and entries that the media processor wrote anew without the field).
+  GraphQL `AlbumEntry.starred` says whether the signed-in person starred the entry, never who else did. `StarIndexTest`.
 - Check of an import before the original is deleted (the device's memory card is often the only other copy): the commit job (`Poller.executeCommit`)
   reads every imported object back from the album right after writing it (`GitAccess.readObject`, `StoredObjectCheck`: the id is computed from the
   stored content; JGit itself only hashes what it gets and never looks at the disk) and fails the job before the commit if it differs or cannot be read

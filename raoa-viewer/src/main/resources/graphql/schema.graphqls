@@ -425,6 +425,8 @@ type AlbumEntry {
     isoSpeedRatings: Int
     fNumber: Float
     keywords: [String!]!
+    "Whether the signed-in user starred the entry (setStars)"
+    starred: Boolean!
     album: Album
 }
 

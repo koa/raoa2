@@ -11,6 +11,7 @@ import ch.bergturbenthal.raoa.elastic.repository.AlbumDataRepository;
 import ch.bergturbenthal.raoa.elastic.repository.CommitJobRepository;
 import ch.bergturbenthal.raoa.elastic.service.impl.AlbumStatisticsCollector;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
+import ch.bergturbenthal.raoa.elastic.service.impl.StarIndex;
 import ch.bergturbenthal.raoa.libs.model.AlbumMeta;
 import ch.bergturbenthal.raoa.libs.util.TikaUtil;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
@@ -78,6 +79,7 @@ public class Poller {
     private final CommitJobRepository commitJobRepository;
     private final UploadFilenameService uploadFilenameService;
     private final RepackService repackService;
+    private final StarIndex starIndex;
 
     private final Scheduler pollerScheduler = Schedulers.boundedElastic();
     private final Mono<Void> resetJobStates;
@@ -87,7 +89,8 @@ public class Poller {
             final AlbumDataEntryRepository albumDataEntryRepository, final AlbumDataRepository albumDataRepository,
             final AsyncService asyncService, final CoordinatorProperties coordinatorProperties,
             final MeterRegistry meterRegistry, final CommitJobRepository commitJobRepository,
-            final UploadFilenameService uploadFilenameService, final RepackService repackService) {
+            final UploadFilenameService uploadFilenameService, final RepackService repackService,
+            final StarIndex starIndex) {
         this.albumList = albumList;
         this.elasticSearchDataViewService = elasticSearchDataViewService;
         this.thumbnailFilenameService = thumbnailFilenameService;
@@ -100,6 +103,7 @@ public class Poller {
         this.commitJobRepository = commitJobRepository;
         this.uploadFilenameService = uploadFilenameService;
         this.repackService = repackService;
+        this.starIndex = starIndex;
         resetJobStates = resetJobStates().cache();
     }
 
@@ -216,7 +220,14 @@ public class Poller {
                                                                             + " files on " + albumId);
                                                             }), coordinatorProperties.getConcurrentProcessingImages())
                                                     .all(ok -> ok))
-                                            .filter(ok -> ok).flatMap(allFilesProcessed -> {
+                                            .filter(ok -> ok)
+                                            // after the processing: the media processor writes entries without stars
+                                            .flatMap(ok -> starIndex.syncAlbum(albumId, album.getAccess())
+                                                    .onErrorResume(ex -> {
+                                                        log.warn("Cannot index the stars of " + albumId, ex);
+                                                        return Mono.just(0L);
+                                                    }).thenReturn(ok))
+                                            .flatMap(allFilesProcessed -> {
                                                 final Mono<String> nameMono = album.getAccess().getName();
                                                 final Mono<ObjectId> versionMono = album.getAccess()
                                                         .getCurrentVersion();

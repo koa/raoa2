@@ -104,6 +104,13 @@ public class AlbumEntryData {
     @Field
     GeoPoint captureCoordinates;
 
+    /**
+     * The users who starred the entry (from the files {@code .stars/<user>.json} of the album, see StarFiles); null
+     * without a star. Never answered as a whole: a user only learns whether they starred it themselves.
+     */
+    @Field(type = FieldType.Keyword)
+    Set<UUID> starredBy;
+
     @Builder(toBuilder = true)
     public AlbumEntryData(final String documentId, final UUID albumId, final ObjectId entryId, final ObjectId xmpFileId,
             final Integer width, final Integer height, final Integer targetWidth, final Integer targetHeight,
@@ -111,7 +118,7 @@ public class AlbumEntryData {
             final String cameraManufacturer, final Double focalLength, final Double focalLength35, final Double fNumber,
             final Double exposureTime, final Integer isoSpeedRatings, final String contentType,
             final Set<String> keywords, final String description, final Integer rating,
-            final GeoPoint captureCoordinates) {
+            final GeoPoint captureCoordinates, final Set<UUID> starredBy) {
         this.albumId = albumId;
         this.entryId = entryId;
         this.xmpFileId = xmpFileId;
@@ -134,6 +141,7 @@ public class AlbumEntryData {
         this.description = description;
         this.rating = rating;
         this.captureCoordinates = captureCoordinates;
+        this.starredBy = starredBy == null || starredBy.isEmpty() ? null : Set.copyOf(starredBy);
         this.documentId = createDocumentId(albumId, entryId);
     }
 

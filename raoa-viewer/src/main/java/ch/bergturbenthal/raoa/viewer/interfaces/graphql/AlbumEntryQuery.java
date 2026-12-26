@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import ch.bergturbenthal.raoa.libs.service.ThumbnailFilenameService;
 import ch.bergturbenthal.raoa.viewer.interfaces.AlbumListController;
@@ -166,6 +167,14 @@ public class AlbumEntryQuery {
     @SchemaMapping(typeName = TYPE_NAME)
     public Set<String> keywords(AlbumEntry entry) {
         return extractDataEntryValue(entry, AlbumEntryData::getKeywords, Collections.emptySet());
+    }
+
+    /** Whether the signed-in user starred the entry (never who else did). */
+    @SchemaMapping(typeName = TYPE_NAME)
+    public boolean starred(AlbumEntry entry) {
+        final Set<UUID> starredBy = entry.getElDataEntry().getStarredBy();
+        return starredBy != null && entry.getAlbum().getContext().getCurrentUser()
+                .map(user -> starredBy.contains(user.getId())).orElse(false);
     }
 
     @SchemaMapping(typeName = TYPE_NAME)

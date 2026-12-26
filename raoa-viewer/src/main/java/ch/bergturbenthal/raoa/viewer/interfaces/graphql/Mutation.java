@@ -10,6 +10,7 @@ import ch.bergturbenthal.raoa.elastic.repository.CommitJobRepository;
 import ch.bergturbenthal.raoa.elastic.service.DataViewService;
 import ch.bergturbenthal.raoa.elastic.service.UserManager;
 import ch.bergturbenthal.raoa.elastic.service.impl.ElasticSearchDataViewService;
+import ch.bergturbenthal.raoa.elastic.service.impl.StarIndex;
 import ch.bergturbenthal.raoa.libs.model.AlbumMeta;
 import ch.bergturbenthal.raoa.libs.service.AlbumList;
 import ch.bergturbenthal.raoa.libs.service.AlbumResultsSource;
@@ -67,6 +68,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.security.SecureRandom;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
@@ -112,12 +114,15 @@ public class Mutation {
     private final SecureRandom random = new SecureRandom();
     private final CommitJobRepository commitJobRepository;
     private final List<AlbumResultsSource> resultSources;
+    private final StarIndex starIndex;
 
     public Mutation(final UserManager userManager, final AuthorizationManager authorizationManager,
             final QueryContextSupplier queryContextSupplier, final DataViewService dataViewService,
             final AlbumList albumList, final UploadFilenameService uploadFilenameService,
-            final CommitJobRepository commitJobRepository, final List<AlbumResultsSource> resultSources) {
+            final CommitJobRepository commitJobRepository, final List<AlbumResultsSource> resultSources,
+            final StarIndex starIndex) {
         this.resultSources = resultSources;
+        this.starIndex = starIndex;
         this.userManager = userManager;
         this.authorizationManager = authorizationManager;
         this.queryContextSupplier = queryContextSupplier;
@@ -561,10 +566,20 @@ public class Mutation {
                                     .map(file -> file.getFileId().name()).collect(Collectors.toSet())
                                     .map(present -> added.stream().filter(id -> !present.contains(id))
                                             .collect(Collectors.toSet()));
-                    return unknown.flatMap(missing -> missing.isEmpty()
-                            ? StarFiles.update(album, user, added, removed,
-                                    createCommitContext(queryContext, "set stars"))
-                            : Mono.error(new IllegalArgumentException("Not in the album: " + missing)));
+                    final Set<String> changed = new HashSet<>(added);
+                    changed.addAll(removed);
+                    return unknown
+                            .flatMap(missing -> missing.isEmpty()
+                                    ? StarFiles.update(album, user, added, removed,
+                                            createCommitContext(queryContext, "set stars"))
+                                    : Mono.<SortedSet<String>> error(
+                                            new IllegalArgumentException("Not in the album: " + missing)))
+                            // the index at once, so that the person finds the stars over all albums (the poller
+                            // brings it in step with the files after the next version anyway)
+                            .flatMap(stars -> starIndex.updateUser(albumId, user, stars, changed).onErrorResume(ex -> {
+                                log.warn("Cannot index the stars of " + albumId, ex);
+                                return Mono.just(0L);
+                            }).thenReturn(stars));
                 })).map(List::copyOf);
     }
 

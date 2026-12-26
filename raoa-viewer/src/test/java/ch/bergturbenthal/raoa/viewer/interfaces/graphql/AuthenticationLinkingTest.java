@@ -49,7 +49,7 @@ class AuthenticationLinkingTest {
         when(queryContext.canUserManageUsers()).thenReturn(true);
         final QueryContextSupplier supplier = mock(QueryContextSupplier.class);
         when(supplier.createContext()).thenAnswer(inv -> Mono.just(queryContext));
-        mutation = new Mutation(userManager, null, supplier, dataViewService, null, null, null, List.of());
+        mutation = new Mutation(userManager, null, supplier, dataViewService, null, null, null, List.of(), null);
         existing = User.builder().id(userId).userData(PersonalUserData.builder().name("Hans").build())
                 .authentications(Set.of(GOOGLE)).build();
         when(userManager.loadUser(userId)).thenReturn(Mono.just(existing));

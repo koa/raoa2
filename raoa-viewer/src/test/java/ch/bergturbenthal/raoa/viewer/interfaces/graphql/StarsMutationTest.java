@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ch.bergturbenthal.raoa.elastic.model.PersonalUserData;
 import ch.bergturbenthal.raoa.elastic.model.User;
 import ch.bergturbenthal.raoa.elastic.service.DataViewService;
+import ch.bergturbenthal.raoa.elastic.service.impl.StarIndex;
 import ch.bergturbenthal.raoa.libs.properties.Properties;
 import ch.bergturbenthal.raoa.libs.service.GitAccess;
 import ch.bergturbenthal.raoa.libs.service.Updater;
@@ -52,6 +55,7 @@ class StarsMutationTest {
     private String sidecar;
     private QueryContext queryContext;
     private AuthorizationManager authorizationManager;
+    private StarIndex starIndex;
     private Mutation mutation;
 
     @BeforeEach
@@ -73,8 +77,10 @@ class StarsMutationTest {
         final QueryContextSupplier supplier = mock(QueryContextSupplier.class);
         when(supplier.createContext()).thenAnswer(inv -> Mono.just(queryContext));
         final DataViewService dataViewService = mock(DataViewService.class);
-        mutation = new Mutation(null, authorizationManager, supplier, dataViewService, albumList, null, null,
-                List.of());
+        starIndex = mock(StarIndex.class);
+        when(starIndex.updateUser(any(), any(), any(), any())).thenReturn(Mono.just(1L));
+        mutation = new Mutation(null, authorizationManager, supplier, dataViewService, albumList, null, null, List.of(),
+                starIndex);
     }
 
     @AfterEach
@@ -113,6 +119,10 @@ class StarsMutationTest {
 
         assertEquals(List.of(), mutation.setStars(albumId, List.of(), List.of(photo)).block(TIMEOUT));
         assertEquals(Set.of(), StarFiles.read(album, eva.getId()).block(TIMEOUT));
+
+        // the index is told right away, with the stars afterwards and the ids that were named
+        verify(starIndex).updateUser(albumId, eva.getId(), Set.of(photo), Set.of(photo));
+        verify(starIndex).updateUser(albumId, eva.getId(), Set.of(), Set.of(photo));
     }
 
     @Test
@@ -121,6 +131,7 @@ class StarsMutationTest {
 
         assertNull(mutation.setStars(albumId, List.of(photo), List.of()).block(TIMEOUT));
         assertEquals(Set.of(), StarFiles.read(album, eva.getId()).block(TIMEOUT));
+        verify(starIndex, never()).updateUser(any(), any(), any(), any());
     }
 
     @Test
